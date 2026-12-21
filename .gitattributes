@@ -1,0 +1,4 @@
+# 테스트 고정 파일은 바이트 그대로 보존 (줄바꿈·인코딩 변환 금지)
+modules/*/backend/__fixtures__/*.csv -text
+modules/*/backend/__fixtures__/*.xlsx binary
+modules/*/backend/__fixtures__/*.xls binary
