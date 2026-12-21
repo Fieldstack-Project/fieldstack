@@ -8,7 +8,13 @@ import {
   createSubscriptionSchema,
   updateSubscriptionSchema,
 } from './validation.js';
-import { parseSubscriptionFile } from './file-import.js';
+import { ImportFileError, parseSubscriptionFile } from './file-import.js';
+
+/** 지원하지 않는 형식·깨진 파일은 400, 그 밖의 오류는 500 */
+function sendImportError(res: Response, err: unknown): void {
+  const status = err instanceof ImportFileError ? 400 : 500;
+  res.status(status).json({ success: false, error: (err as Error).message });
+}
 
 type JwtManager = {
   verifyAccessToken(token: string): Promise<{ userId: string; email: string }>;
@@ -233,7 +239,7 @@ export function createSubscriptionRouter(
 
   /**
    * POST /api/subscription/import/preview
-   * Body: raw file bytes (CSV / XLSX / XLS)
+   * Body: raw file bytes (CSV / XLSX — 예전 .xls는 400과 안내 메시지)
    * Header: X-Filename — 확장자 판별에 사용 (예: subscriptions.csv)
    */
   router.post('/import/preview', auth, rawBody, async (req, res) => {
@@ -249,10 +255,10 @@ export function createSubscriptionRouter(
       );
       const ext = filename.split('.').pop()?.toLowerCase() ?? 'csv';
 
-      const result = parseSubscriptionFile(buf, ext);
+      const result = await parseSubscriptionFile(buf, ext);
       res.json({ success: true, data: result });
     } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
+      sendImportError(res, err);
     }
   });
 
@@ -275,7 +281,7 @@ export function createSubscriptionRouter(
       );
       const ext = filename.split('.').pop()?.toLowerCase() ?? 'csv';
 
-      const { rows, errors } = parseSubscriptionFile(buf, ext);
+      const { rows, errors } = await parseSubscriptionFile(buf, ext);
 
       let imported = 0;
       for (const row of rows) {
@@ -288,7 +294,7 @@ export function createSubscriptionRouter(
 
       res.json({ success: true, data: { imported, skipped: rows.length - imported, errors } });
     } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
+      sendImportError(res, err);
     }
   });
 

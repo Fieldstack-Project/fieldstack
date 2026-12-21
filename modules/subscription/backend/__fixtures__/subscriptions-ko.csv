@@ -1,0 +1,8 @@
+﻿서비스명,금액,통화,결제주기,결제일,구독시작일,카테고리,URL
+Netflix,"17,000",KRW,월간,15,2024-01-15,영상,https://www.netflix.com
+Spotify,10.99,usd,yearly,1,2023/03/01,음악,spotify.com
+iCloud,4400,,연간,28,20240501,,
+,9900,KRW,monthly,5,,,
+Bad Amount,abc,KRW,monthly,5,,,
+Bad Day,1000,KRW,monthly,32,,,
+No Day Value,1000,JPY,annual,,2024.02.29,기타,http://example.com

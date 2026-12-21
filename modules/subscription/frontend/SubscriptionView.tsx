@@ -334,6 +334,11 @@ export function SubscriptionView() {
     setImportFile(file);
     setImportPreview(null);
     setImportResult(null);
+    if (/\.xls$/i.test(file.name)) {
+      setImportFile(null);
+      setImportResult("오류: 예전 엑셀 형식(.xls)은 지원하지 않습니다. 엑셀에서 .xlsx(Excel 통합 문서)나 CSV로 저장한 뒤 올려 주세요.");
+      return;
+    }
     setImportLoading(true);
     try {
       const buf = await file.arrayBuffer();
@@ -349,6 +354,7 @@ export function SubscriptionView() {
       });
       const json = await res.json() as { success: boolean; data?: ImportPreview; error?: string };
       if (json.success && json.data) setImportPreview(json.data);
+      else setImportResult(`오류: ${json.error ?? "파일을 읽지 못했습니다."}`);
     } finally {
       setImportLoading(false);
     }
@@ -1017,12 +1023,12 @@ export function SubscriptionView() {
       >
         <div className="sub-form">
           <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", margin: "0 0 0.75rem" }}>
-            CSV, XLSX, XLS 파일을 업로드하세요.<br />
+            CSV, XLSX 파일을 업로드하세요. (예전 .xls 파일은 엑셀에서 .xlsx로 저장한 뒤 올려 주세요)<br />
             필수 컬럼: <strong>서비스명</strong>, <strong>금액</strong>, <strong>결제일</strong> (1~31)
           </p>
           <input
             type="file"
-            accept=".csv,.xlsx,.xls"
+            accept=".csv,.xlsx"
             style={{ display: "block", marginBottom: "0.75rem", color: "var(--text)" }}
             onChange={(e) => {
               const file = e.target.files?.[0];
