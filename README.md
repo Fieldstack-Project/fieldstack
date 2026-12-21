@@ -25,44 +25,12 @@ Fieldstack is an open-source, self-hosted modular framework for personal product
 
 ## Development Status
 
-Current phase: **Phase 2.2 — Subscription module in progress**
+Fieldstack is being **refactored** so that a single person can install it on their own server and use it every day, with data and attachments preserved across updates and server moves.
 
-- Phase 1 · 1.5 · 1.9 · 1.95 — all complete
-- Phase 2 pre-work (ModuleRegistry, module management API, per-user activation) — complete
-- Phase 2.1 Ledger (backend + frontend, CSV import/export, budgets, receipt attachments) — complete
-- Phase 2.x core infrastructure (i18n, Event Bus, Core Scheduler, exchange rates) — mostly complete
-- Phase 2.2 Subscription — core features complete, remaining: Google Calendar, calendar view, timezone strategy
-- Target timeline: **2026–2027**
-
-### Phase Progress
-
-| Phase | Scope | Status | Progress |
-| ----- | ----- | ------ | -------- |
-| Phase 1 | Core foundation setup | Completed ✅ | 100% |
-| Phase 1.5 | Core Control Plane UI/UX | Completed ✅ | 100% |
-| Phase 1.9 | API server · DB · auth backend · shared links | Completed ✅ | 100% |
-| Phase 1.95 | Setup install wizard (mode switch · backend API · UI · reset) | Completed ✅ | 100% |
-| Phase 2 Pre | ModuleRegistry · module management API · per-user activation | Completed ✅ | 100% |
-| Phase 2.1 | Ledger module (backend + frontend) | Completed ✅ | 100% |
-| Phase 2.x | Core systems (i18n · Event Bus · Scheduler · exchange rates) | Mostly complete ⏳ | ~80% |
-| Phase 2.2 | Subscription module | In progress ⏳ | ~70% |
-| Phase 3 | Marketplace and website | Not started 🚧 | 0% |
-| Phase 4 | Deployment optimization | Not started 🚧 | 0% |
-| Phase 5 | Expansion and ecosystem | Not started 🚧 | 0% |
-| Phase 6 | Community growth (continuous) | Not started 🚧 | 0% |
-
-#### Phase 2.2 Subscription — Remaining
-
-| Item | Status |
-| ---- | ------ |
-| Core features (CRUD · price history · stats · notes · scheduler · Event Bus) | Done ✅ |
-| Cumulative stats with status history (pause/resume periods excluded) | Done ✅ |
-| Payment calendar view | Pending ⏳ |
-| Ledger auto-sync (`subscription:payment` event receiver) | Pending ⏳ |
-| Timezone strategy (display vs. billing calculation separation) | Pending ⏳ |
-| Google Calendar integration | Pending ⏳ |
-
-> Note: This table follows `docs/v2_FINANCIAL-LEDGER/roadmap/01-development-plan.md` and is updated as implementation progresses.
+- Working in code today: core auth (email/password, TOTP 2FA, admin PIN), setup wizard, module system, **Ledger** and **Subscription** modules.
+- Next up: a clean-install baseline, data-location cleanup, Docker deployment, and migration of existing installs.
+- Progress percentages are no longer tracked here. The current plan, steps, and done-criteria live in a single plan document maintained outside this repo:
+  `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md`
 
 ---
 
@@ -87,7 +55,7 @@ Current phase: **Phase 2.2 — Subscription module in progress**
 
 ## Getting Started
 
-> **Production deployment guide will be published when Phase 2 is complete.**<br>
+> **A production deployment guide will be published after the deployment refactoring (Docker / install cleanup).**<br>
 > Until then, you can run the project locally in development mode.
 
 ### Local Development
@@ -101,7 +69,8 @@ pnpm install
 docker-compose up -d
 
 # Run dev server (web + api in parallel)
-pnpm dev:bypass       # skip install wizard
+pnpm dev              # web + api (includes install wizard)
+pnpm dev:bypass       # skip install wizard — 정리 예정(2단계): not defined in package.json yet
 # → Web:  http://localhost:5173
 # → API:  http://localhost:3000
 
@@ -109,7 +78,7 @@ pnpm dev:bypass       # skip install wizard
 pnpm storybook        # http://localhost:6007
 ```
 
-**Dev mock accounts**
+**Dev mock accounts** — 정리 예정(2단계): these accounts are no longer in the current code
 
 | Role | Email | Password |
 | ---- | ----- | -------- |
@@ -120,8 +89,8 @@ pnpm storybook        # http://localhost:6007
 
 ## Documentation
 
-📚 [Official Documentation](https://docs.fieldstack.dev)<br>
-🏪 [Marketplace](https://marketplace.fieldstack.dev)<br>
+📚 [Official Documentation](https://docs.fieldstack.dev) (in preparation)<br>
+🏪 [Marketplace](https://marketplace.fieldstack.dev) (in preparation)<br>
 💬 [Community Discord](https://discord.gg/5m4aHKmWgg)
 
 ---

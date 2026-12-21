@@ -6,7 +6,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Status
 
-Phase 1.95 진행 중 (2026-04-16 기준). Phase 1.9 (API 서버·DB·인증 백엔드·공유 링크) 완료. Phase 1.5 전 항목 완료. Phase 1.95.1 모드 전환 시스템 완료 (`installed.lock` / `fieldstack.config.json` 기반). Phase 1.95.2 Setup 백엔드 API 완료 (Docker/systemd/native 런타임 자동 감지·프로비저닝, SSE 스트리밍). SQLite 제공자 실제 구현 완료(`better-sqlite3`). `@fieldstack/core/browser` 브라우저 전용 엔트리 분리 완료 — 웹 앱은 반드시 이 경로로 import.
+진행 단계·우선순위·완료 기준은 **기준 문서 한 곳에서만** 관리합니다 (2026-12-22부터):
+
+`D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md` (옵시디언 볼트, 저장소 밖)
+
+- 이 파일에는 단계(Phase) 번호를 적지 않습니다. 작업 전에 기준 문서를 먼저 읽으세요.
+- 볼트의 `v2_FINANCIAL-LEDGER/` 문서와 `TODO.md`는 **지난 계획**입니다. 참고만 하고, 그 안의 Phase 번호·체크 표시를 작업 지시로 따르지 마세요.
+- 웹 앱은 `@fieldstack/core/browser`로 import 해야 합니다 (아래 Architecture 참고).
 
 ---
 
@@ -48,7 +54,7 @@ apps/
 packages/
   core/    — 공유 타입·계약·유틸 (@fieldstack/core)
   controls/— UI 컴포넌트 (@fieldstack/controls, P0/P0.5 구현 완료)
-modules/   — Phase 2 모듈 (Ledger, Subscription) 위치 예정
+modules/   — 기능 모듈 (ledger, subscription)
 ```
 
 **모듈 템플릿**: `D:\5. Development\A. Project\Fieldstack-Project\module-template` (WSL: `/mnt/d/5. Development/A. Project/Fieldstack-Project/module-template`) — 프로젝트 루트 외부에 별도 존재. `module.json` 스펙 변경 시 함께 업데이트.
@@ -78,7 +84,7 @@ pnpm workspace, `node-linker=hoisted`.
 
 ### packages/controls
 
-TypeScript 계약(`ControlDescriptor`, `CONTROL_DESCRIPTORS`)만 선언되어 있고 실제 React 컴포넌트는 없음. P0/P0.5 Control 목록과 구현 상태는 `docs/v2_FINANCIAL-LEDGER/ui/03-control-backlog.md` 기준으로 추적. 구현 시 `apps/web` 인라인 View 스타일이 레퍼런스이며, 확정된 다크 모드 CSS 토큰 시스템 기반으로 작성.
+TypeScript 계약(`ControlDescriptor`, `CONTROL_DESCRIPTORS`)과 P0/P0.5 React 컴포넌트(`packages/controls/src/components/`)가 있음. 다크 모드 CSS 토큰 시스템 기반. 예전 Control 목록은 볼트의 `Fieldstack Project\v2_FINANCIAL-LEDGER\ui\03-control-backlog.md`(지난 계획, 참고용)에 있음.
 
 ### 스타일
 
@@ -120,7 +126,9 @@ TypeScript 계약(`ControlDescriptor`, `CONTROL_DESCRIPTORS`)만 선언되어 �
 
 ## Key Docs
 
-- `docs/v2_FINANCIAL-LEDGER/roadmap/01-development-plan.md` — 전체 로드맵 및 Phase별 체크리스트
-- `docs/v2_FINANCIAL-LEDGER/ui/03-control-backlog.md` — Control 구현 상태 추적
-- `docs/v2_FINANCIAL-LEDGER/technical/00-tech-stack.md` — 기술 스택 결정 내역
-- `AGENTS.md` — 추가 코드 스타일 및 아키텍처 가이드라인
+기존 `docs/` 폴더는 저장소에서 빠졌고 문서는 옵시디언 볼트(`D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\`)로 옮겨졌습니다.
+
+- `Current_Plan.md` — **유일한 기준 문서**: 목표·원칙·현재 상태·리팩토링 단계와 완료 기준·열린 질문
+- `Fieldstack_Refactoring_Claude.md` — 기준 문서의 근거인 리팩토링 요청서 (읽기만, 수정 금지)
+- `v2_FINANCIAL-LEDGER/` — 지난 계획·설계 문서 (참고용. 예: `technical/00-tech-stack.md` 기술 스택 결정 내역)
+- `AGENTS.md` (이 저장소) — 추가 코드 스타일 및 아키텍처 가이드라인

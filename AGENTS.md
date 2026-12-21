@@ -3,15 +3,16 @@
 This file provides high-signal, repo-specific guidance for AI agents working in the Fieldstack repository. Read this before taking action to avoid architectural mistakes.
 
 ## Project Status & Environment
-- **Current Phase**: Phase 1.5 in progress (2026-04-14). Phase 1.9 complete (API server, DB layer, auth backend, shared link core). Phase 1.5.3 login UX complete.
+- **Current Plan (single source of truth, since 2026-12-22)**: `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md` (Obsidian vault, outside this repo). Read it before starting work. It holds goals, principles, verified current state, refactoring steps with done-criteria, and open questions. Phase numbers are no longer tracked in this file.
+- **Old plans**: The former `docs/` folder was moved to the vault. Everything under the vault's `v2_FINANCIAL-LEDGER/` and its `TODO.md` is a **past plan** — reference only; do not follow its Phase numbers or checkboxes as instructions.
 - **Workspace**: `pnpm` workspace with `node-linker=hoisted`.
-- **References**: Check `CLAUDE.md` and `docs/v2_FINANCIAL-LEDGER/` for phase-specific checklists and design tokens.
+- **References**: `CLAUDE.md` (this repo), `Current_Plan.md` (vault), design tokens in `apps/web/src/styles/global.css`.
 
 ## Developer Commands
 
 ### Development Servers
 - `pnpm dev` — Runs web + api in parallel (includes setup wizard).
-- `pnpm dev:bypass` — **(Crucial)** Runs web + api but skips the installation wizard via `INSTALL_MODE=bypass`. Use this to test core UI directly.
+- `pnpm dev:bypass` — **정리 예정(2단계) / To be cleaned up (step 2).** Not currently defined in `package.json`, and the app code no longer reads `INSTALL_MODE`; only `scripts/dev-bypass.js` remains. Do not rely on it until step 2 of `Current_Plan.md` decides to restore or remove it.
 - `pnpm dev:web` / `pnpm dev:api` — Run frontend or backend individually.
 - `pnpm storybook` — Runs Storybook for `@fieldstack/controls` on **port 6007**.
 
@@ -28,7 +29,7 @@ This file provides high-signal, repo-specific guidance for AI agents working in 
 ### Frontend (`apps/web`)
 - **Hash Routing**: Uses Hash-based routing (`#login`, `#home`, `#admin`) managed by a custom state machine in `apps/web/src/main.tsx` (`effectiveRoute`).
 - **Auth State**: Authentication and session state are persisted in `sessionStorage` using the `fs_` prefix (e.g., `fs_auth`, `fs_admin`).
-- **Dev Mock Accounts**: `admin@fieldstack.dev` / `Admin1234!` (admin role), `user@fieldstack.dev` / `User1234!` (regular user). Special passwords work for any email: `otp1234` → OTP flow, `temp1234` → force password change flow.
+- **Dev Mock Accounts** — **정리 예정(2단계) / To be cleaned up (step 2).** These were documented as `admin@fieldstack.dev` / `Admin1234!` (admin), `user@fieldstack.dev` / `User1234!` (user), plus `otp1234` / `temp1234` special passwords, but they are not present in the current web code (login goes through the real API). Never create such accounts in production.
 - **`@fieldstack/core` import rule**: Web app must always import from `@fieldstack/core/browser`, never from `@fieldstack/core` directly. The default entry pulls in Node.js-only packages (jsonwebtoken, bcryptjs, otplib) which break Vite bundling. The `/browser` entry exports only browser-safe modules (types, utils).
 
 ### Backend (`apps/api`)
