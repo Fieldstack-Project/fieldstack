@@ -298,7 +298,9 @@ export function createLedgerRouter(
         res.status(404).json({ success: false, error: '영수증이 없습니다.' });
         return;
       }
-      res.sendFile(filePath);
+      // 기본 데이터 루트(~/.fieldstack)처럼 경로에 '.'으로 시작하는 폴더가 있어도 보내도록
+      // dotfiles: 'allow' (경로는 서버가 영수증 폴더 안으로 검증한 값).
+      res.sendFile(filePath, { dotfiles: 'allow' });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }
