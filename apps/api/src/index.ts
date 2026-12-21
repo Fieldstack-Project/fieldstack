@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 
 import { validateEnv } from './config/env';
+import { getSettingSources, initSettings, SettingsError } from './config/settings';
 import {
   createApp,
   createAppWithPublicRouter,
@@ -22,15 +23,44 @@ import {
 } from './loader';
 import { loadModulesIntoRegistry } from './module-registry';
 import { resolveModulesDir } from './modules-dir';
-import { applyConfigToEnv, isInstalled } from './setup/mode';
+import { getInstallState, getLegacyData } from './setup/mode';
 
-// ── fieldstack.config.json → process.env 반영 (env vars 우선) ─
-applyConfigToEnv();
+// ── 설정 읽기: 환경변수 > 설정 파일(<데이터 루트>/fieldstack.config.json) > 기본값 ─
+// (config/settings.ts가 유일하게 설정 파일을 읽고 process.env에 반영하는 곳)
+let settings: ReturnType<typeof initSettings>;
+try {
+  settings = initSettings();
+} catch (err) {
+  if (err instanceof SettingsError) {
+    for (const issue of err.issues) log.error('config', issue);
+    process.exit(1);
+  }
+  throw err;
+}
 
 // ── 환경변수 검증 (누락·오류 시 즉시 종료) ────────────────────
 const env = validateEnv(process.env);
 
 log.info('api', `bootstrap initialized — env: ${env.NODE_ENV}`);
+
+// ── 설정 출처 표시 (웹에서 못 바꾸는 값) ──────────────────────
+const SOURCE_LABEL = { env: '환경변수', file: '설정 파일', default: '기본값' } as const;
+for (const row of getSettingSources()) {
+  log.info('config', `${row.key} = ${row.value}  (${SOURCE_LABEL[row.source]}${row.source === 'env' ? ` ${row.envName}` : ''})`);
+}
+if (settings.configFile.path) {
+  log.info('config', `설정 파일: ${settings.configFile.path}`);
+}
+if (settings.configFile.error) {
+  log.warn('config', `설정 파일을 읽지 못해 무시합니다: ${settings.configFile.error}`);
+}
+
+// ── 예전 위치 데이터 알림 (옮기거나 지우지 않음 — 이전 도구는 6단계) ─
+const legacyData = getLegacyData();
+if (legacyData.length > 0) {
+  log.warn('config', `예전 위치에 데이터가 있습니다. 지우지 마세요 (지금은 그대로 읽기만 합니다):`);
+  for (const item of legacyData) log.warn('config', `  ${item.kind}: ${item.path}`);
+}
 // 모듈 폴더: 빌드본은 dist/modules, 개발은 저장소 루트 modules/ (modules-dir.ts)
 const MODULES_DIR = resolveModulesDir();
 
@@ -49,13 +79,41 @@ function getLocalIPs(): string[] {
   return ips;
 }
 
-function printSetupBanner(apiPort: number, isDev: boolean) {
-  const ips = getLocalIPs();
+// 0.0.0.0·:: 처럼 모든 주소에서 받는 경우
+function isWildcardHost(host: string): boolean {
+  return host === '0.0.0.0' || host === '::' || host === '[::]';
+}
+
+function isLoopbackHost(host: string): boolean {
+  return host === 'localhost' || host === '::1' || host.startsWith('127.');
+}
+
+function urlHost(host: string): string {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
+/** 실제로 듣는 주소를 로그에 남긴다 (server.address() 기준). */
+function logListening(server: http.Server, configuredHost: string): void {
+  const addr = server.address();
+  const actual =
+    addr && typeof addr === 'object' ? `${urlHost(addr.address)}:${addr.port}` : String(addr);
+  const source = settings.host.source;
+  log.success('api', `listening on http://${actual}  (주소 출처: ${SOURCE_LABEL[source]})`);
+  if (isLoopbackHost(configuredHost)) {
+    log.info('api', `이 컴퓨터에서만 접속할 수 있습니다. LAN·Tailscale로 열려면 FIELDSTACK_HOST를 설정하세요 (README 참고).`);
+  } else if (isWildcardHost(configuredHost)) {
+    log.warn('api', `모든 네트워크 주소에서 접속을 받습니다. 공인 IP에 바로 연결된 컴퓨터라면 방화벽을 확인하세요.`);
+  }
+}
+
+function printSetupBanner(apiPort: number, isDev: boolean, host: string) {
+  // 듣는 주소가 루프백이면 다른 기기 주소는 안내하지 않는다.
+  const ips = isWildcardHost(host) ? getLocalIPs() : isLoopbackHost(host) ? [] : [host];
   // 개발 모드: Vite dev server(5173)가 프론트엔드를 서빙하므로 해당 포트를 안내
   // 프로덕션: API 서버가 직접 프론트엔드까지 서빙하므로 apiPort를 안내
   const frontendPort = isDev ? 5173 : apiPort;
 
-  const lines = [
+  const lines: string[] = [
     '',
     '  ╔══════════════════════════════════════════════════════╗',
     '  ║         Fieldstack — 설치 마법사 모드               ║',
@@ -63,17 +121,19 @@ function printSetupBanner(apiPort: number, isDev: boolean) {
     '  ║  아래 주소 중 하나를 브라우저에서 열어 설치를       ║',
     '  ║  진행해 주세요.                                      ║',
     '  ╠══════════════════════════════════════════════════════╣',
-    `  ║  로컬    →  http://localhost:${frontendPort}`.padEnd(56) + '║',
   ];
+  if (isWildcardHost(host) || isLoopbackHost(host)) {
+    lines.push(`  ║  로컬    →  http://127.0.0.1:${frontendPort}`.padEnd(56) + '║');
+  }
   for (const ip of ips) {
     lines.push(`  ║  네트워크 →  http://${ip}:${frontendPort}`.padEnd(56) + '║');
   }
-  if (ips.length === 0) {
+  if (ips.length === 0 && isWildcardHost(host)) {
     lines.push('  ║  (네트워크 인터페이스를 감지하지 못했습니다)'.padEnd(56) + '║');
   }
   if (isDev) {
     lines.push('  ╠══════════════════════════════════════════════════════╣');
-    lines.push(`  ║  API     →  http://localhost:${apiPort}  (dev only)`.padEnd(56) + '║');
+    lines.push(`  ║  API     →  http://${urlHost(host)}:${apiPort}  (dev only)`.padEnd(56) + '║');
   }
   lines.push('  ╚══════════════════════════════════════════════════════╝');
   lines.push('');
@@ -92,8 +152,9 @@ async function startSetup() {
   const app = createSetupApp();
   finalizeApp(app);
   const server = http.createServer(app);
-  server.listen(env.PORT, () => {
-    printSetupBanner(env.PORT, env.NODE_ENV !== 'production');
+  server.listen(settings.port.value, settings.host.value, () => {
+    logListening(server, settings.host.value);
+    printSetupBanner(settings.port.value, env.NODE_ENV !== 'production', settings.host.value);
   });
   process.once('SIGINT', () => { server.close(() => process.exit(0)); });
   process.once('SIGTERM', () => { server.close(() => process.exit(0)); });
@@ -154,8 +215,8 @@ async function startApp() {
 
   const server = http.createServer(app);
 
-  server.listen(env.PORT, () => {
-    log.success('api', `server ready → http://localhost:${env.PORT}`);
+  server.listen(settings.port.value, settings.host.value, () => {
+    logListening(server, settings.host.value);
   });
 
   // ── Graceful shutdown ─────────────────────────────────────────
@@ -178,7 +239,11 @@ async function startApp() {
 }
 
 // ── 진입점 ──────────────────────────────────────────────────────
-const shouldSetup = !isInstalled();
+const installState = getInstallState();
+if (installState.location === 'legacy') {
+  log.warn('setup', `예전 위치의 설치 표시를 사용합니다: ${installState.lockFile}`);
+}
+const shouldSetup = !installState.installed;
 
 const boot = shouldSetup ? startSetup : startApp;
 

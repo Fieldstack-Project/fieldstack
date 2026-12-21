@@ -149,7 +149,7 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     pin: "",
     dbProvider: "postgres",
     postgresUrl: "",
-    sqlitePath: "./data/database.db",
+    sqlitePath: "db/fieldstack.db",
     selectedRuntime: null,
   });
   const [errors, setErrors] = useState<Partial<Record<keyof ConfigFormData | "general", string>>>({});
@@ -411,6 +411,9 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
                 value={form.sqlitePath}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => set("sqlitePath", e.target.value)}
               />
+              <p className="setup-input-hint">
+                상대 경로는 데이터 폴더(FIELDSTACK_DATA_DIR, 기본값: 사용자 홈의 .fieldstack) 기준입니다.
+              </p>
             </div>
           </>
         )}

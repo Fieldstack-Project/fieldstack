@@ -3,6 +3,8 @@ import path from 'node:path';
 import { Router } from 'express';
 import { z } from 'zod';
 
+import { resolveSqlitePath } from '../config/data-paths';
+import { getSettings } from '../config/settings';
 import {
   CONTAINER_NAME,
   getContainerStatus,
@@ -76,7 +78,10 @@ async function openDb(config: z.infer<typeof DbTestBody>) {
     return db;
   } else {
     const { SqliteProvider } = await import('@fieldstack/core');
-    const dbPath = config.sqlitePath ?? './data/database.db';
+    // 상대 경로는 데이터 루트 기준. 새 설치이므로 예전 위치(실행 폴더)의 DB 파일은 고르지 않는다.
+    const dbPath = resolveSqlitePath(config.sqlitePath, getSettings().paths, {
+      allowLegacy: false,
+    }).path;
     const db = new SqliteProvider({ connectionString: dbPath });
     await db.connect();
     return db;

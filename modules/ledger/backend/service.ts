@@ -1,6 +1,3 @@
-import fs from 'fs';
-import path from 'path';
-
 import type { DbProvider } from '@fieldstack/core';
 
 import {
@@ -9,6 +6,7 @@ import {
   detectFormat,
   parseCsv,
 } from './csv-import.js';
+import { ReceiptFiles, type ReceiptStorageOptions } from './receipt-files.js';
 import type {
   CategoryStat,
   CreateCategoryDto,
@@ -145,7 +143,14 @@ function rowToPaymentMethod(row: PaymentMethodRow): LedgerPaymentMethod {
 // ── 서비스 ────────────────────────────────────────────────────
 
 export class LedgerService {
-  constructor(private readonly db: DbProvider) {}
+  private readonly receipts: ReceiptFiles;
+
+  constructor(
+    private readonly db: DbProvider,
+    storage: ReceiptStorageOptions,
+  ) {
+    this.receipts = new ReceiptFiles(storage);
+  }
 
   // ── 카테고리 ────────────────────────────────────────────────
 
@@ -653,13 +658,6 @@ export class LedgerService {
 
   // ── 영수증 첨부 ──────────────────────────────────────────────
 
-  private receiptDir(): string {
-    // API 프로세스 CWD 기준 data/ledger/receipts
-    const dir = path.resolve(process.cwd(), 'data', 'ledger', 'receipts');
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    return dir;
-  }
-
   async uploadReceipt(
     userId: string,
     entryId: string,
@@ -669,25 +667,19 @@ export class LedgerService {
     const entry = await this.getEntry(userId, entryId);
     if (!entry) return null;
 
-    // 기존 파일 삭제
-    if (entry.receiptPath) {
-      const oldPath = path.resolve(process.cwd(), entry.receiptPath);
-      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-    }
-
-    const dir = this.receiptDir();
-    const ext = path.extname(originalName).toLowerCase() || '.bin';
-    const filename = `${entryId}${ext}`;
-    const fullPath = path.join(dir, filename);
-    fs.writeFileSync(fullPath, fileBuffer);
-
-    // DB에 상대 경로 저장
-    const relativePath = path.join('data', 'ledger', 'receipts', filename);
+    // 새 파일을 먼저 저장하고 DB를 바꾼 뒤, 예전 파일을 정리한다.
+    // DB에는 데이터 루트 기준 키(uploads/ledger/receipts/<파일>)를 저장한다.
+    const key = this.receipts.save(entryId, originalName, fileBuffer);
     const now = new Date().toISOString();
     await this.db.query(
       `UPDATE ledger_entries SET receipt_path = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`,
-      [relativePath, now, entryId, userId],
+      [key, now, entryId, userId],
     );
+
+    // 이전 영수증 정리 — 데이터 루트 안의 파일만 지운다 (예전 위치 파일은 남김)
+    if (entry.receiptPath && entry.receiptPath !== key) {
+      this.receipts.remove(entry.receiptPath);
+    }
 
     return this.getEntry(userId, entryId);
   }
@@ -697,8 +689,9 @@ export class LedgerService {
     if (!entry) return null;
     if (!entry.receiptPath) return entry;
 
-    const fullPath = path.resolve(process.cwd(), entry.receiptPath);
-    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+    // 데이터 루트 안의 파일만 지운다. 예전 위치(실행 폴더/data/ledger/receipts) 파일은
+    // 이전 도구(6단계)가 다룰 때까지 남겨 두고, 연결만 끊는다.
+    this.receipts.remove(entry.receiptPath);
 
     const now = new Date().toISOString();
     await this.db.query(
@@ -709,12 +702,11 @@ export class LedgerService {
     return this.getEntry(userId, entryId);
   }
 
-  /** 영수증 파일의 절대 경로 반환 (없으면 null) */
+  /** 영수증 파일의 절대 경로 반환 (없으면 null). 예전 위치 파일도 읽는다. */
   async getReceiptFilePath(userId: string, entryId: string): Promise<string | null> {
     const entry = await this.getEntry(userId, entryId);
     if (!entry?.receiptPath) return null;
-    const fullPath = path.resolve(process.cwd(), entry.receiptPath);
-    return fs.existsSync(fullPath) ? fullPath : null;
+    return this.receipts.existingPath(entry.receiptPath);
   }
 
   // ── 통계 ──────────────────────────────────────────────────────

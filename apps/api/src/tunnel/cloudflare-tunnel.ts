@@ -1,6 +1,7 @@
 import fs from 'fs';
-import path from 'path';
 
+import { pickReadable, writeFileAtomic } from '../config/data-paths';
+import { getSettings } from '../config/settings';
 import { log } from '../middleware/logger';
 
 // ── 타입 ──────────────────────────────────────────────────────────
@@ -20,11 +21,15 @@ export interface TunnelStatus {
 
 // ── 설정 파일 경로 ────────────────────────────────────────────────
 
-const CONFIG_PATH = path.resolve(process.cwd(), 'tunnel.config.json');
+// 데이터 루트의 tunnel.config.json. 없으면 예전 위치(실행 폴더)의 파일을 읽기만 하고,
+// 저장은 항상 데이터 루트에 한다 (예전 파일은 지우거나 덮어쓰지 않음).
 
 function loadConfig(): TunnelConfig {
+  const { paths } = getSettings();
+  const picked = pickReadable(paths.tunnelConfigFile, paths.legacy.tunnelConfigFile);
+  if (!picked) return { mode: 'quick', token: '' };
   try {
-    const raw = fs.readFileSync(CONFIG_PATH, 'utf-8');
+    const raw = fs.readFileSync(picked.path, 'utf-8');
     return JSON.parse(raw) as TunnelConfig;
   } catch {
     return { mode: 'quick', token: '' };
@@ -32,7 +37,7 @@ function loadConfig(): TunnelConfig {
 }
 
 function saveConfig(cfg: TunnelConfig): void {
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), 'utf-8');
+  writeFileAtomic(getSettings().paths.tunnelConfigFile, JSON.stringify(cfg, null, 2));
 }
 
 // ── 터널 매니저 (싱글턴) ──────────────────────────────────────────

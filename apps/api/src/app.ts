@@ -17,7 +17,9 @@ import type {
 
 import type { SharedLinkRenderer } from '@fieldstack/core' with { "resolution-mode": "import" };
 
+import type { DataPaths } from './config/data-paths';
 import { validateEnv } from './config/env';
+import { getSettings } from './config/settings';
 import { errorHandler } from './middleware/error';
 import { requestLogger } from './middleware/logger';
 import { EventBus } from './event-bus';
@@ -47,6 +49,8 @@ export interface AppServices {
   eventBus: EventBus;
   serviceRegistry: ServiceRegistry;
   scheduler: Scheduler;
+  // 영구 데이터 위치 (데이터 루트·업로드·모듈 데이터). 모듈은 파일을 여기 아래에만 쓴다.
+  dataPaths: DataPaths;
 }
 
 export function createApp(services?: AppServices) {
@@ -201,5 +205,7 @@ export async function initServices(db: DbProvider): Promise<AppServices> {
   const scheduler = Scheduler.getInstance();
   scheduler.setDb(db);
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler };
+  const dataPaths = getSettings().paths;
+
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths };
 }

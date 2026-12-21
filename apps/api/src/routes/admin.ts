@@ -3,7 +3,8 @@ import { z } from 'zod';
 
 import { requireAdmin } from '../middleware/require-admin';
 import { requireAuth } from '../middleware/require-auth';
-import { clearConfig, clearInstalled, scheduleRestart } from '../setup/mode';
+import { getSettingSources } from '../config/settings';
+import { clearConfig, clearInstalled, getInstallState, scheduleRestart } from '../setup/mode';
 import { tunnelManager } from '../tunnel/cloudflare-tunnel';
 import type { AppServices } from '../app';
 
@@ -74,6 +75,16 @@ const DATA_TABLES = ['shared_link_logs', 'shared_links'];
 export function createAdminRouter(services: AppServices): Router {
   const router = Router();
   const adminGuard = requireAdmin(services.jwtManager, services.userAuth);
+
+  // ── 서버 설정 출처 ─────────────────────────────────────────
+
+  /**
+   * GET /admin/settings/sources — 웹에서 바꿀 수 없는 서버 설정과 출처
+   * (env: 환경변수, file: 설정 파일, default: 기본값). 비밀값은 가린다.
+   */
+  router.get('/settings/sources', adminGuard, (_req, res) => {
+    res.json({ success: true, data: { settings: getSettingSources() } });
+  });
 
   // ── 사용자 관리 ─────────────────────────────────────────────
 
@@ -375,6 +386,17 @@ export function createAdminRouter(services: AppServices): Router {
     const pinOk = await services.adminPin.verifyPin(parsed.data.pin);
     if (!pinOk) {
       res.status(403).json({ success: false, error: 'PIN이 올바르지 않습니다.' });
+      return;
+    }
+
+    // 예전 위치(저장소 루트)의 설치 표시로 돌고 있으면 초기화하지 않는다.
+    // 예전 파일은 지우지 않으므로, 테이블만 지우면 재시작 뒤에도 "설치됨"으로 남아 빈 DB로 뜬다.
+    if (getInstallState().location === 'legacy') {
+      res.status(409).json({
+        success: false,
+        error:
+          '예전 위치의 설치 파일로 실행 중이라 완전 초기화를 할 수 없습니다. 데이터 이전 도구가 나온 뒤에 다시 시도하세요.',
+      });
       return;
     }
 

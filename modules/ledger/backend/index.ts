@@ -18,9 +18,15 @@ import { createLedgerRouter } from './routes.js';
 interface ModuleServices {
   jwtManager: { verifyAccessToken(token: string): Promise<{ userId: string; email: string }> };
   db: DbProvider;
+  // 영구 데이터 위치 (apps/api config/data-paths.ts의 DataPaths)
+  dataPaths: { root: string; legacy: { workDir: string } };
 }
 
 export function createRouter(services: ModuleServices): Router {
-  const service = new LedgerService(services.db);
+  // 영수증: <데이터 루트>/uploads/ledger/receipts. 예전 영수증은 실행 폴더 기준으로 읽기만 한다.
+  const service = new LedgerService(services.db, {
+    dataRoot: services.dataPaths.root,
+    legacyBaseDir: services.dataPaths.legacy.workDir,
+  });
   return createLedgerRouter(service, services.jwtManager);
 }
