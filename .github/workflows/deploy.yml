@@ -1,11 +1,17 @@
 name: Deploy
 
+# 아직 배포 대상이 정해지지 않았습니다. 이 워크플로는 아무것도 배포하지 않습니다.
+# 배포 방식(Docker 이미지 등)은 Current_Plan.md의 이후 단계에서 정합니다.
+
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Placeholder
-        run: echo "Deploy placeholder"
+      - name: No deployment yet
+        run: echo "아직 배포 없음 (No deployment target yet). Nothing was deployed."

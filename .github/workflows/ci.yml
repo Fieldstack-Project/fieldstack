@@ -6,10 +6,57 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   ci:
+    name: install · build · typecheck · test
     runs-on: ubuntu-latest
+
+    # PostgreSQL 제공자 테스트용 (packages/core providers.test.ts — TEST_POSTGRES_URL이 있을 때만 실행).
+    # CI 안에서만 쓰는 일회용 DB라 비밀번호도 가짜 값입니다.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fieldstack
+          POSTGRES_PASSWORD: fieldstack-test
+          POSTGRES_DB: fieldstack_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fieldstack -d fieldstack_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_POSTGRES_URL: postgres://fieldstack:fieldstack-test@localhost:5432/fieldstack_test
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Placeholder
-        run: echo "CI placeholder"
+      - uses: actions/checkout@v6
+
+      # pnpm 버전은 루트 package.json의 packageManager를 따릅니다.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # core → controls → web → api(+modules) → 웹 빌드 복사
+      - name: Build
+        run: pnpm build
+
+      # 워크스페이스 패키지를 dist/에서 찾으므로 빌드 뒤에 실행합니다.
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      # 린트는 기존 오류가 남아 있어 아직 CI에 넣지 않았습니다 (Current_Plan.md 참고).
