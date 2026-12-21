@@ -35,7 +35,11 @@ export const CreateEntrySchema = z.object({
   tags: z.array(z.string().max(30)).max(10).optional(),
 });
 
-export const UpdateEntrySchema = CreateEntrySchema.partial();
+// zod 4는 .partial() 안의 .default()도 적용하므로, 그대로 두면 description을 보내지 않은
+// 수정 요청이 설명을 ''로 지운다. 수정 스키마에서는 기본값을 뺀다.
+export const UpdateEntrySchema = CreateEntrySchema.extend({
+  description: z.string().max(200),
+}).partial();
 
 // ── 쿼리 파라미터 ─────────────────────────────────────────────
 

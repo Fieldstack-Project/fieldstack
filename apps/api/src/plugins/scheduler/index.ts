@@ -190,10 +190,8 @@ export class Scheduler {
       async () => {
         await this.execute(record);
       },
-      {
-        timezone: record.timezone,
-        runOnInit: false,
-      },
+      // node-cron 4: 등록 즉시 시작하고, 등록 시점에 바로 한 번 실행하지 않는다(v3 runOnInit: false와 같음).
+      { timezone: record.timezone },
     );
     this.cronJobs.set(record.name, job);
   }
