@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 import type express from 'express';
 
@@ -155,7 +156,8 @@ export async function loadModulesIntoRegistry(
         log.info('registry', `migrations applied for module "${reg.moduleName}"`);
       }
 
-      const mod = (await import(routerFile)) as ModuleRouterModule;
+      // 절대 경로는 file:// URL로 바꿔 import 해야 Windows에서도 동작한다.
+      const mod = (await import(pathToFileURL(routerFile).href)) as ModuleRouterModule;
       let router: express.Router | undefined;
 
       if (typeof mod.createRouter === 'function') {

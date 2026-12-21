@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist/modules",
+    "rootDir": "../../modules",
+    "noEmit": false,
+    "moduleResolution": "Node16",
+    "module": "Node16",
+    "esModuleInterop": true,
+    "types": ["node"]
+  },
+  "include": ["../../modules/*/backend/**/*.ts"],
+  "exclude": ["../../modules/**/*.test.ts"]
+}

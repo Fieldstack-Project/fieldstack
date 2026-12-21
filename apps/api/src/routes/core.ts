@@ -1,5 +1,3 @@
-import path from 'node:path';
-
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -7,9 +5,10 @@ import type { AppServices } from '../app';
 import { convertAmount, getLatestRate, getRateForDate } from '../exchange-rate/service';
 import { requireAuth } from '../middleware/require-auth';
 import { ModuleRegistry, reloadModules } from '../module-registry';
+import { resolveModulesDir } from '../modules-dir';
 
-// modules/ 디렉터리 위치: apps/api/src/routes → ../../../../modules
-const MODULES_DIR = path.join(__dirname, '..', '..', '..', '..', 'modules');
+// 모듈 폴더: 빌드본은 dist/modules, 개발은 저장소 루트 modules/ (modules-dir.ts)
+const MODULES_DIR = resolveModulesDir();
 
 // ── 라우터 팩토리 ──────────────────────────────────────────────
 

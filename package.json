@@ -2,6 +2,10 @@
   "name": "fieldstack",
   "private": true,
   "version": "0.0.0",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=22"
+  },
   "devDependencies": {
     "@types/node": "^22.18.2",
     "@typescript-eslint/eslint-plugin": "^8.35.1",
@@ -16,10 +20,12 @@
     "dev": "trap 'kill 0' INT TERM; pnpm --filter api dev & pnpm --filter web dev & wait",
     "dev:api": "pnpm --filter api dev",
     "dev:web": "pnpm --filter web dev",
-    "build": "pnpm build:web && pnpm build:api && pnpm postbuild",
+    "build": "pnpm build:core && pnpm build:controls && pnpm build:web && pnpm build:api && pnpm copy:frontend",
+    "build:core": "pnpm --filter @fieldstack/core build",
+    "build:controls": "pnpm --filter @fieldstack/controls build",
     "build:web": "pnpm --filter web build",
     "build:api": "pnpm --filter api build",
-    "postbuild": "node scripts/copy-frontend.js",
+    "copy:frontend": "node scripts/copy-frontend.js",
     "start": "cd apps/api && node dist/index.js",
     "test": "pnpm --recursive test",
     "lint": "pnpm --recursive lint",

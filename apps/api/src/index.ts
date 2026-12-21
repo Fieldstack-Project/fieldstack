@@ -2,7 +2,6 @@ import 'dotenv/config';
 
 import http from 'node:http';
 import os from 'node:os';
-import path from 'node:path';
 
 import { validateEnv } from './config/env';
 import {
@@ -22,6 +21,7 @@ import {
   validateModuleDependencies,
 } from './loader';
 import { loadModulesIntoRegistry } from './module-registry';
+import { resolveModulesDir } from './modules-dir';
 import { applyConfigToEnv, isInstalled } from './setup/mode';
 
 // ── fieldstack.config.json → process.env 반영 (env vars 우선) ─
@@ -31,8 +31,8 @@ applyConfigToEnv();
 const env = validateEnv(process.env);
 
 log.info('api', `bootstrap initialized — env: ${env.NODE_ENV}`);
-// modules/ 디렉터리는 프로젝트 루트 기준 (apps/api/src → ../../../modules)
-const MODULES_DIR = path.join(__dirname, '..', '..', '..', 'modules');
+// 모듈 폴더: 빌드본은 dist/modules, 개발은 저장소 루트 modules/ (modules-dir.ts)
+const MODULES_DIR = resolveModulesDir();
 
 // ── 네트워크 인터페이스 IP 수집 ────────────────────────────────
 
