@@ -71,8 +71,8 @@ docker-compose up -d
 
 # Run dev server (web + api in parallel)
 pnpm dev              # web + api (includes install wizard)
-# → Web:  http://localhost:5173
-# → API:  http://localhost:3000
+# → Web:  http://127.0.0.1:5173
+# → API:  http://127.0.0.1:3000
 
 # Storybook (UI components)
 pnpm storybook        # http://localhost:6007
@@ -84,6 +84,48 @@ pnpm test
 ```
 
 There are no built-in dev accounts. Create the first admin account in the install wizard.
+
+### Data location
+
+Everything the app saves lives under one **data folder**, separate from the program folder.
+You can delete and redeploy the program folder; the data stays.
+
+- Location: `FIELDSTACK_DATA_DIR` environment variable. Default: `.fieldstack` in your home folder
+  (`~/.fieldstack`, on Windows `%USERPROFILE%\.fieldstack`). Use an absolute path.
+- Contents: `installed.lock` (install state), `fieldstack.config.json` (settings),
+  `db/fieldstack.db` (SQLite, if used), `uploads/` (e.g. ledger receipts), `modules/<name>/` (module data),
+  `tunnel.config.json` (only if you save tunnel settings).
+- Older versions kept `installed.lock` / `fieldstack.config.json` in the repository root and receipts in
+  `apps/api/data/ledger/receipts`. If those files exist and the data folder has none, the app keeps reading
+  them in place (it does not move, overwrite or delete them) and prints a warning at startup. Do not delete them;
+  a migration tool will come later.
+
+### Settings
+
+Priority: **environment variable > settings file (`<data folder>/fieldstack.config.json`) > default**.
+The startup log lists each value and where it came from; admins can also call `GET /admin/settings/sources`
+(secrets are masked).
+
+| Setting | Env var | Settings file key | Default |
+| --- | --- | --- | --- |
+| Data folder | `FIELDSTACK_DATA_DIR` | — | `~/.fieldstack` |
+| Listen address | `FIELDSTACK_HOST` | `server.host` | `127.0.0.1` |
+| Port | `PORT` | `server.port` | `3000` |
+| Database | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (the install wizard saves your choice) |
+
+Relative SQLite paths are resolved against the data folder.
+
+### Network access (default: this computer only)
+
+The API server and the web dev server listen on `127.0.0.1` by default, so other devices cannot connect.
+
+- **Tailscale (recommended):** keep the default and publish the port on your tailnet only:
+  `tailscale serve --bg 3000` → open `https://<machine>.<tailnet>.ts.net` (turn off: `tailscale serve --https=443 off`).
+  Or listen on the Tailscale address only: `FIELDSTACK_HOST=<your Tailscale IP, 100.x.y.z>`.
+- **LAN:** `FIELDSTACK_HOST=0.0.0.0` accepts connections on every network interface. Check your firewall first,
+  especially if the computer has a public IP.
+- **Web dev server (`pnpm dev`):** uses the same `FIELDSTACK_HOST`. To open it by a host name
+  (e.g. Tailscale MagicDNS), also set `FIELDSTACK_ALLOWED_HOSTS=<name>[,<name>...]`.
 
 ---
 

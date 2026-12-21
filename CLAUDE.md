@@ -76,6 +76,8 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 - 프로덕션 빌드 시 `scripts/copy-frontend.js`가 `apps/web/dist`를 `apps/api/public`으로 복사해 단일 서버에서 서빙.
 - api 빌드는 Core 마이그레이션을 `dist/migrations/core`로 복사하고, `modules/*/backend`를 `apps/api/dist/modules`로 변환·복사함(`apps/api/scripts/build-modules.mjs`, 형 검사 없이 변환만). 실행 시 `src/modules-dir.ts`가 `dist/modules`가 있으면 그쪽을, 없으면(개발) 저장소 루트 `modules/`를 읽음.
 - 모듈 백엔드 테스트(`modules/*/backend/**/*.test.ts`)는 `apps/api`의 vitest가 함께 실행.
+- **설정·데이터 위치**: 설정은 `src/config/settings.ts` 한 곳에서 읽음(환경변수 > `<데이터 루트>/fieldstack.config.json` > 기본값, 값마다 출처 기록). 영구 데이터는 모두 데이터 루트(`FIELDSTACK_DATA_DIR`, 기본 `~/.fieldstack`, `src/config/data-paths.ts`) 아래에만 씀 — `process.cwd()`나 저장소 폴더에 새로 쓰지 말 것. 모듈은 `services.dataPaths`로 위치를 받음. 예전 위치 파일은 읽기만 함.
+- **기본 주소**: API·web 개발 서버 모두 `127.0.0.1`(`FIELDSTACK_HOST`로 변경).
 
 ### packages/core
 

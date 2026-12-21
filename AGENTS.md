@@ -38,6 +38,8 @@ This file provides high-signal, repo-specific guidance for AI agents working in 
 - **Module Requirements**: A backend module will only be loaded if it has a valid `module.json` manifest with `"enabled": true`.
 - **Auth Routes**: `POST /auth/login`, `/auth/totp/verify`, `/auth/pin/verify`, `/auth/password/change`, `/auth/password/recovery/issue`, `/auth/password/recovery/confirm`, `/auth/refresh`, `/auth/logout`.
 - **Shared Link Routes**: `POST|GET /core/share`, `DELETE /core/share/:token`, `GET|PATCH /core/share/settings`, `GET /s/:token` (public).
+- **Settings & data location**: Read settings only through `src/config/settings.ts` (env var > `<data dir>/fieldstack.config.json` > default; each value records its source). All persistent data goes under the data dir (`FIELDSTACK_DATA_DIR`, default `~/.fieldstack`, see `src/config/data-paths.ts`) — never write to `process.cwd()` or the repo. Modules get locations via `services.dataPaths`. Files in the old locations are read-only.
+- **Default listen address**: API and web dev server listen on `127.0.0.1` (`FIELDSTACK_HOST` to change).
 - **CJS/ESM interop**: `apps/api` is CJS (`module: Node16`). Import types from `@fieldstack/core` using `import type ... with { "resolution-mode": "import" }`. Value imports use dynamic `import('@fieldstack/core')`.
 
 ### Shared & UI Packages

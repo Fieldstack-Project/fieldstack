@@ -71,8 +71,8 @@ docker-compose up -d
 
 # 개발 서버 실행 (web + api 병렬)
 pnpm dev              # web + api 병렬 (설치 마법사 포함)
-# → Web:  http://localhost:5173
-# → API:  http://localhost:3000
+# → Web:  http://127.0.0.1:5173
+# → API:  http://127.0.0.1:3000
 
 # Storybook (UI 컴포넌트 확인)
 pnpm storybook        # http://localhost:6007
@@ -84,6 +84,45 @@ pnpm test
 ```
 
 미리 만들어진 개발용 계정은 없습니다. 첫 관리자 계정은 설치 마법사에서 만듭니다.
+
+### 데이터 위치
+
+앱이 저장하는 것은 모두 프로그램 폴더와 분리된 **데이터 폴더** 한 곳 아래에 있습니다.
+프로그램 폴더를 지우고 다시 배치해도 데이터는 남습니다.
+
+- 위치: 환경변수 `FIELDSTACK_DATA_DIR`. 기본값은 사용자 홈의 `.fieldstack`
+  (`~/.fieldstack`, Windows는 `%USERPROFILE%\.fieldstack`). 절대 경로를 쓰세요.
+- 내용: `installed.lock`(설치 상태), `fieldstack.config.json`(설정), `db/fieldstack.db`(SQLite를 쓸 때),
+  `uploads/`(가계부 영수증 등), `modules/<이름>/`(모듈 데이터), `tunnel.config.json`(터널 설정을 저장했을 때만).
+- 예전 버전은 `installed.lock`·`fieldstack.config.json`을 저장소 루트에, 영수증을 `apps/api/data/ledger/receipts`에
+  두었습니다. 데이터 폴더에 파일이 없고 예전 위치에 있으면 그 자리에서 그대로 읽고(옮기거나 덮어쓰거나 지우지 않음)
+  시작할 때 경고를 보여 줍니다. 예전 파일을 지우지 마세요. 옮기는 도구는 나중에 나옵니다.
+
+### 설정
+
+우선순위: **환경변수 > 설정 파일(`<데이터 폴더>/fieldstack.config.json`) > 기본값**.
+시작 로그에 값마다 어디서 왔는지 나오고, 관리자는 `GET /admin/settings/sources`로도 볼 수 있습니다(비밀값은 가림).
+
+| 설정 | 환경변수 | 설정 파일 키 | 기본값 |
+| --- | --- | --- | --- |
+| 데이터 폴더 | `FIELDSTACK_DATA_DIR` | — | `~/.fieldstack` |
+| 듣는 주소 | `FIELDSTACK_HOST` | `server.host` | `127.0.0.1` |
+| 포트 | `PORT` | `server.port` | `3000` |
+| DB | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (설치 마법사가 고른 값을 저장) |
+
+SQLite 상대 경로는 데이터 폴더 기준입니다.
+
+### 다른 기기에서 접속 (기본: 이 컴퓨터에서만)
+
+API 서버와 웹 개발 서버는 기본으로 `127.0.0.1`에서만 받으므로 다른 기기에서는 접속할 수 없습니다.
+
+- **Tailscale (권장):** 기본값 그대로 두고 tailnet에만 공개합니다:
+  `tailscale serve --bg 3000` → `https://<기기 이름>.<tailnet>.ts.net` 으로 접속 (끄기: `tailscale serve --https=443 off`).
+  또는 Tailscale 주소에서만 받기: `FIELDSTACK_HOST=<내 Tailscale IP, 100.x.y.z>`.
+- **내부망(LAN):** `FIELDSTACK_HOST=0.0.0.0`이면 모든 네트워크에서 받습니다. 공인 IP에 바로 연결된 컴퓨터라면
+  먼저 방화벽을 확인하세요.
+- **웹 개발 서버(`pnpm dev`):** 같은 `FIELDSTACK_HOST`를 씁니다. 이름(예: Tailscale MagicDNS)으로 열려면
+  `FIELDSTACK_ALLOWED_HOSTS=<이름>[,<이름>...]`도 지정하세요.
 
 ---
 
