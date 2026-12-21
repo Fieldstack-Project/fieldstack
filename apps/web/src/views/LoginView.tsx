@@ -60,7 +60,7 @@ export function LoginView({
   const otpLocked = otpAttempts >= MAX_OTP_ATTEMPTS;
 
   const verifyOtp = (value: string) => {
-    // OTP 검증은 App(main.tsx)에서 처리 — bypass: mock, normal: API
+    // OTP 검증은 App(main.tsx)에서 API로 처리
     onOtpVerified(value);
   };
 

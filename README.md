@@ -61,6 +61,7 @@ Fieldstack is being **refactored** so that a single person can install it on the
 ### Local Development
 
 ```bash
+# Requires Node.js 22+ and pnpm 11 (pinned in package.json — `corepack enable` picks it up)
 git clone https://github.com/fieldstack-project/fieldstack.git
 cd fieldstack
 pnpm install
@@ -70,20 +71,19 @@ docker-compose up -d
 
 # Run dev server (web + api in parallel)
 pnpm dev              # web + api (includes install wizard)
-pnpm dev:bypass       # skip install wizard — 정리 예정(2단계): not defined in package.json yet
 # → Web:  http://localhost:5173
 # → API:  http://localhost:3000
 
 # Storybook (UI components)
 pnpm storybook        # http://localhost:6007
+
+# Build & checks (same commands as CI)
+pnpm build            # core → controls → web → api (+ modules) → copy web into apps/api/public
+pnpm typecheck        # run after build (packages are resolved from their dist/)
+pnpm test
 ```
 
-**Dev mock accounts** — 정리 예정(2단계): these accounts are no longer in the current code
-
-| Role | Email | Password |
-| ---- | ----- | -------- |
-| Admin | `admin@fieldstack.dev` | `Admin1234!` |
-| User | `user@fieldstack.dev` | `User1234!` |
+There are no built-in dev accounts. Create the first admin account in the install wizard.
 
 ---
 

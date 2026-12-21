@@ -5,14 +5,13 @@ This file provides high-signal, repo-specific guidance for AI agents working in 
 ## Project Status & Environment
 - **Current Plan (single source of truth, since 2026-12-22)**: `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md` (Obsidian vault, outside this repo). Read it before starting work. It holds goals, principles, verified current state, refactoring steps with done-criteria, and open questions. Phase numbers are no longer tracked in this file.
 - **Old plans**: The former `docs/` folder was moved to the vault. Everything under the vault's `v2_FINANCIAL-LEDGER/` and its `TODO.md` is a **past plan** — reference only; do not follow its Phase numbers or checkboxes as instructions.
-- **Workspace**: `pnpm` workspace with `node-linker=hoisted`.
+- **Workspace**: pnpm 11 workspace (version pinned in root `package.json` `packageManager`, Node.js 22+). pnpm settings live in `pnpm-workspace.yaml` (`nodeLinker: hoisted`, `allowBuilds`) — pnpm 11 ignores non-auth settings in `.npmrc`. Hoisting is required: `modules/*` are not workspace packages and resolve dependencies from the root `node_modules`.
 - **References**: `CLAUDE.md` (this repo), `Current_Plan.md` (vault), design tokens in `apps/web/src/styles/global.css`.
 
 ## Developer Commands
 
 ### Development Servers
 - `pnpm dev` — Runs web + api in parallel (includes setup wizard).
-- `pnpm dev:bypass` — **정리 예정(2단계) / To be cleaned up (step 2).** Not currently defined in `package.json`, and the app code no longer reads `INSTALL_MODE`; only `scripts/dev-bypass.js` remains. Do not rely on it until step 2 of `Current_Plan.md` decides to restore or remove it.
 - `pnpm dev:web` / `pnpm dev:api` — Run frontend or backend individually.
 - `pnpm storybook` — Runs Storybook for `@fieldstack/controls` on **port 6007**.
 
@@ -21,15 +20,17 @@ This file provides high-signal, repo-specific guidance for AI agents working in 
 - `pnpm --filter <package> test` — Run tests for a specific workspace package (e.g., `api`, `core`).
 - `pnpm exec vitest run <path/to/test.ts>` — Run a single test file.
 - `pnpm lint` — Run ESLint across all workspace packages.
-- `pnpm typecheck` — Run TypeScript compiler checks.
-- `pnpm build` — Builds web, builds api, then copies web build to `apps/api/public` via `scripts/copy-frontend.js`.
+- `pnpm typecheck` — Run TypeScript compiler checks. Run `pnpm build` first: workspace packages resolve `@fieldstack/core`/`controls` from their `dist/`.
+- `pnpm build` — Builds core → controls → web → api, then copies the web build to `apps/api/public` via `scripts/copy-frontend.js`. The api build also copies core migrations to `dist/migrations/core` and compiles `modules/*/backend` into `apps/api/dist/modules` (`apps/api/scripts/build-modules.mjs`, transpile-only — module backends do not pass a type check yet).
+- Module backend tests (`modules/*/backend/**/*.test.ts`) run as part of `apps/api` tests.
+- CI (`.github/workflows/ci.yml`) runs install → build → typecheck → test. Lint is not in CI yet (existing lint errors).
 
 ## Architecture Quirks
 
 ### Frontend (`apps/web`)
 - **Hash Routing**: Uses Hash-based routing (`#login`, `#home`, `#admin`) managed by a custom state machine in `apps/web/src/main.tsx` (`effectiveRoute`).
 - **Auth State**: Authentication and session state are persisted in `sessionStorage` using the `fs_` prefix (e.g., `fs_auth`, `fs_admin`).
-- **Dev Mock Accounts** — **정리 예정(2단계) / To be cleaned up (step 2).** These were documented as `admin@fieldstack.dev` / `Admin1234!` (admin), `user@fieldstack.dev` / `User1234!` (user), plus `otp1234` / `temp1234` special passwords, but they are not present in the current web code (login goes through the real API). Never create such accounts in production.
+- **No dev accounts**: There are no built-in or mock accounts; login always goes through the real API. Never add shared dev/demo accounts or passwords.
 - **`@fieldstack/core` import rule**: Web app must always import from `@fieldstack/core/browser`, never from `@fieldstack/core` directly. The default entry pulls in Node.js-only packages (jsonwebtoken, bcryptjs, otplib) which break Vite bundling. The `/browser` entry exports only browser-safe modules (types, utils).
 
 ### Backend (`apps/api`)

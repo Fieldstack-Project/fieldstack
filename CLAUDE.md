@@ -24,7 +24,7 @@ pnpm dev              # web + api 병렬 실행 (설치 마법사 포함)
 pnpm dev:web          # web만 (port 5173)
 pnpm dev:api          # api만 (port 3000)
 
-# 빌드 (web → api → copy-frontend.js로 api/public에 복사)
+# 빌드 (core → controls → web → api(+modules/*/backend) → copy-frontend.js로 api/public에 복사)
 pnpm build
 pnpm start            # 프로덕션 서버 (apps/api/dist/index.js)
 
@@ -37,7 +37,7 @@ pnpm exec vitest run apps/api/src/loader/index.test.ts  # 단일 파일
 # Storybook (controls 컴포넌트 확인)
 pnpm storybook         # http://localhost:6007 (port 6006 충돌 시 6007 사용)
 
-# 타입 체크
+# 타입 체크 (pnpm build 뒤에 — 패키지를 dist/에서 찾음)
 pnpm typecheck
 ```
 
@@ -59,7 +59,7 @@ modules/   — 기능 모듈 (ledger, subscription)
 
 **모듈 템플릿**: `D:\5. Development\A. Project\Fieldstack-Project\module-template` (WSL: `/mnt/d/5. Development/A. Project/Fieldstack-Project/module-template`) — 프로젝트 루트 외부에 별도 존재. `module.json` 스펙 변경 시 함께 업데이트.
 
-pnpm workspace, `node-linker=hoisted`.
+pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 고정, Node.js 22 이상). pnpm 설정은 `pnpm-workspace.yaml`에 있음(`nodeLinker: hoisted`, `allowBuilds`) — pnpm 11은 `.npmrc`에서 인증·레지스트리 외 설정을 읽지 않음. `modules/*`는 워크스페이스 패키지가 아니라서 루트 `node_modules`로 끌어올려야(hoisted) 의존성을 찾음.
 
 ### apps/web — 라우팅 & 상태
 
@@ -74,6 +74,8 @@ pnpm workspace, `node-linker=hoisted`.
 - `apps/api/src/loader/index.ts`: `parseModuleJson` → `scanBackendModules` → `buildBackendRouteRegistrations` → `validateModuleDependencies` 순서로 모듈을 스캔·등록.
 - 각 모듈은 `module.json` 매니페스트로 식별되며 `enabled: true`인 것만 활성화.
 - 프로덕션 빌드 시 `scripts/copy-frontend.js`가 `apps/web/dist`를 `apps/api/public`으로 복사해 단일 서버에서 서빙.
+- api 빌드는 Core 마이그레이션을 `dist/migrations/core`로 복사하고, `modules/*/backend`를 `apps/api/dist/modules`로 변환·복사함(`apps/api/scripts/build-modules.mjs`, 형 검사 없이 변환만). 실행 시 `src/modules-dir.ts`가 `dist/modules`가 있으면 그쪽을, 없으면(개발) 저장소 루트 `modules/`를 읽음.
+- 모듈 백엔드 테스트(`modules/*/backend/**/*.test.ts`)는 `apps/api`의 vitest가 함께 실행.
 
 ### packages/core
 

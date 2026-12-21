@@ -284,21 +284,6 @@
   gap: 1px;
 }
 
-/* Bypass indicator in sidebar */
-.shell-bypass-pill {
-  margin: 0 8px 6px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: rgba(251, 191, 36, 0.09);
-  border: 1px solid rgba(251, 191, 36, 0.18);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--warn);
-  text-align: center;
-}
-
 /* ─── Collapse 버튼 ──────────────────────────────────────────── */
 .shell-collapse-btn {
   display: flex;

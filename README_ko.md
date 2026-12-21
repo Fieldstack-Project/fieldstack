@@ -61,6 +61,7 @@ Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데�
 ### 로컬 개발 환경
 
 ```bash
+# Node.js 22 이상, pnpm 11 필요 (package.json에 버전 고정 — `corepack enable`로 맞출 수 있음)
 git clone https://github.com/fieldstack-project/fieldstack.git
 cd fieldstack
 pnpm install
@@ -70,20 +71,19 @@ docker-compose up -d
 
 # 개발 서버 실행 (web + api 병렬)
 pnpm dev              # web + api 병렬 (설치 마법사 포함)
-pnpm dev:bypass       # 설치 마법사 스킵 — 정리 예정(2단계): 아직 package.json에 없음
 # → Web:  http://localhost:5173
 # → API:  http://localhost:3000
 
 # Storybook (UI 컴포넌트 확인)
 pnpm storybook        # http://localhost:6007
+
+# 빌드·검사 (CI와 같은 명령)
+pnpm build            # core → controls → web → api(+모듈) → 웹 빌드를 apps/api/public에 복사
+pnpm typecheck        # 빌드 뒤에 실행 (패키지를 dist/에서 찾음)
+pnpm test
 ```
 
-**개발용 mock 계정** — 정리 예정(2단계): 현재 코드에는 이 계정이 없음
-
-| 역할 | 이메일 | 비밀번호 |
-| ---- | ------ | -------- |
-| 관리자 | `admin@fieldstack.dev` | `Admin1234!` |
-| 일반 사용자 | `user@fieldstack.dev` | `User1234!` |
+미리 만들어진 개발용 계정은 없습니다. 첫 관리자 계정은 설치 마법사에서 만듭니다.
 
 ---
 
