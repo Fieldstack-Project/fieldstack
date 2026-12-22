@@ -101,6 +101,22 @@ There are no built-in dev accounts. Create the first admin account in the instal
   `db`), `GET /health/ready` (200 only when logged-in use works and the DB is fine, otherwise 503), `GET /setup/status`
   (used by the web app to pick a screen).
 
+### Admin PIN, sign-in limits, resets
+
+- **Admin PIN**: 4–6 digits (longer is safer). You choose it in the setup wizard and can change it in Admin → Security.
+  A PIN you already set keeps working (stored as a bcrypt hash; PINs of up to 12 digits accepted by the old wizard still verify).
+- **Attempt limits** (login, TOTP code, admin PIN — including `/auth/pin/verify` and `/auth/password/recovery/issue`):
+  5 wrong tries in a row from the same IP or for the same target (account / admin PIN) lock it for 1 minute. Each further
+  wrong try before a success locks it longer: 5 minutes → 15 minutes → 1 hour. A correct try resets the count; 24 hours
+  with no failures also resets it. While locked even the right value is refused (HTTP 429 with only the remaining wait
+  time). Locks are stored in the database, so restarting the server does not clear them. Failures are logged without the
+  PIN or password.
+- **Module management**: reloading or installing modules (`/core/modules/reload`, `/core/modules/:name/install`) is
+  admin-only. Turning a module on/off for yourself only needs a login.
+- **Factory reset** deletes every table in the database that Fieldstack made — accounts, settings and module data
+  (ledger, subscriptions, …) — and returns to the setup wizard. Files in the data folder (uploaded receipts, …) are kept.
+  **Partial reset** only empties shared links and their access log.
+
 ### Data location
 
 Everything the app saves lives under one **data folder**, separate from the program folder.
