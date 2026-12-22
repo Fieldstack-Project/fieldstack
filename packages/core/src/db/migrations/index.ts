@@ -30,7 +30,10 @@ const DIALECT_TOKENS: Record<string, Record<string, string>> = {
   sqlite: {
     // UUID PK: DEFAULT 에 등록된 gen_random_uuid() 유저 함수 사용 (SqliteProvider.connect()에서 등록)
     '{{UUID_PRIMARY_KEY}}': 'TEXT PRIMARY KEY DEFAULT (gen_random_uuid())',
-    '{{NOW}}': "datetime('now')",
+    // DEFAULT 뒤에 함수 호출을 쓰려면 괄호가 필요하다 (DEFAULT datetime('now') 는 문법 오류).
+    // 형식은 SqliteProvider의 now()·JS toISOString()과 같은 ISO 8601(UTC, 밀리초)로 맞춘다
+    // — 문자열 비교·정렬이 섞인 형식 때문에 어긋나지 않게.
+    '{{NOW}}': "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
     '{{BOOLEAN_TRUE}}': '1',
     '{{BOOLEAN_FALSE}}': '0',
     '{{SERIAL_PK}}': 'INTEGER PRIMARY KEY AUTOINCREMENT',
@@ -45,7 +48,43 @@ const DIALECT_TOKENS: Record<string, Record<string, string>> = {
  */
 export function applyDialect(sql: string, dialect: string): string {
   const tokens = DIALECT_TOKENS[dialect] ?? {};
-  return Object.entries(tokens).reduce((s, [token, value]) => s.replaceAll(token, value), sql);
+  const replaced = Object.entries(tokens).reduce((s, [token, value]) => s.replaceAll(token, value), sql);
+  if (dialect !== 'sqlite') return replaced;
+  // SQLite는 DEFAULT 뒤 함수 호출에 괄호가 있어야 한다: DEFAULT gen_random_uuid() → DEFAULT (gen_random_uuid())
+  // (토큰 없이 PostgreSQL 함수를 그대로 쓴 마이그레이션용)
+  return replaced.replace(/\bDEFAULT\s+((?:gen_random_uuid|now)\(\))/gi, 'DEFAULT ($1)');
+}
+
+// ── SQLite: ADD COLUMN IF NOT EXISTS 흉내 ────────────────────
+
+const ADD_COLUMN_IF_NOT_EXISTS =
+  /ALTER\s+TABLE\s+("?)(\w+)\1\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+("?)(\w+)\3([^;]*)(;|$)/gi;
+
+/**
+ * SQLite는 `ALTER TABLE … ADD COLUMN IF NOT EXISTS`를 모른다.
+ * 열이 이미 있으면 그 문장을 빼고, 없으면 `IF NOT EXISTS`만 지운 문장으로 바꾼다.
+ * (PostgreSQL에는 쓰지 않는다 — 그쪽은 원래 문장 그대로)
+ */
+export async function rewriteAddColumnIfNotExists(db: DbProvider, sql: string): Promise<string> {
+  const matches = [...sql.matchAll(ADD_COLUMN_IF_NOT_EXISTS)];
+  if (matches.length === 0) return sql;
+  let out = '';
+  let last = 0;
+  for (const m of matches) {
+    const [whole, , table, , column, rest, end] = m;
+    const index = m.index ?? 0;
+    out += sql.slice(last, index);
+    last = index + whole.length;
+    const rows = await db.query<{ name: string }>('SELECT name FROM pragma_table_info($1)', [table]);
+    const exists = rows.some((r) => String(r.name).toLowerCase() === String(column).toLowerCase());
+    if (exists) {
+      out += `-- (SQLite: ${table}.${column} 열이 이미 있어 건너뜀)${end ? '\n' : ''}`;
+    } else {
+      out += `ALTER TABLE "${table}" ADD COLUMN "${column}"${rest}${end}`;
+    }
+  }
+  out += sql.slice(last);
+  return out;
 }
 
 // ── 파일 기반 마이그레이션 러너 ───────────────────────────────
@@ -106,7 +145,8 @@ export class FileMigrationRunner {
     await this.db.transaction(async (tx) => {
       // SQL 실행과 _migrations 기록을 하나의 트랜잭션으로 묶어
       // 중간 실패 시 "실행은 됐는데 기록은 없는" 불일치를 막는다.
-      await tx.query(sql);
+      const finalSql = tx.name === 'sqlite' ? await rewriteAddColumnIfNotExists(tx, sql) : sql;
+      if (finalSql.trim()) await tx.query(finalSql);
       await tx.query(
         'INSERT INTO _migrations (module, filename) VALUES ($1, $2)',
         [this.moduleName, filename],
