@@ -1,0 +1,133 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { FileMigrationRunner, SqliteProvider, type DbProvider } from '@fieldstack/core';
+
+import { SubscriptionService } from './service.js';
+import { createTestPg, pgliteProvider } from '../../../apps/api/src/test-support/pglite-db';
+
+// ── 구독이 SQLite에서도 PostgreSQL과 같은 결과를 내는지 (단계 5) ─────────
+// 같은 시나리오를 SQLite(파일)와 PostgreSQL(PGlite)에서 돌려서, id·시각을 뺀 결과를 비교한다.
+
+const ROOT = path.resolve(__dirname, '..', '..', '..');
+const MIGRATIONS = {
+  core: path.join(ROOT, 'apps', 'api', 'src', 'migrations', 'core'),
+  subscription: path.join(ROOT, 'modules', 'subscription', 'backend', 'migrations'),
+};
+const USER = '0b6f1b9e-1111-4222-8333-444455556666';
+const OTHER = '0b6f1b9e-9999-4222-8333-444455556666';
+
+async function migrate(db: DbProvider): Promise<void> {
+  for (const [mod, dir] of Object.entries(MIGRATIONS)) {
+    await new FileMigrationRunner(db, mod, dir).run();
+  }
+}
+
+function strip<T>(value: T): T {
+  // id·생성/수정 시각처럼 DB마다 다른 값은 비교에서 뺀다
+  return JSON.parse(
+    JSON.stringify(value, (key, v: unknown) =>
+      /^(id|.*Id|createdAt|updatedAt|created_at|updated_at|receiptPath)$/.test(key) && v !== null ? '<x>' : v,
+    ),
+  ) as T;
+}
+
+async function subscriptionScenario(db: DbProvider) {
+  const svc = new SubscriptionService(db);
+  const sub = await svc.create(USER, {
+    serviceName: '영상 구독', currentAmount: 13900, currency: 'KRW', billingCycle: 'monthly', billingDay: 5,
+    startedAt: '2026-01-05', category: '엔터', tags: ['영상'],
+  });
+  const yearly = await svc.create(USER, {
+    serviceName: '클라우드', currentAmount: 99, currency: 'USD', billingCycle: 'yearly', billingDay: 22, startedAt: '2025-12-22',
+  });
+  await svc.addHistoryEvent(USER, sub.id, { eventType: 'price_change', effectiveDate: '2026-06-05', amount: 17000, currency: 'KRW', reason: '인상' });
+  await svc.addHistoryEvent(USER, sub.id, { eventType: 'memo', effectiveDate: '2026-07-01', note: '메모' });
+  const note = await svc.addNote(sub.id, { content: '가족 공유' });
+  const cancelled = await svc.update(USER, sub.id, { isActive: false, cancelledAt: '2026-09-10' });
+  const resumed = await svc.update(USER, sub.id, { isActive: true });
+  const renamed = await svc.update(USER, yearly.id, { serviceName: '클라우드 2TB' });
+
+  const all = await svc.findAll(USER);
+  const history = await svc.getHistory(sub.id);
+  const statusHistory = await svc.getStatusHistory(sub.id);
+  const notes = await svc.getNotes(sub.id);
+  const summary = await svc.getSummary(USER);
+  const cumulativeOk = (await svc.getCumulative(USER, sub.id)) !== undefined;
+  const dueToday = await svc.findDueToday();
+  await svc.advanceNextPaymentDate(sub.id);
+  const advanced = await svc.findById(USER, sub.id);
+  const deletedNote = await svc.deleteNote(sub.id, note.id);
+  const otherCannotSee = await svc.findById(OTHER, sub.id);
+  const deleted = await svc.delete(USER, yearly.id);
+
+  return {
+    sub,
+    cancelled: { isActive: cancelled?.isActive, cancelledAt: cancelled?.cancelledAt },
+    resumed: { isActive: resumed?.isActive },
+    renamed: renamed?.serviceName,
+    all,
+    history,
+    statusHistory: statusHistory.map((s) => ({ ...s, changedAt: s.status === 'cancelled' ? s.changedAt : '<today>' })),
+    notes,
+    summary,
+    cumulativeOk,
+    dueTodayIsArray: Array.isArray(dueToday),
+    advancedType: typeof advanced?.nextPaymentDate,
+    deletedNote,
+    otherCannotSee,
+    deleted,
+  };
+}
+
+let tmp: string;
+const backends: { name: string; db: DbProvider; close(): Promise<void> }[] = [];
+const results: Record<string, Awaited<ReturnType<typeof subscriptionScenario>>> = {};
+
+beforeAll(async () => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-sqlite-subscription-'));
+  const sqlite = new SqliteProvider({ connectionString: path.join(tmp, 'sqlite', 'db', 'fieldstack.db') });
+  await sqlite.connect();
+  const pg = await createTestPg();
+  const pgDb = pgliteProvider(pg);
+  await pgDb.connect();
+  backends.push({ name: 'sqlite', db: sqlite, close: () => sqlite.disconnect() });
+  backends.push({ name: 'postgres', db: pgDb, close: () => pg.close() });
+  for (const b of backends) {
+    await migrate(b.db);
+    await migrate(b.db); // 두 번 돌려도 문제 없음 (이미 적용된 것은 건너뜀)
+    results[b.name] = await subscriptionScenario(b.db);
+  }
+}, 60_000);
+
+afterAll(async () => {
+  for (const b of backends) await b.close().catch(() => undefined);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe('SQLite에서 구독', () => {
+  it('Core·구독 마이그레이션이 SQLite에서 끝까지 적용된다', async () => {
+    const rows = await backends[0]!.db.query<{ module: string; n: number }>(
+      'SELECT module, COUNT(*) AS n FROM _migrations GROUP BY module ORDER BY module',
+    );
+    expect(rows).toEqual([
+      { module: 'core', n: fs.readdirSync(MIGRATIONS.core).filter((f) => f.endsWith('.sql')).length },
+      { module: 'subscription', n: 5 },
+    ]);
+  });
+
+  it('결과가 PostgreSQL과 같다', () => {
+    const sqlite = results['sqlite']!;
+    expect(strip(sqlite)).toEqual(strip(results['postgres']));
+    expect(sqlite.sub.isActive).toBe(true);
+    expect(sqlite.cancelled).toEqual({ isActive: false, cancelledAt: '2026-09-10' });
+    expect(sqlite.resumed).toEqual({ isActive: true });
+    expect(sqlite.history.length).toBeGreaterThanOrEqual(2);
+    expect(sqlite.notes.map((n) => n.content)).toEqual(['가족 공유']);
+    expect(sqlite.otherCannotSee).toBeNull();
+    expect(sqlite.deleted).toBe(true);
+  });
+});

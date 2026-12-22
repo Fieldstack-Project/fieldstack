@@ -479,10 +479,11 @@ export class SubscriptionService {
     const { billing_day, billing_cycle, next_payment_date } = rows[0] as {
       billing_day: number;
       billing_cycle: BillingCycle;
-      next_payment_date: string;
+      next_payment_date: unknown;
     };
 
-    const next = calcNextPaymentDate(billing_day, billing_cycle, next_payment_date);
+    // PostgreSQL은 DATE를 Date 객체로, SQLite는 문자열로 돌려준다 → 문자열로 맞춘 뒤 계산
+    const next = calcNextPaymentDate(Number(billing_day), billing_cycle, parseDateField(next_payment_date));
     await this.db.query(
       `UPDATE subscription_services SET next_payment_date = $1, updated_at = NOW() WHERE id = $2`,
       [next, id],
