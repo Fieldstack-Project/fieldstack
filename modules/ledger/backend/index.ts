@@ -23,6 +23,13 @@ interface ModuleServices {
   dataPaths: { root: string; legacy: { workDir: string } };
   // Core 파일 저장소 (로컬·NAS·S3 — 어느 저장소인지는 관리자 규칙)
   storage: FileStore;
+  // Core 알림함 (단계 13 — 없는 예전 Core 에서도 돌게 선택)
+  notifications?: {
+    notifyUser(
+      userId: string,
+      input: { event: string; title: string; body?: string; level?: 'info' | 'ok' | 'warn' | 'error'; link?: string | null },
+    ): Promise<unknown>;
+  };
 }
 
 export function createRouter(services: ModuleServices): Router {
@@ -40,5 +47,13 @@ export function createRouter(services: ModuleServices): Router {
     folder: 'receipts',
     listRefs: () => service.listReceiptRefs(),
   });
-  return createLedgerRouter(service, services.jwtManager);
+  return createLedgerRouter(service, services.jwtManager, async (userId, r) => {
+    await services.notifications?.notifyUser(userId, {
+      event: 'import.result',
+      level: r.errors > 0 ? 'warn' : 'ok',
+      title: `가계부 CSV 가져오기 완료 — ${r.inserted}건 추가`,
+      body: `추가 ${r.inserted}건${r.skippedDuplicates > 0 ? `, 중복이라 건너뜀 ${r.skippedDuplicates}건` : ''}${r.errors > 0 ? `, 읽지 못한 줄 ${r.errors}개` : ''}`,
+      link: '#ledger',
+    });
+  });
 }

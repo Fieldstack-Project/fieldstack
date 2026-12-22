@@ -8,6 +8,7 @@ import { requireAdmin } from '../middleware/require-admin';
 import { requireAuth } from '../middleware/require-auth';
 import { ModuleRegistry, reloadModules } from '../module-registry';
 import { resolveModulesDir } from '../modules-dir';
+import { migrateLocalPrefs, PrefsMigrate, PrefsPatch, readPrefs, writePrefs } from '../user-prefs';
 
 // 모듈 폴더: 빌드본은 dist/modules, 개발은 저장소 루트 modules/ (modules-dir.ts)
 const MODULES_DIR = resolveModulesDir();
@@ -195,63 +196,54 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
     }
   });
 
-  // ── 유저 설정 API ──────────────────────────────────────────────
+  // ── 유저 설정 API (개인 설정 — 언어·시간대·표시 통화·테마·첫 화면) ─────────
 
   /**
-   * GET /core/users/me/settings — 현재 유저의 앱 설정 반환
-   *
-   * 현재 지원 항목: language (언어 코드, 예: 'ko' | 'en')
+   * GET /core/users/me/settings — 현재 유저의 개인 설정
+   * { language, timezone(null=기기 시간대), currency(null=KRW), theme(null=system), startupRoute(null=home), saved }
    */
   router.get('/users/me/settings', auth, async (req, res) => {
     try {
-      const { getDb } = await import('@fieldstack/core');
-      const database = await getDb();
-
-      type Row = { language: string };
-      const [row] = await database.query<Row>(
-        'SELECT language FROM users WHERE id = $1',
-        [req.auth!.userId],
-      );
-
-      res.json({ success: true, data: { language: row?.language ?? 'ko' } });
+      res.json({ success: true, data: await readPrefs(services.db, req.auth!.userId) });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }
   });
 
   /**
-   * PATCH /core/users/me/settings — 현재 유저의 앱 설정 저장
-   *
-   * Body: { language?: string }
-   * 지원 언어 코드: 'ko', 'en'
+   * PATCH /core/users/me/settings — 바꿀 칸만 보냄
+   * Body: { language?, timezone?(IANA 또는 null), currency?(KRW·USD·EUR·JPY·GBP 또는 null), theme?, startupRoute? }
    */
   router.patch('/users/me/settings', auth, async (req, res) => {
-    const schema = z.object({
-      language: z.enum(['ko', 'en']).optional(),
-    });
-
-    const parsed = schema.safeParse(req.body);
+    const parsed = PrefsPatch.safeParse(req.body ?? {});
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: parsed.error.message });
+      const issue = parsed.error.issues[0];
+      res.status(400).json({ success: false, code: 'INVALID', error: issue ? `${issue.path.join('.') || '설정'}: ${issue.message}` : '설정이 올바르지 않습니다.' });
       return;
     }
-
-    const { language } = parsed.data;
-    if (!language) {
-      res.status(400).json({ success: false, error: '변경할 설정이 없습니다.' });
+    if (Object.keys(parsed.data).length === 0) {
+      res.status(400).json({ success: false, code: 'INVALID', error: '변경할 설정이 없습니다.' });
       return;
     }
-
     try {
-      const { getDb } = await import('@fieldstack/core');
-      const database = await getDb();
+      res.json({ success: true, data: await writePrefs(services.db, req.auth!.userId, parsed.data) });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
+    }
+  });
 
-      await database.query(
-        'UPDATE users SET language = $1, updated_at = $2 WHERE id = $3',
-        [language, new Date().toISOString(), req.auth!.userId],
-      );
-
-      res.json({ success: true, data: { language } });
+  /**
+   * POST /core/users/me/settings/migrate — 이 기기에 남은 예전 값(테마·첫 화면)을 한 번 서버로 옮김
+   * 이미 옮겼거나 서버에 값이 있으면 바꾸지 않는다. { prefs, migrated: [칸 이름] }
+   */
+  router.post('/users/me/settings/migrate', auth, async (req, res) => {
+    const parsed = PrefsMigrate.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ success: false, code: 'INVALID', error: '옮길 설정이 올바르지 않습니다.' });
+      return;
+    }
+    try {
+      res.json({ success: true, data: await migrateLocalPrefs(services.db, req.auth!.userId, parsed.data) });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }

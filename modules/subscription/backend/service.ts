@@ -456,6 +456,21 @@ export class SubscriptionService {
     };
   }
 
+  // ── 결제 예정 알림용: 오늘부터 days일 뒤까지 결제일인 켜진 구독 ──
+  // (날짜는 문자열 YYYY-MM-DD 비교 — PostgreSQL DATE·SQLite TEXT 둘 다 같은 순서)
+  async findUpcoming(days: number, from = new Date()): Promise<Subscription[]> {
+    const start = toDateString(from);
+    const endDate = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
+    const end = toDateString(endDate);
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM subscription_services
+       WHERE next_payment_date >= $1 AND next_payment_date <= $2 AND is_active = $3
+       ORDER BY next_payment_date, service_name`,
+      [start, end, true],
+    );
+    return rows.map((r) => this.mapRow(r));
+  }
+
   // ── 결제일 도래 구독 조회 (Scheduler용) ──────────────────────
 
   async findDueToday(): Promise<Subscription[]> {

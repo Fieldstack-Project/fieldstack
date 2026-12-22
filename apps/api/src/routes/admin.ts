@@ -252,6 +252,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       }
 
       await services.userAuth.deleteUser(targetId);
+      // 알림함·알림 설정도 함께 지운다 (user_id 에 FK 가 없어 저절로 안 지워짐)
+      await services.notifications.safe('remove-user', () => services.notifications.removeUser(targetId));
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });

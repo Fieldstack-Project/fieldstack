@@ -54,6 +54,8 @@ export interface BackupManagerDeps {
   env: NodeJS.ProcessEnv;
   /** 복원 대상 (지금 환경) */
   restoreTarget: () => RestoreTarget;
+  /** 기록을 남긴 뒤 (알림함 — 실패면 관리자 알림). 던져도 백업·복원에는 영향 없음 */
+  onHistory?: (entry: HistoryEntry) => void | Promise<void>;
   /** 시험용 */
   onBackupStep?: (step: string) => void | Promise<void>;
   onRestoreStep?: (step: string) => void | Promise<void>;
@@ -166,6 +168,16 @@ export class BackupManager {
     return this.history().find((h) => h.type === 'backup') ?? null;
   }
 
+  /** 기록 파일에 남기고 알린다 (알림 실패는 무시 — 기록 파일이 기준) */
+  private record(entry: HistoryEntry): void {
+    appendHistory(this.deps.paths, entry);
+    try {
+      void Promise.resolve(this.deps.onHistory?.(entry)).catch(() => undefined);
+    } catch {
+      /* 알림 실패는 백업 결과를 바꾸지 않는다 */
+    }
+  }
+
   // ── 백업 ──────────────────────────────────────────────────
 
   private context(): BackupContext {
@@ -212,12 +224,12 @@ export class BackupManager {
       // 보관 정리는 성공한 뒤에만 (성공한 백업만 셈)
       const pruned = pruneBackups(this.backupDir, this.settings().retention);
       const entry = historyFromResult(result, startedAt, pruned);
-      appendHistory(this.deps.paths, entry);
+      this.record(entry);
       log.success('backup', `백업 완료: ${result.sidecar.file} (${result.sidecar.sizeBytes} bytes, 첨부 ${result.sidecar.files}개)${pruned.length ? `, 오래된 백업 ${pruned.length}개 정리` : ''}`);
       return entry;
     } catch (err) {
       const entry = historyFromError(err, trigger, startedAt);
-      appendHistory(this.deps.paths, entry);
+      this.record(entry);
       log.error('backup', `백업 실패 [${entry.error?.code}] ${entry.error?.message}`);
       if (entry.error?.hint) log.error('backup', `  → ${entry.error.hint}`);
       return entry;
@@ -287,7 +299,7 @@ export class BackupManager {
           pruned: [],
           detail: { ...result, preRestoreBackup: preBackup },
         };
-        appendHistory(this.deps.paths, entry);
+        this.record(entry);
         log.success('backup', `복원 완료: ${name} (표 ${result.tables}개·행 ${result.rows}개, 첨부 새로 씀 ${result.files.written}개)`);
         return entry;
       } catch (err) {
@@ -316,7 +328,7 @@ export class BackupManager {
       pruned: [],
       detail: { rolledBack: e.rolledBack, preRestoreBackup: preBackup },
     };
-    appendHistory(this.deps.paths, entry);
+    this.record(entry);
     log.error('backup', `복원 실패 [${e.code}] ${e.message}`);
     return entry;
   }

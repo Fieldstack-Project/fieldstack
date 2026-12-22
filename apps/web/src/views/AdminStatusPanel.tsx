@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { Button, FormField, Input, Modal, Select, Switch } from "@fieldstack/controls";
 
 import { apiFetch } from "../lib/apiFetch";
+import { formatDateTime } from "../lib/displayPrefs";
 
 // ─── 관리 상태 화면 ─────────────────────────────────────────────────────────────
 // GET /admin/system/status 하나로 앱 상태와 실패 원인을 보여 준다:
@@ -142,10 +143,9 @@ export function bytes(n: number | null | undefined): string {
   return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
+/** 시각 표시 — 개인 설정의 시간대·언어 (lib/displayPrefs) */
 export function when(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  return formatDateTime(iso);
 }
 
 function duration(sec: number): string {

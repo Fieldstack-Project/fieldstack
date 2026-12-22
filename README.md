@@ -369,6 +369,23 @@ Relative SQLite paths are resolved against the data folder. If `DB_PROVIDER` (an
 come from environment variables, the install wizard uses that database, shows the URL with the password masked,
 and does not write the URL into the settings file.
 
+### Notifications, personal settings, phone home screen
+
+- **Notifications** (🔔 in the sidebar, bell on phones): in-app only — no phone push or email. Personal notices
+  (subscription payment due in 3 days, CSV import results) and admin notices (backup failed, with what to do) are
+  shown in separate tabs; users never see admin notices. Each event can be turned on/off in Settings → Notifications.
+  Mark as read, clear one or clear all read.
+- **Personal settings** (⚙ Settings): language, time zone (default: this device), display currency, theme and the
+  first screen after sign-in are saved to your account, so they follow you to other devices. Times (created,
+  backups, notices) use the time zone; dates such as an entry date or a payment date are never shifted. Ledger
+  amounts have no currency of their own, so they are shown in the display currency **without conversion**.
+- **Add to home screen (PWA):** the app can be installed from the browser menu. The service worker caches only the
+  app shell (HTML·JS·CSS·icons from the build) — never sign-in responses, API responses, receipts or ledger data.
+  Without a connection you only see an empty shell. Signing out removes the session and any other cache. When a new
+  version is deployed, a "new version" bar appears; press refresh (or close all tabs) to switch.
+  Browsers allow this only on `https://` or `http://127.0.0.1` — on a phone, use Tailscale (`tailscale serve`) or
+  another HTTPS proxy; plain `http://<LAN IP>` works but cannot be installed.
+
 ### Network access (default: this computer only)
 
 The API server and the web dev server listen on `127.0.0.1` by default, so other devices cannot connect.

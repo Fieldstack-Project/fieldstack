@@ -7,6 +7,7 @@ import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } fr
 import "../styles/admin.css";
 
 import { apiFetch } from "../lib/apiFetch";
+import { formatDate } from "../lib/displayPrefs";
 import { AdminBackupPanel } from "./AdminBackupPanel";
 import { AdminStatusPanel } from "./AdminStatusPanel";
 import { AdminStoragePanel } from "./AdminStoragePanel";
@@ -51,6 +52,8 @@ type UsersSubTab = "list" | "whitelist";
 interface AdminViewProps {
   isPinVerified: boolean;
   onRequestPin: () => void;
+  /** 주소의 하위 경로 (#admin/backup → "backup") — 알림의 "열기"가 바로 그 화면으로 */
+  section?: string;
 }
 
 const ADMIN_SECTIONS = [
@@ -91,9 +94,16 @@ const AUDIT_FILTER_LABELS: Record<AuditFilter, string> = {
 type TunnelMode = "quick" | "named";
 type ActiveSection = "overview" | "storage" | "backup" | "users" | "modules" | "tunnel" | "system" | "security" | "audit";
 
-export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
+const SECTION_IDS: readonly string[] = ADMIN_SECTIONS.map((s) => s.id);
+
+export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminViewProps) {
   const { t } = useTranslation();
-  const [activeSection, setActiveSection] = useState<ActiveSection>("overview");
+  const [activeSection, setActiveSection] = useState<ActiveSection>(
+    () => (SECTION_IDS.includes(section) ? (section as ActiveSection) : "overview"),
+  );
+  useEffect(() => {
+    if (SECTION_IDS.includes(section)) setActiveSection(section as ActiveSection);
+  }, [section]);
 
   // 모듈 레지스트리 상태
   const [modules, setModules] = useState<ModuleInfo[]>([]);
@@ -627,6 +637,8 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
   const handleSectionClick = (id: string) => {
     const next = id as ActiveSection;
     setActiveSection(next);
+    // 주소도 맞춰 둔다 (새로 고침·알림 링크와 같은 모양)
+    if (window.location.hash !== `#admin/${next}`) window.location.hash = `admin/${next}`;
     if (next !== "security") resetPinForm();
     if (next !== "audit") setAuditFilter("all");
     if (next !== "system") resetResetFlow();
@@ -855,7 +867,7 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                               </span>
                             </td>
                             <td className="admin-table-time">
-                              {new Date(u.createdAt).toLocaleDateString("ko-KR")}
+                              {formatDate(u.createdAt)}
                             </td>
                             <td className="admin-table-actions">
                               <Button size="sm" type="button" onClick={() => void handleToggleActive(u)}>

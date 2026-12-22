@@ -15,6 +15,14 @@ import {
 } from "@fieldstack/controls";
 import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiFetch";
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
+import {
+  effectiveCurrency,
+  formatDate,
+  formatMoney,
+  formatNumber,
+  todayString,
+  useDisplayPrefs,
+} from "../../../apps/web/src/lib/displayPrefs";
 
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
@@ -154,40 +162,41 @@ const EVENT_TYPE_DOT_CLASS: Record<HistoryEventType, string> = {
 
 const CYCLE_LABELS: Record<BillingCycle, string> = { monthly: "월간", yearly: "연간" };
 
-const CURRENCY_SYMBOLS: Record<Currency, string> = {
-  KRW: "₩", USD: "$", EUR: "€", JPY: "¥", GBP: "£",
-};
-
+// 구독 금액은 자기 통화로 표시 (환산 없음). 숫자 형식은 개인 설정 언어를 따른다.
 function formatAmount(amount: number, currency: Currency): string {
-  const sym = CURRENCY_SYMBOLS[currency];
-  if (currency === "KRW" || currency === "JPY") {
-    return `${sym}${Math.round(amount).toLocaleString()}`;
-  }
-  return `${sym}${amount.toFixed(2)}`;
+  return formatMoney(amount, currency);
 }
 
+// 요약 합계 — 서버가 통화를 환산하지 않고 더한 값(KRW 로 표시해 왔음, 원통화·환산은 단계 14)
 function formatKrw(amount: number): string {
-  return `₩${Math.round(amount).toLocaleString()}`;
+  return formatMoney(amount, "KRW");
 }
 
 function formatDuration(days: number): string {
   const years = Math.floor(days / 365);
   const months = Math.floor((days % 365) / 30);
-  if (years > 0 && months > 0) return `${years}년 ${months}개월 (${days.toLocaleString()}일)`;
-  if (years > 0) return `${years}년 (${days.toLocaleString()}일)`;
-  if (months > 0) return `${months}개월 (${days.toLocaleString()}일)`;
-  return `${days.toLocaleString()}일`;
+  if (years > 0 && months > 0) return `${years}년 ${months}개월 (${formatNumber(days)}일)`;
+  if (years > 0) return `${years}년 (${formatNumber(days)}일)`;
+  if (months > 0) return `${months}개월 (${formatNumber(days)}일)`;
+  return `${formatNumber(days)}일`;
 }
 
+// 날짜끼리 비교 (YYYY-MM-DD, 개인 설정 시간대의 오늘 기준)
 function daysUntil(dateStr: string): number {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(dateStr);
-  return Math.round((target.getTime() - today.getTime()) / 86400000);
+  const toUtc = (s: string) => {
+    const [y, m, d] = s.slice(0, 10).split("-").map(Number);
+    return Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1);
+  };
+  return Math.round((toUtc(dateStr) - toUtc(todayString())) / 86400000);
 }
 
 function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayString();
+}
+
+// 새 구독·이력의 기본 통화 = 개인 설정의 표시 통화
+function defaultCurrency(): Currency {
+  return effectiveCurrency() as Currency;
 }
 
 // ── 빈 폼 ─────────────────────────────────────────────────────────
@@ -196,7 +205,7 @@ function emptyForm() {
   return {
     serviceName: "",
     currentAmount: "",
-    currency: "KRW" as Currency,
+    currency: defaultCurrency(),
     billingCycle: "monthly" as BillingCycle,
     billingDay: "1",
     startedAt: todayStr(),
@@ -210,7 +219,7 @@ function emptyHistoryForm() {
     eventType: "price_change" as HistoryEventType,
     effectiveDate: todayStr(),
     amount: "",
-    currency: "KRW" as Currency,
+    currency: defaultCurrency(),
     reason: "",
     note: "",
   };
@@ -219,6 +228,8 @@ function emptyHistoryForm() {
 // ── SubscriptionView ───────────────────────────────────────────────
 
 export function SubscriptionView() {
+  // 표시 설정(언어·시간대·통화)이 바뀌면 다시 그린다
+  useDisplayPrefs();
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -649,7 +660,7 @@ export function SubscriptionView() {
                   <div className="sub-card-meta">
                     {sub.category && <span>{sub.category}</span>}
                     <span className={days <= 3 ? "next-date" : ""}>
-                      다음 결제일: {sub.nextPaymentDate} {sub.isActive ? `(D-${days})` : ""}
+                      다음 결제일: {formatDate(sub.nextPaymentDate)} {sub.isActive ? `(D-${days})` : ""}
                     </span>
                   </div>
                 </div>
@@ -694,11 +705,11 @@ export function SubscriptionView() {
                   </div>
                   <div className="sub-detail-item">
                     <div className="di-label">다음 결제일</div>
-                    <div className="di-value">{selected.nextPaymentDate}</div>
+                    <div className="di-value">{formatDate(selected.nextPaymentDate)}</div>
                   </div>
                   <div className="sub-detail-item">
                     <div className="di-label">구독 시작일</div>
-                    <div className="di-value">{selected.startedAt}</div>
+                    <div className="di-value">{formatDate(selected.startedAt)}</div>
                   </div>
                   <div className="sub-detail-item">
                     <div className="di-label">카테고리</div>
@@ -774,7 +785,7 @@ export function SubscriptionView() {
                           {h.amount !== null && h.currency !== null && (
                             <div className="sub-history-amount">{formatAmount(h.amount, h.currency)}</div>
                           )}
-                          <div className="sub-history-date">적용일: {h.effectiveDate}</div>
+                          <div className="sub-history-date">적용일: {formatDate(h.effectiveDate)}</div>
                           {h.reason && <div className="sub-history-reason">{h.reason}</div>}
                           {h.note && <div className="sub-history-reason">{h.note}</div>}
                         </div>
@@ -823,9 +834,7 @@ export function SubscriptionView() {
                         {notes.map((n) => (
                           <tr key={n.id}>
                             <td className="sub-note-date">
-                              {new Date(n.createdAt).toLocaleDateString("ko-KR", {
-                                year: "numeric", month: "2-digit", day: "2-digit",
-                              })}
+                              {formatDate(n.createdAt)}
                             </td>
                             <td className="sub-note-content">{n.content}</td>
                             <td className="sub-note-delete">

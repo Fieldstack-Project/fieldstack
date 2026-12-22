@@ -221,3 +221,87 @@
     to   { transform: translateY(0); }
   }
 }
+
+/* ── 단계 13: 탭 선택 표시 · 알림 설정 · 미리보기 ─────────────── */
+.settings-tab[data-active] {
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.settings-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.settings-preview {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.settings-preview-label {
+  font-weight: 700;
+  color: var(--text-faint);
+  margin-right: 4px;
+}
+
+.settings-notify-group {
+  display: grid;
+  gap: 6px;
+}
+
+.settings-notify-group-title {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.settings-notify-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.settings-notify-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+
+.settings-notify-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-notify-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-notify-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* 좁은 화면: 모듈 설명이 한 줄로 잘리지 않게 */
+@media (max-width: 430px) {
+  .settings-module-desc {
+    white-space: normal;
+  }
+}

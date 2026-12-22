@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 
 import { setSessionExpiredHandler, apiFetch } from "./lib/apiFetch";
+import { clearDisplayPrefsCache, setDisplayPrefs } from "./lib/displayPrefs";
+import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
+import { fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
 
 // i18n 초기화 — 다른 import보다 먼저 로드되어야 함
 import './i18n/index';
@@ -17,7 +20,8 @@ import { AppShell, type RouteKey } from "./components/AppShell";
 import { AdminPinModal } from "./components/AdminPinModal";
 import { HomeView } from "./views/HomeView";
 import { LoginView } from "./views/LoginView";
-import { SettingsView } from "./views/SettingsView";
+import { SettingsView, type SettingsTab } from "./views/SettingsView";
+import { NotificationsView } from "./views/NotificationsView";
 import { AdminView } from "./views/AdminView";
 import { MarketplaceView } from "./views/MarketplaceView";
 import { ChangePasswordView } from "./views/ChangePasswordView";
@@ -75,7 +79,7 @@ function loadTheme(): ThemeSetting {
   return "system";
 }
 
-// 초기 테마 적용 (React 렌더 전에 FOUC 방지)
+// 초기 테마 적용 (React 렌더 전에 FOUC 방지) — 원본은 서버 개인 설정, 여기 값은 마지막으로 본 값(캐시)
 applyTheme(loadTheme());
 // 모듈 i18n 번역 리소스를 앱 부트 시점에 선등록해
 // 모듈 첫 진입 시 영어 -> 한국어로 늦게 바뀌는 깜빡임을 줄인다.
@@ -97,7 +101,7 @@ const LS = {
   startupRoute:    "fs_startup_route",
 } as const;
 
-// 개인화: 로그인 후 첫 화면 설정
+// 개인화: 로그인 후 첫 화면 설정 (원본은 서버 개인 설정. localStorage 값은 예전 버전이 남긴 것 — 처음 로그인 때 서버로 옮김)
 type StartupRoute = "home" | "marketplace";
 
 function loadStartupRoute(): StartupRoute {
@@ -117,6 +121,16 @@ function App() {
     setTheme(next);
     applyTheme(next);
   };
+
+  // 서버의 개인 설정 (로그인 뒤 불러옴). null = 아직 못 불러옴
+  const [prefs, setPrefs] = useState<ServerPrefs | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null);
+
+  useEffect(() => {
+    registerServiceWorker((apply) => setApplyUpdate(() => apply));
+  }, []);
 
   const [isAuthenticated, setIsAuthenticated] = useState(
     () => sessionStorage.getItem(SS.auth) === "true",
@@ -173,11 +187,7 @@ function App() {
     try { localStorage.setItem(LS.firstVisitShown, "true"); } catch { /* ignore */ }
   };
 
-  const [startupRoute, setStartupRoute] = useState<StartupRoute>(loadStartupRoute);
-  const onStartupRouteChange = (route: StartupRoute) => {
-    setStartupRoute(route);
-    try { localStorage.setItem(LS.startupRoute, route); } catch { /* ignore */ }
-  };
+  const startupRoute: StartupRoute = prefs?.startupRoute ?? loadStartupRoute();
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
@@ -253,7 +263,7 @@ function App() {
   useEffect(() => {
     // 인증/비인증 가드로 effectiveRoute가 바뀔 때 해시를 일치시킨다.
     // 모듈 라우트는 subRoute를 보존해 #ledger/import 같은 주소가 사라지지 않게 처리한다.
-    const shouldKeepSubRoute = getModuleView(effectiveRoute) !== null && subRoute.length > 0;
+    const shouldKeepSubRoute = (getModuleView(effectiveRoute) !== null || effectiveRoute === "admin") && subRoute.length > 0;
     const expectedHash = shouldKeepSubRoute ? `#${effectiveRoute}/${subRoute}` : `#${effectiveRoute}`;
     if (window.location.hash !== expectedHash) {
       window.location.hash = expectedHash;
@@ -267,20 +277,67 @@ function App() {
 
   const ActiveModuleView = getModuleView(effectiveRoute);
 
-  const applyServerLanguagePreference = async (): Promise<void> => {
-    // 로그인 직후 서버 저장 언어를 먼저 반영해
-    // 페이지 진입 후 번역이 뒤늦게 바뀌는 체감을 줄인다.
+  // 서버 개인 설정을 화면에 반영 (언어·시간대·표시 통화·테마·첫 화면)
+  const applyServerPrefs = async (next: ServerPrefs): Promise<void> => {
+    setPrefs(next);
+    setDisplayPrefs({ language: next.language, timezone: next.timezone, currency: next.currency });
+    handleThemeChange(next.theme ?? "system");
+    await changeLanguage(next.language);
+  };
+
+  /**
+   * 로그인 직후·새로 고침 뒤: 서버 개인 설정을 불러온다. 서버에 저장한 적이 없으면(예전 버전 사용자)
+   * 이 브라우저에 남은 테마·첫 화면 값을 한 번 서버로 옮긴다. 실패해도 로그인은 그대로.
+   */
+  const loadServerPrefs = async (): Promise<ServerPrefs | null> => {
     try {
-      const response = await apiFetch("/core/users/me/settings");
-      const json = await response.json() as { success: boolean; data?: { language?: string } };
-      const language = json.data?.language;
-      if (json.success && typeof language === "string" && language.length > 0) {
-        await changeLanguage(language);
+      let next = await fetchPrefs();
+      if (!next.saved) {
+        let legacyTheme: string | undefined;
+        let legacyStartup: string | undefined;
+        try {
+          legacyTheme = localStorage.getItem("fs_theme") ?? undefined;
+          legacyStartup = localStorage.getItem(LS.startupRoute) ?? undefined;
+        } catch { /* ignore */ }
+        next = (await migrateLocalPrefs({ theme: legacyTheme, startupRoute: legacyStartup })).prefs;
+        try { localStorage.removeItem(LS.startupRoute); } catch { /* ignore */ }
       }
+      await applyServerPrefs(next);
+      return next;
     } catch {
-      // 언어 설정 로드 실패는 무음 처리
+      return null;
     }
   };
+
+  // 안 읽은 알림 수 (메뉴 표시) — 로그인해 있는 동안 1분마다·화면을 다시 볼 때
+  const refreshUnread = async (): Promise<void> => {
+    try {
+      const res = await apiFetch("/core/notifications/unread-count");
+      const json = (await res.json()) as { success: boolean; data?: { total: number } };
+      if (json.success && json.data) setUnreadCount(json.data.total);
+    } catch { /* ignore */ }
+  };
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void refreshUnread();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshUnread();
+    }, 60_000);
+    const onVisible = () => { if (document.visibilityState === "visible") void refreshUnread(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, route]);
+
+  // 새로 고침으로 세션이 이어질 때도 개인 설정을 불러온다
+  useEffect(() => {
+    if (isAuthenticated && prefs === null) void loadServerPrefs();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
 
   // ── 로그인 성공 시 공통 처리 ─────────────────────────────────
   const handleLoginSuccess = (email: string, isAdmin: boolean, isTempPassword: boolean) => {
@@ -307,9 +364,9 @@ function App() {
       if (localStorage.getItem(LS.firstVisitShown) !== "true") setIsFirstVisit(true);
     } catch { /* ignore */ }
 
-    // 화면 이동 전에 서버 언어 설정을 우선 반영해 en → ko 깜빡임을 줄인다.
-    void applyServerLanguagePreference().finally(() => {
-      const target = redirectAfterLogin ?? startupRoute;
+    // 화면 이동 전에 서버 개인 설정(언어 등)을 먼저 반영해 en → ko 깜빡임을 줄인다.
+    void loadServerPrefs().then((loaded) => {
+      const target = redirectAfterLogin ?? loaded?.startupRoute ?? startupRoute;
       setRedirectAfterLogin(null);
       navigate(target);
     });
@@ -440,7 +497,7 @@ function App() {
     sessionStorage.setItem(SS.admin, "true");
     sessionStorage.setItem(SS.pinVerified, "true");
     setNotice("관리자 인증 완료. 30분간 유효합니다.");
-    navigate("admin");
+    if (route !== "admin") navigate("admin");
   };
 
   const onLogout = (expired = false) => {
@@ -469,8 +526,27 @@ function App() {
     setLoginLockedUntil(null);
     setSessionExpired(expired);
     setNotice(expired ? "" : "로그아웃 되었습니다.");
+    // 이 사람의 개인 설정 캐시·알림 수를 지우고, 서비스 워커에 앱 껍데기 말고 남은 캐시가 있으면 지운다
+    setPrefs(null);
+    setUnreadCount(0);
+    clearDisplayPrefsCache();
+    void purgePrivateCaches();
     navigate("login");
   };
+
+  const openSettings = (tab: SettingsTab = "general") => {
+    setSettingsTab(tab);
+    setIsSettingsOpen(true);
+  };
+
+  const updateBanner = applyUpdate ? (
+    <div className="shell-update-banner" role="status">
+      <p>새 버전이 있습니다. 새로 고치면 바로 적용됩니다.</p>
+      <button type="button" className="fs-btn fs-btn-primary fs-btn-sm" onClick={() => applyUpdate()}>
+        새로 고침
+      </button>
+    </div>
+  ) : null;
 
   // Login page (no shell) — OTP step도 이 안에서 처리
   if (effectiveRoute === "login") {
@@ -532,24 +608,33 @@ function App() {
         isAdmin={isAdmin}
         currentUser={currentUser}
         notice={notice}
+        unreadCount={unreadCount}
+        updateBanner={updateBanner}
         onNavigate={navigate}
         onLogout={onLogout}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => openSettings()}
       >
         {effectiveRoute === "home" && (
           <HomeView
             isAdmin={isAdmin}
             isFirstVisit={isFirstVisit}
             onDismissFirstVisit={onDismissFirstVisit}
-            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenSettings={() => openSettings()}
             onNavigateAdmin={() => navigate("admin")}
           />
         )}
         {effectiveRoute === "marketplace" && <MarketplaceView />}
+        {effectiveRoute === "notifications" && (
+          <NotificationsView
+            onUnreadChange={setUnreadCount}
+            onOpenSettings={() => openSettings("notifications")}
+          />
+        )}
         {effectiveRoute === "admin" && (
           <AdminView
             isPinVerified={isPinVerified}
             onRequestPin={() => setIsPinModalOpen(true)}
+            section={subRoute}
           />
         )}
         {/* ── 모듈 뷰 ────────────────────────────────────── */}
@@ -566,12 +651,14 @@ function App() {
         )}
         {isSettingsOpen && (
           <SettingsView
-            theme={theme}
-            onThemeChange={handleThemeChange}
-            initialStartupRoute={startupRoute}
-            onStartupRouteChange={onStartupRouteChange}
+            prefs={prefs ?? { language: "ko", timezone: null, currency: null, theme, startupRoute, saved: false }}
+            initialTab={settingsTab}
+            onPreviewTheme={handleThemeChange}
             onClose={() => setIsSettingsOpen(false)}
-            onSaved={() => setNotice("설정이 저장되었습니다.")}
+            onSaved={(next) => {
+              void applyServerPrefs(next);
+              setNotice("설정이 저장되었습니다.");
+            }}
           />
         )}
       </AppShell>

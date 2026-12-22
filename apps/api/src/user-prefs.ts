@@ -1,0 +1,146 @@
+import { z } from 'zod';
+
+import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+
+// ── 개인 설정 (단계 13) ──────────────────────────────────────────
+//
+// 언어·시간대·표시 통화·테마·첫 화면을 users 표 한 곳에 둔다 (예전에는 언어만 서버, 나머지는 브라우저 localStorage).
+// NULL = 아직 정하지 않음 → 화면이 기본값을 쓴다 (시간대는 이 기기 시간대, 통화 KRW, 테마 system, 첫 화면 home).
+// 예전 값 옮기기: prefs_updated_at 이 NULL 인 사용자가 로그인하면 화면이 이 기기에 남은 값(테마·첫 화면)을
+// 한 번 보낸다(migrate). 서버에 이미 값이 있는 칸은 바꾸지 않고, 언어는 예전부터 서버 값이 이겼으므로 서버 값을 둔다.
+// 시간대·통화는 예전에 저장한 곳이 없어 옮길 값이 없다 (시간대는 NULL = 기기 시간대 그대로).
+
+export const LANGUAGES = ['ko', 'en'] as const;
+export const THEMES = ['light', 'dark', 'system'] as const;
+export const STARTUP_ROUTES = ['home', 'marketplace'] as const;
+/** 표시 통화 — 구독 모듈이 받는 통화와 같은 목록 */
+export const CURRENCIES = ['KRW', 'USD', 'EUR', 'JPY', 'GBP'] as const;
+
+export interface UserPrefs {
+  language: (typeof LANGUAGES)[number];
+  timezone: string | null;
+  currency: (typeof CURRENCIES)[number] | null;
+  theme: (typeof THEMES)[number] | null;
+  startupRoute: (typeof STARTUP_ROUTES)[number] | null;
+  /** 개인 설정을 서버에 저장한 적이 있는지 (false 면 화면이 예전 값을 한 번 옮김) */
+  saved: boolean;
+}
+
+export function isValidTimezone(tz: string): boolean {
+  if (tz.length < 1 || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const Timezone = z
+  .string()
+  .trim()
+  .refine(isValidTimezone, { message: '시간대 이름이 올바르지 않습니다 (예: Asia/Seoul, UTC).' });
+
+export const PrefsPatch = z
+  .object({
+    language: z.enum(LANGUAGES).optional(),
+    timezone: Timezone.nullable().optional(),
+    currency: z.enum(CURRENCIES).nullable().optional(),
+    theme: z.enum(THEMES).nullable().optional(),
+    startupRoute: z.enum(STARTUP_ROUTES).nullable().optional(),
+  })
+  .strict();
+export type PrefsPatchInput = z.infer<typeof PrefsPatch>;
+
+/** 예전 값 옮기기: 모르는 값은 버린다 (옮기기가 로그인을 막지 않게) */
+export const PrefsMigrate = z.object({
+  theme: z.string().optional(),
+  startupRoute: z.string().optional(),
+});
+
+type Row = {
+  language: string | null;
+  timezone: string | null;
+  currency: string | null;
+  theme: string | null;
+  startup_route: string | null;
+  prefs_updated_at: string | null;
+};
+
+function pick<T extends readonly string[]>(list: T, v: string | null | undefined): T[number] | null {
+  return v && (list as readonly string[]).includes(v) ? (v as T[number]) : null;
+}
+
+function toPrefs(r: Row | undefined): UserPrefs {
+  return {
+    language: pick(LANGUAGES, r?.language) ?? 'ko',
+    timezone: r?.timezone && isValidTimezone(r.timezone) ? r.timezone : null,
+    currency: pick(CURRENCIES, r?.currency),
+    theme: pick(THEMES, r?.theme),
+    startupRoute: pick(STARTUP_ROUTES, r?.startup_route),
+    saved: Boolean(r?.prefs_updated_at),
+  };
+}
+
+export async function readPrefs(db: DbProvider, userId: string): Promise<UserPrefs> {
+  const [row] = await db.query<Row>(
+    'SELECT language, timezone, currency, theme, startup_route, prefs_updated_at FROM users WHERE id = $1',
+    [userId],
+  );
+  return toPrefs(row);
+}
+
+const COLUMNS: Record<keyof PrefsPatchInput, string> = {
+  language: 'language',
+  timezone: 'timezone',
+  currency: 'currency',
+  theme: 'theme',
+  startupRoute: 'startup_route',
+};
+
+export async function writePrefs(db: DbProvider, userId: string, patch: PrefsPatchInput, now = new Date()): Promise<UserPrefs> {
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  for (const key of Object.keys(COLUMNS) as (keyof PrefsPatchInput)[]) {
+    if (patch[key] === undefined) continue;
+    params.push(patch[key]);
+    sets.push(`${COLUMNS[key]} = $${params.length}`);
+  }
+  const at = now.toISOString();
+  params.push(at);
+  sets.push(`prefs_updated_at = $${params.length}`);
+  params.push(at);
+  sets.push(`updated_at = $${params.length}`);
+  params.push(userId);
+  await db.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length}`, params);
+  return readPrefs(db, userId);
+}
+
+/**
+ * 이 기기에 남은 예전 값을 한 번 옮긴다. 이미 옮겼거나(prefs_updated_at 있음) 서버에 값이 있는 칸은 그대로.
+ * 옮긴 칸 이름을 돌려준다.
+ */
+export async function migrateLocalPrefs(
+  db: DbProvider,
+  userId: string,
+  local: z.infer<typeof PrefsMigrate>,
+  now = new Date(),
+): Promise<{ prefs: UserPrefs; migrated: string[] }> {
+  const current = await readPrefs(db, userId);
+  if (current.saved) return { prefs: current, migrated: [] };
+  const patch: PrefsPatchInput = {};
+  const migrated: string[] = [];
+  const theme = pick(THEMES, local.theme);
+  if (current.theme === null && theme) {
+    patch.theme = theme;
+    migrated.push('theme');
+  }
+  const startup = pick(STARTUP_ROUTES, local.startupRoute);
+  if (current.startupRoute === null && startup) {
+    patch.startupRoute = startup;
+    migrated.push('startupRoute');
+  }
+  // 옮길 것이 없어도 "옮김"으로 표시해 다음 로그인 때 다시 묻지 않는다
+  const prefs = await writePrefs(db, userId, patch, now);
+  return { prefs, migrated };
+}

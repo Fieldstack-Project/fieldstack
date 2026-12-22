@@ -7,7 +7,8 @@
     "signOut": "로그아웃",
     "noModules": "모듈 없음",
     "workspace": "Workspace",
-    "modules": "Modules"
+    "modules": "Modules",
+    "notifications": "알림"
   },
   "sidebar": {
     "ariaLabel": "사이드바 네비게이션",
@@ -96,19 +97,15 @@
     "adminSystemOk": "정상"
   },
   "settings": {
-    "title": "일반 설정",
-    "subtitle": "프로필, 환경설정, 권한 테스트 상태를 관리합니다.",
+    "title": "개인 설정",
+    "subtitle": "언어·시간대·표시 통화·테마와 알림을 정합니다. 이 계정에 저장되어 다른 기기에서도 같습니다.",
     "tabs": {
-      "profile": "프로필",
-      "preference": "환경설정",
-      "security": "보안"
-    },
-    "profile": {
-      "label": "프로필",
-      "displayName": "표시 이름"
+      "general": "일반",
+      "notifications": "알림",
+      "modules": "모듈"
     },
     "preference": {
-      "label": "환경설정",
+      "label": "표시",
       "language": "언어",
       "theme": "테마",
       "startupRoute": "로그인 후 첫 화면",
@@ -116,7 +113,14 @@
       "themeDark": "다크",
       "themeSystem": "시스템 따르기",
       "startupHome": "홈 화면",
-      "startupMarketplace": "마켓플레이스"
+      "startupMarketplace": "마켓플레이스",
+      "timezone": "시간대",
+      "timezoneDevice": "이 기기 시간대 따름 ({{tz}})",
+      "timezoneHint": "시각(만든 시각·백업·알림)을 이 시간대로 보여 줍니다. 거래일·결제일 같은 날짜는 바꾸지 않습니다.",
+      "currency": "표시 통화",
+      "currencyHint": "가계부 금액은 통화 없이 저장돼 이 통화로 보입니다. 숫자를 환산하지 않습니다. 새 구독의 기본 통화도 이 값입니다.",
+      "preview": "미리보기",
+      "startupLabel": "시작"
     },
     "modules": {
       "label": "모듈 활성화",
@@ -125,7 +129,8 @@
     },
     "save": "저장",
     "cancel": "취소",
-    "unsavedChanges": "저장하지 않은 변경사항이 있습니다. 닫으시겠습니까?"
+    "unsavedChanges": "저장하지 않은 변경사항이 있습니다. 닫으시겠습니까?",
+    "saveFailed": "저장하지 못했습니다: {{error}}"
   },
   "forgotPassword": {
     "title": "비밀번호 찾기",
@@ -191,5 +196,30 @@
   },
   "adminPin": {
     "easy": "1111이나 1234처럼 쉬운 PIN은 쓸 수 없어요. 다른 숫자를 골라 주세요."
+  },
+  "notifications": {
+    "title": "알림함",
+    "subtitle": "앱 안에만 남는 알림입니다. 휴대폰 푸시·이메일은 보내지 않습니다.",
+    "filterAll": "전체",
+    "filterUser": "개인",
+    "filterAdmin": "관리자",
+    "unreadOnly": "안 읽은 것만",
+    "markAllRead": "모두 읽음",
+    "clearRead": "읽은 알림 지우기",
+    "settings": "알림 설정",
+    "empty": "알림이 없습니다.",
+    "emptyUnread": "안 읽은 알림이 없습니다.",
+    "open": "열기",
+    "markRead": "읽음",
+    "markUnread": "안 읽음",
+    "remove": "지우기",
+    "adminBadge": "관리자",
+    "unreadBadge": "새 알림 {{count}}개",
+    "loadFailed": "알림을 불러오지 못했습니다.",
+    "prefsTitle": "이벤트별 알림",
+    "prefsHint": "끈 이벤트는 새 알림을 만들지 않습니다. 이미 받은 알림은 그대로 남습니다.",
+    "prefsAdmin": "관리자 알림",
+    "prefsUser": "개인 알림",
+    "prefsNone": "설정할 알림이 없습니다."
   }
 }

@@ -3,6 +3,8 @@ import { fileURLToPath } from "url";
 
 import { defineConfig } from "vite";
 
+import { serviceWorkerPlugin } from "./pwa/sw-build";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // modules/ 하위 파일들은 apps/web/node_modules에 접근할 수 없어
@@ -39,6 +41,8 @@ function apiHost(host: string): string {
 const API_TARGET = `http://${apiHost(HOST)}:${API_PORT}`;
 
 export default defineConfig({
+  // 운영 빌드: dist/sw.js (앱 껍데기만 캐시하는 서비스 워커) — pwa/sw-build.ts
+  plugins: [serviceWorkerPlugin()],
   resolve: {
     alias: {
       "@fieldstack/controls/styles": path.join(PACKAGES, "controls/src/styles/index.css"),

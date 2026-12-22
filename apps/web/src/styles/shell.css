@@ -437,6 +437,55 @@
   padding: 28px 32px;
 }
 
+
+/* ── 단계 13: 알림 수 표시 · 휴대폰 상단 종 · 새 버전 띠 ────────── */
+.shell-nav-badge {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--err);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.shell[data-sidebar-collapsed] .shell-nav-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  line-height: 14px;
+  font-size: 9px;
+  padding: 0 3px;
+}
+
+.shell-topbar-bell {
+  display: none;
+}
+
+.shell-update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 16px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.shell-update-banner p {
+  margin: 0;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
 /* ─── Responsive ─────────────────────────────────────────────── */
 
 /* 모바일 전용 요소 — 데스크톱에서는 숨김 */
@@ -555,5 +604,36 @@
 
   .shell-content {
     padding: 16px;
+  }
+
+  .shell-topbar-bell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 17px;
+    cursor: pointer;
+  }
+
+  .shell-topbar-badge {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    min-width: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--err);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
   }
 }

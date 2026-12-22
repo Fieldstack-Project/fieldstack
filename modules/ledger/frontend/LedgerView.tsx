@@ -15,6 +15,15 @@ import type { TableColumn } from "@fieldstack/controls";
 // apiCall: JSON 파싱·토큰 갱신 포함. apiFetch: raw Response 반환 (파일 다운로드용)
 import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiFetch";
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
+import {
+  currentMonthString,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatNumber,
+  todayString,
+  useDisplayPrefs,
+} from "../../../apps/web/src/lib/displayPrefs";
 
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
@@ -101,21 +110,22 @@ const CHART_COLORS = [
 ];
 
 // ── 금액 포맷 ─────────────────────────────────────────────────
+// 가계부 금액은 통화 없이 저장돼 있어 개인 설정의 표시 통화(기본 KRW)로 보인다. 숫자는 바꾸지 않는다(환산 없음).
 
 function formatAmount(amount: number, type: EntryType): string {
   const sign = type === "income" ? "+" : "-";
-  return `${sign}${amount.toLocaleString("ko-KR")}원`;
+  return `${sign}${formatMoney(amount)}`;
 }
 
 function formatCurrency(value: number): string {
-  return value.toLocaleString("ko-KR") + "원";
+  return formatMoney(value);
 }
 
-// ── 현재 연/월 ────────────────────────────────────────────────
+// ── 현재 연/월 (개인 설정 시간대 기준) ─────────────────────────
 
 function getCurrentYearMonth() {
-  const now = new Date();
-  return { year: now.getFullYear(), month: now.getMonth() + 1 };
+  const [y, m] = currentMonthString().split("-");
+  return { year: Number(y), month: Number(m) };
 }
 
 // ── 항목 폼 ──────────────────────────────────────────────────
@@ -131,7 +141,8 @@ interface EntryFormData {
 }
 
 function emptyForm(): EntryFormData {
-  const today = new Date().toISOString().slice(0, 10);
+  // 개인 설정 시간대의 오늘 (예전: UTC 날짜라 한국 오전 9시 전에는 어제로 들어갔음)
+  const today = todayString();
   return { date: today, amount: "", type: "expense", categoryId: "", description: "", paymentMethodId: "", notes: "" };
 }
 
@@ -1020,8 +1031,8 @@ async function receiptErrorText(res: Response, fallback: string): Promise<string
 }
 
 function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryUpdated }: EntryDetailPanelProps) {
-  const createdAt = new Date(entry.createdAt).toLocaleString("ko-KR");
-  const updatedAt = new Date(entry.updatedAt).toLocaleString("ko-KR");
+  const createdAt = formatDateTime(entry.createdAt);
+  const updatedAt = formatDateTime(entry.updatedAt);
   const isModified = entry.createdAt !== entry.updatedAt;
 
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
@@ -1118,7 +1129,7 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
           <p className={`ledger-panel-amount ${entry.type}`}>
             {formatAmount(entry.amount, entry.type)}
           </p>
-          <p className="ledger-panel-date">{entry.date}</p>
+          <p className="ledger-panel-date">{formatDate(entry.date)}</p>
         </div>
 
         {/* 상세 정보 */}
@@ -1520,9 +1531,10 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
 // ── 메인 뷰 ──────────────────────────────────────────────────
 
 export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) {
-  const today = new Date();
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  // 표시 설정(통화·시간대·언어)이 바뀌면 다시 그린다
+  useDisplayPrefs();
+  const [year, setYear] = useState(() => getCurrentYearMonth().year);
+  const [month, setMonth] = useState(() => getCurrentYearMonth().month);
   const [filterType, setFilterType] = useState<"all" | EntryType>("all");
   const [viewMode, setViewMode] = useState<"list" | "chart">("list");
 
@@ -1686,7 +1698,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
       label: "날짜",
       sortable: true,
       width: "110px",
-      render: (_v, row) => <span className="ledger-cell-date">{row.date as string}</span>,
+      render: (_v, row) => <span className="ledger-cell-date">{formatDate(row.date as string)}</span>,
     },
     {
       key: "type",
@@ -1790,7 +1802,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
             >
               CSV 내보내기
             </Button>
-            <Button variant="primary" size="sm" onClick={openCreate}>+ 추가</Button>
+            <Button variant="primary" size="sm" className="ledger-add-btn" onClick={openCreate}>+ 추가</Button>
           </div>
         </div>
 
@@ -1868,7 +1880,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
 
       {/* 총 건수 표시 (목록 모드, 페이지네이션 외부) */}
       {viewMode === "list" && !loadingEntries && total > PAGE_SIZE && (
-        <p className="ledger-total-hint">전체 {total.toLocaleString()}건 중 {PAGE_SIZE}건씩 표시</p>
+        <p className="ledger-total-hint">전체 {formatNumber(total)}건 중 {PAGE_SIZE}건씩 표시</p>
       )}
 
       {/* 항목 폼 모달 */}

@@ -1,23 +1,39 @@
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button, FormField, Input, Modal, Select } from "@fieldstack/controls";
+import { Alert, Button, FormField, Modal, Select, Switch } from "@fieldstack/controls";
 
 import { apiFetch } from "../lib/apiFetch";
-import { changeLanguage } from "../i18n/index";
+import {
+  CURRENCY_CODES,
+  deviceTimezone,
+  localeFor,
+  type CurrencyCode,
+  type Language,
+} from "../lib/displayPrefs";
+import {
+  savePrefs,
+  timezoneOptions,
+  type ServerPrefs,
+  type StartupRoute,
+  type ThemeSetting,
+} from "../lib/userPrefs";
 
 import "../styles/settings.css";
 
-type ThemeSetting = "light" | "dark" | "system";
-type StartupRoute = "home" | "marketplace";
+// ── 개인 설정 (단계 13) ──────────────────────────────────────────
+// 언어·시간대·표시 통화·테마·첫 화면을 계정(서버)에 한 번에 저장한다. 예전에는 언어만 서버, 나머지는 이 브라우저에만 있었다.
+// 테마는 고르는 즉시 미리 보여 주고, 취소하면 되돌린다.
+
+export type SettingsTab = "general" | "notifications" | "modules";
 
 interface SettingsViewProps {
-  theme: ThemeSetting;
-  onThemeChange: (theme: ThemeSetting) => void;
-  initialStartupRoute: StartupRoute;
-  onStartupRouteChange: (route: StartupRoute) => void;
+  prefs: ServerPrefs;
+  initialTab?: SettingsTab;
+  /** 테마 미리보기 (저장 전) */
+  onPreviewTheme: (theme: ThemeSetting) => void;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (next: ServerPrefs) => void;
 }
 
 interface UserModule {
@@ -29,25 +45,47 @@ interface UserModule {
   enabled: boolean;
 }
 
-const INIT_DISPLAY_NAME = "";
+interface NotificationPref {
+  event: string;
+  audience: "user" | "admin";
+  source: string;
+  label: { ko: string; en: string };
+  description: { ko: string; en: string };
+  enabled: boolean;
+}
 
-export function SettingsView({
-  theme,
-  onThemeChange,
-  initialStartupRoute,
-  onStartupRouteChange,
-  onClose,
-  onSaved,
-}: SettingsViewProps) {
-  const { t, i18n } = useTranslation();
-  const [displayName, setDisplayName] = useState(INIT_DISPLAY_NAME);
-  const [language, setLanguage] = useState(() => {
-    try { return localStorage.getItem('fs_language') ?? 'ko'; } catch { return 'ko'; }
-  });
-  const [startupRoute, setStartupRoute] = useState<StartupRoute>(initialStartupRoute);
+interface Draft {
+  language: Language;
+  timezone: string | null;
+  currency: CurrencyCode;
+  theme: ThemeSetting;
+  startupRoute: StartupRoute;
+}
+
+function draftFrom(p: ServerPrefs): Draft {
+  return {
+    language: p.language,
+    timezone: p.timezone,
+    currency: p.currency ?? "KRW",
+    theme: p.theme ?? "system",
+    startupRoute: p.startupRoute ?? "home",
+  };
+}
+
+const PREVIEW_AT = new Date("2026-12-23T05:07:00.000Z");
+
+export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, onClose, onSaved }: SettingsViewProps) {
+  const { t } = useTranslation();
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const initial = useMemo(() => draftFrom(prefs), [prefs]);
+  const [draft, setDraft] = useState<Draft>(initial);
   const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   const [modules, setModules] = useState<UserModule[]>([]);
   const [togglingModule, setTogglingModule] = useState<string | null>(null);
+  const [notifyPrefs, setNotifyPrefs] = useState<NotificationPref[] | null>(null);
+  const [savingEvent, setSavingEvent] = useState<string | null>(null);
 
   const fetchModules = useCallback(() => {
     apiFetch("/core/modules/me")
@@ -58,20 +96,26 @@ export function SettingsView({
       .catch(() => { /* 무음 처리 */ });
   }, []);
 
+  const fetchNotifyPrefs = useCallback(() => {
+    apiFetch("/core/notifications/prefs")
+      .then((r) => r.json())
+      .then((json: { success: boolean; data?: { prefs: NotificationPref[] } }) => {
+        if (json.success) setNotifyPrefs(json.data?.prefs ?? []);
+      })
+      .catch(() => setNotifyPrefs([]));
+  }, []);
+
   useEffect(() => { fetchModules(); }, [fetchModules]);
+  useEffect(() => { fetchNotifyPrefs(); }, [fetchNotifyPrefs]);
 
   const handleToggleModule = async (name: string) => {
     if (togglingModule) return;
     setTogglingModule(name);
     try {
-      const res = await apiFetch(`/core/modules/${name}/toggle`, {
-        method: "PATCH",
-      });
+      const res = await apiFetch(`/core/modules/${name}/toggle`, { method: "PATCH" });
       const json = (await res.json()) as { success: boolean; data?: { enabled: boolean } };
       if (json.success && json.data !== undefined) {
-        setModules((prev) =>
-          prev.map((m) => (m.name === name ? { ...m, enabled: json.data!.enabled } : m)),
-        );
+        setModules((prev) => prev.map((m) => (m.name === name ? { ...m, enabled: json.data!.enabled } : m)));
       }
     } catch {
       /* 무음 처리 */
@@ -80,124 +124,224 @@ export function SettingsView({
     }
   };
 
-  const initLanguage = i18n.language;
+  // 알림 켜기/끄기는 누르는 즉시 저장 (저장 단추와 따로)
+  const handleToggleEvent = async (event: string, enabled: boolean) => {
+    setSavingEvent(event);
+    setError(null);
+    try {
+      const res = await apiFetch("/core/notifications/prefs", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prefs: [{ event, enabled }] }),
+      });
+      const json = (await res.json()) as { success: boolean; data?: { prefs: NotificationPref[] }; error?: string };
+      if (!json.success) throw new Error(json.error ?? `HTTP ${res.status}`);
+      setNotifyPrefs(json.data?.prefs ?? []);
+    } catch (err) {
+      setError(t("settings.saveFailed", { error: (err as Error).message }));
+    } finally {
+      setSavingEvent(null);
+    }
+  };
 
-  // 테마는 변경 즉시 localStorage에 저장되므로 dirty 체크 제외
   const isDirty =
-    displayName !== INIT_DISPLAY_NAME ||
-    language !== initLanguage ||
-    startupRoute !== initialStartupRoute;
+    draft.language !== initial.language ||
+    draft.timezone !== initial.timezone ||
+    draft.currency !== initial.currency ||
+    draft.theme !== initial.theme ||
+    draft.startupRoute !== initial.startupRoute;
 
   const handleClose = () => {
-    if (isDirty && !window.confirm(t('settings.unsavedChanges'))) return;
+    if (isDirty && !window.confirm(t("settings.unsavedChanges"))) return;
+    onPreviewTheme(initial.theme);
     onClose();
   };
 
   const handleSave = async () => {
     setIsSaving(true);
-
-    // 언어가 변경된 경우 즉시 적용 + 서버 저장
-    if (language !== initLanguage) {
-      void changeLanguage(language);
-      apiFetch('/core/users/me/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ language }),
-      }).catch(() => { /* 서버 저장 실패는 무음 처리 — localStorage에는 이미 저장됨 */ });
+    setError(null);
+    try {
+      const next = await savePrefs({
+        language: draft.language,
+        timezone: draft.timezone,
+        currency: draft.currency,
+        theme: draft.theme,
+        startupRoute: draft.startupRoute,
+      });
+      onSaved(next);
+      onClose();
+    } catch (err) {
+      setError(t("settings.saveFailed", { error: (err as Error).message }));
+    } finally {
+      setIsSaving(false);
     }
-
-    await new Promise<void>((resolve) => setTimeout(resolve, 500));
-    onStartupRouteChange(startupRoute);
-    setIsSaving(false);
-    onSaved();
-    onClose();
   };
+
+  const tzList = useMemo(() => timezoneOptions(draft.timezone), [draft.timezone]);
+  const lang = draft.language;
+  const previewTz = draft.timezone ?? deviceTimezone();
+  const preview = useMemo(() => {
+    const locale = localeFor(draft.language);
+    let when: string;
+    let money: string;
+    try {
+      when = new Intl.DateTimeFormat(locale, {
+        year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: previewTz,
+      }).format(PREVIEW_AT);
+      const zero = draft.currency === "KRW" || draft.currency === "JPY";
+      money = new Intl.NumberFormat(locale, {
+        style: "currency", currency: draft.currency, minimumFractionDigits: zero ? 0 : 2, maximumFractionDigits: zero ? 0 : 2,
+      }).format(12345);
+    } catch {
+      when = PREVIEW_AT.toISOString();
+      money = `12345 ${draft.currency}`;
+    }
+    return `${when} · ${money}`;
+  }, [draft.language, draft.currency, previewTz]);
+
+  const groups: { key: "user" | "admin"; title: string; items: NotificationPref[] }[] = notifyPrefs
+    ? [
+        { key: "user" as const, title: t("notifications.prefsUser"), items: notifyPrefs.filter((p) => p.audience === "user") },
+        { key: "admin" as const, title: t("notifications.prefsAdmin"), items: notifyPrefs.filter((p) => p.audience === "admin") },
+      ].filter((g) => g.items.length > 0)
+    : [];
 
   return (
     <Modal
       open
       onClose={handleClose}
-      title={t('settings.title')}
+      title={t("settings.title")}
       size="md"
       footer={
         <>
           <Button type="button" onClick={handleClose} disabled={isSaving}>
-            {t('settings.cancel')}
+            {t("settings.cancel")}
           </Button>
-          <Button
-            variant="primary"
-            type="button"
-            onClick={handleSave}
-            disabled={!isDirty || isSaving}
-            loading={isSaving}
-          >
-            {t('settings.save')}
+          <Button variant="primary" type="button" onClick={handleSave} disabled={!isDirty || isSaving} loading={isSaving}>
+            {t("settings.save")}
           </Button>
         </>
       }
     >
-      <p className="settings-dialog-subtitle">{t('settings.subtitle')}</p>
+      <p className="settings-dialog-subtitle">{t("settings.subtitle")}</p>
 
-      <div className="settings-dialog-tabs">
-        <span className="settings-tab">{t('settings.tabs.profile')}</span>
-        <span className="settings-tab">{t('settings.tabs.preference')}</span>
-        <span className="settings-tab">{t('settings.tabs.security')}</span>
+      <div className="settings-dialog-tabs" role="tablist">
+        {(["general", "notifications", "modules"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            className="settings-tab"
+            data-active={tab === k ? "" : undefined}
+            onClick={() => setTab(k)}
+          >
+            {t(`settings.tabs.${k}`)}
+          </button>
+        ))}
       </div>
 
-      <section className="settings-section" aria-labelledby="settings-profile">
-        <p className="settings-section-label" id="settings-profile">{t('settings.profile.label')}</p>
-        <FormField label={t('settings.profile.displayName')} htmlFor="settings-display-name">
-          <Input
-            id="settings-display-name"
-            type="text"
-            placeholder="Fieldstack Owner"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-          />
-        </FormField>
-      </section>
+      {error && <Alert variant="error">{error}</Alert>}
 
-      <section className="settings-section" aria-labelledby="settings-prefs">
-        <p className="settings-section-label" id="settings-prefs">{t('settings.preference.label')}</p>
-        <FormField label={t('settings.preference.language')} htmlFor="settings-language">
-          <Select
-            id="settings-language"
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            options={[
-              { label: "한국어", value: "ko" },
-              { label: "English", value: "en" },
-            ]}
-          />
-        </FormField>
-        <FormField label={t('settings.preference.theme')} htmlFor="settings-theme">
-          <Select
-            id="settings-theme"
-            value={theme}
-            onChange={(e) => onThemeChange(e.target.value as ThemeSetting)}
-            options={[
-              { label: t('settings.preference.themeLight'), value: "light" },
-              { label: t('settings.preference.themeDark'), value: "dark" },
-              { label: t('settings.preference.themeSystem'), value: "system" },
-            ]}
-          />
-        </FormField>
-        <FormField label={t('settings.preference.startupRoute')} htmlFor="settings-startup-route">
-          <Select
-            id="settings-startup-route"
-            value={startupRoute}
-            onChange={(e) => setStartupRoute(e.target.value as StartupRoute)}
-            options={[
-              { label: t('settings.preference.startupHome'), value: "home" },
-              { label: t('settings.preference.startupMarketplace'), value: "marketplace" },
-            ]}
-          />
-        </FormField>
-      </section>
+      {tab === "general" && (
+        <section className="settings-section" aria-labelledby="settings-prefs">
+          <p className="settings-section-label" id="settings-prefs">{t("settings.preference.label")}</p>
+          <FormField label={t("settings.preference.language")} htmlFor="settings-language">
+            <Select
+              id="settings-language"
+              value={draft.language}
+              onChange={(e) => setDraft({ ...draft, language: e.target.value === "en" ? "en" : "ko" })}
+              options={[
+                { label: "한국어", value: "ko" },
+                { label: "English", value: "en" },
+              ]}
+            />
+          </FormField>
+          <FormField label={t("settings.preference.timezone")} htmlFor="settings-timezone" helpText={t("settings.preference.timezoneHint")}>
+            <Select
+              id="settings-timezone"
+              value={draft.timezone ?? ""}
+              onChange={(e) => setDraft({ ...draft, timezone: e.target.value === "" ? null : e.target.value })}
+              options={[
+                { label: t("settings.preference.timezoneDevice", { tz: deviceTimezone() }), value: "" },
+                ...tzList.map((z) => ({ label: z, value: z })),
+              ]}
+            />
+          </FormField>
+          <FormField label={t("settings.preference.currency")} htmlFor="settings-currency" helpText={t("settings.preference.currencyHint")}>
+            <Select
+              id="settings-currency"
+              value={draft.currency}
+              onChange={(e) => setDraft({ ...draft, currency: e.target.value as CurrencyCode })}
+              options={CURRENCY_CODES.map((c) => ({ label: c, value: c }))}
+            />
+          </FormField>
+          <FormField label={t("settings.preference.theme")} htmlFor="settings-theme">
+            <Select
+              id="settings-theme"
+              value={draft.theme}
+              onChange={(e) => {
+                const next = e.target.value as ThemeSetting;
+                setDraft({ ...draft, theme: next });
+                onPreviewTheme(next);
+              }}
+              options={[
+                { label: t("settings.preference.themeLight"), value: "light" },
+                { label: t("settings.preference.themeDark"), value: "dark" },
+                { label: t("settings.preference.themeSystem"), value: "system" },
+              ]}
+            />
+          </FormField>
+          <FormField label={t("settings.preference.startupRoute")} htmlFor="settings-startup-route">
+            <Select
+              id="settings-startup-route"
+              value={draft.startupRoute}
+              onChange={(e) => setDraft({ ...draft, startupRoute: e.target.value as StartupRoute })}
+              options={[
+                { label: t("settings.preference.startupHome"), value: "home" },
+                { label: t("settings.preference.startupMarketplace"), value: "marketplace" },
+              ]}
+            />
+          </FormField>
+          <p className="settings-preview" data-testid="settings-preview">
+            <span className="settings-preview-label">{t("settings.preference.preview")}</span> {preview}
+          </p>
+        </section>
+      )}
 
-      {modules.length > 0 && (
+      {tab === "notifications" && (
+        <section className="settings-section" aria-labelledby="settings-notify">
+          <p className="settings-section-label" id="settings-notify">{t("notifications.prefsTitle")}</p>
+          <p className="settings-hint">{t("notifications.prefsHint")}</p>
+          {notifyPrefs === null && <p className="settings-hint">…</p>}
+          {notifyPrefs !== null && groups.length === 0 && <p className="settings-hint">{t("notifications.prefsNone")}</p>}
+          {groups.map((g) => (
+            <div key={g.key} className="settings-notify-group">
+              <p className="settings-notify-group-title">{g.title}</p>
+              <ul className="settings-notify-list">
+                {g.items.map((p) => (
+                  <li key={p.event} className="settings-notify-item">
+                    <div className="settings-notify-info">
+                      <span className="settings-notify-name">{p.label[lang]}</span>
+                      <span className="settings-notify-desc">{p.description[lang]}</span>
+                    </div>
+                    <Switch
+                      id={`notify-${p.event}`}
+                      checked={p.enabled}
+                      disabled={savingEvent === p.event}
+                      onChange={(v) => void handleToggleEvent(p.event, v)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {tab === "modules" && (
         <section className="settings-section" aria-labelledby="settings-modules">
-          <p className="settings-section-label" id="settings-modules">{t('settings.modules.label')}</p>
+          <p className="settings-section-label" id="settings-modules">{t("settings.modules.label")}</p>
           <ul className="settings-module-list">
             {modules.map((mod) => (
               <li key={mod.name} className="settings-module-item">
@@ -215,18 +359,13 @@ export function SettingsView({
                   disabled={togglingModule === mod.name}
                   onClick={() => handleToggleModule(mod.name)}
                 >
-                  {togglingModule === mod.name
-                    ? "..."
-                    : mod.enabled
-                      ? t('settings.modules.disable')
-                      : t('settings.modules.enable')}
+                  {togglingModule === mod.name ? "..." : mod.enabled ? t("settings.modules.disable") : t("settings.modules.enable")}
                 </Button>
               </li>
             ))}
           </ul>
         </section>
       )}
-
     </Modal>
   );
 }

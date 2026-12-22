@@ -1,0 +1,80 @@
+import { apiFetch } from "./apiFetch";
+import type { CurrencyCode, Language } from "./displayPrefs";
+
+// ── 개인 설정 API (/core/users/me/settings) ─────────────────────────
+
+export type ThemeSetting = "light" | "dark" | "system";
+export type StartupRoute = "home" | "marketplace";
+
+export interface ServerPrefs {
+  language: Language;
+  timezone: string | null;
+  currency: CurrencyCode | null;
+  theme: ThemeSetting | null;
+  startupRoute: StartupRoute | null;
+  saved: boolean;
+}
+
+export type PrefsPatch = Partial<Omit<ServerPrefs, "saved">>;
+
+interface Envelope<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await apiFetch(path, init);
+  const json = (await res.json()) as Envelope<T>;
+  if (!res.ok || !json.success || json.data === undefined) {
+    throw new Error(json.error ?? `HTTP ${res.status}`);
+  }
+  return json.data;
+}
+
+export function fetchPrefs(): Promise<ServerPrefs> {
+  return call<ServerPrefs>("/core/users/me/settings");
+}
+
+export function savePrefs(patch: PrefsPatch): Promise<ServerPrefs> {
+  return call<ServerPrefs>("/core/users/me/settings", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+/** 이 기기에 남은 예전 값(테마·첫 화면)을 한 번 서버로 옮긴다 */
+export function migrateLocalPrefs(local: { theme?: string; startupRoute?: string }): Promise<{ prefs: ServerPrefs; migrated: string[] }> {
+  return call<{ prefs: ServerPrefs; migrated: string[] }>("/core/users/me/settings/migrate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(local),
+  });
+}
+
+/** 자주 쓰는 시간대 (브라우저가 전체 목록을 주면 그것도 붙임) */
+export function timezoneOptions(current: string | null): string[] {
+  const common = [
+    "Asia/Seoul",
+    "Asia/Tokyo",
+    "Asia/Shanghai",
+    "Asia/Singapore",
+    "Europe/London",
+    "Europe/Berlin",
+    "America/New_York",
+    "America/Los_Angeles",
+    "Australia/Sydney",
+    "UTC",
+  ];
+  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  let all: string[] = [];
+  try {
+    all = intl.supportedValuesOf?.("timeZone") ?? [];
+  } catch {
+    all = [];
+  }
+  const list = [...common, ...all.filter((z) => !common.includes(z))];
+  if (current && !list.includes(current)) list.unshift(current);
+  return list;
+}

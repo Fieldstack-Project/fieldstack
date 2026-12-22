@@ -42,9 +42,16 @@ function makeAuth(jwtManager: JwtManager) {
   };
 }
 
+/** 가져오기가 끝났을 때 (알림함에 결과 남기기 — 실패해도 가져오기 응답은 그대로) */
+export type ImportResultHook = (
+  userId: string,
+  result: { file: string; imported: number; skipped: number; errors: number },
+) => Promise<void> | void;
+
 export function createSubscriptionRouter(
   service: SubscriptionService,
   jwtManager: JwtManager,
+  onImported?: ImportResultHook,
 ): Router {
   const router = Router();
   const auth = makeAuth(jwtManager);
@@ -293,6 +300,11 @@ export function createSubscriptionRouter(
       }
 
       res.json({ success: true, data: { imported, skipped: rows.length - imported, errors } });
+      try {
+        await onImported?.(userId, { file: filename, imported, skipped: rows.length - imported, errors: errors.length });
+      } catch {
+        /* 알림 실패는 가져오기 결과를 바꾸지 않는다 */
+      }
     } catch (err) {
       sendImportError(res, err);
     }

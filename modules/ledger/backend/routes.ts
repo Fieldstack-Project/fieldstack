@@ -62,9 +62,16 @@ function sendStorageUnavailable(res: Response, err: unknown, what: string): bool
 
 // ── 라우터 팩토리 ─────────────────────────────────────────────
 
+/** 가져오기가 끝났을 때 (알림함에 결과 남기기 — 실패해도 가져오기 응답은 그대로) */
+export type ImportResultHook = (
+  userId: string,
+  result: { inserted: number; skippedDuplicates: number; errors: number },
+) => Promise<void> | void;
+
 export function createLedgerRouter(
   service: LedgerService,
   jwtManager: JwtManager,
+  onImported?: ImportResultHook,
 ): Router {
   const router = Router();
   const auth = createAuth(jwtManager);
@@ -418,6 +425,11 @@ export function createLedgerRouter(
         parsed.data.skipDuplicates,
       );
       res.json({ success: true, data: result });
+      try {
+        await onImported?.(req.auth!.userId, result);
+      } catch {
+        /* 알림 실패는 가져오기 결과를 바꾸지 않는다 */
+      }
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }

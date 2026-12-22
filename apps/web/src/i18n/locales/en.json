@@ -7,7 +7,8 @@
     "signOut": "Sign Out",
     "noModules": "No modules",
     "workspace": "Workspace",
-    "modules": "Modules"
+    "modules": "Modules",
+    "notifications": "Notifications"
   },
   "sidebar": {
     "ariaLabel": "Sidebar navigation",
@@ -96,19 +97,15 @@
     "adminSystemOk": "Good"
   },
   "settings": {
-    "title": "General Settings",
-    "subtitle": "Manage your profile, preferences, and permission states.",
+    "title": "Personal settings",
+    "subtitle": "Language, time zone, display currency, theme and notifications. Saved to this account, so every device shows the same.",
     "tabs": {
-      "profile": "Profile",
-      "preference": "Preference",
-      "security": "Security"
-    },
-    "profile": {
-      "label": "Profile",
-      "displayName": "Display name"
+      "general": "General",
+      "notifications": "Notifications",
+      "modules": "Modules"
     },
     "preference": {
-      "label": "Preferences",
+      "label": "Display",
       "language": "Language",
       "theme": "Theme",
       "startupRoute": "Startup screen",
@@ -116,7 +113,14 @@
       "themeDark": "Dark",
       "themeSystem": "Follow system",
       "startupHome": "Home",
-      "startupMarketplace": "Marketplace"
+      "startupMarketplace": "Marketplace",
+      "timezone": "Time zone",
+      "timezoneDevice": "Follow this device ({{tz}})",
+      "timezoneHint": "Times (created, backups, notifications) are shown in this zone. Plain dates such as transaction or billing dates are not shifted.",
+      "currency": "Display currency",
+      "currencyHint": "Ledger amounts are stored without a currency and are shown in this one. Numbers are not converted. New subscriptions default to it too.",
+      "preview": "Preview",
+      "startupLabel": "Start"
     },
     "modules": {
       "label": "Module activation",
@@ -125,7 +129,8 @@
     },
     "save": "Save",
     "cancel": "Cancel",
-    "unsavedChanges": "You have unsaved changes. Close anyway?"
+    "unsavedChanges": "You have unsaved changes. Close anyway?",
+    "saveFailed": "Could not save: {{error}}"
   },
   "forgotPassword": {
     "title": "Forgot password",
@@ -191,5 +196,30 @@
   },
   "adminPin": {
     "easy": "Easy PINs like 1111 or 1234 can’t be used. Please pick different numbers."
+  },
+  "notifications": {
+    "title": "Notifications",
+    "subtitle": "Stored only inside the app. No phone push or email is sent.",
+    "filterAll": "All",
+    "filterUser": "Personal",
+    "filterAdmin": "Admin",
+    "unreadOnly": "Unread only",
+    "markAllRead": "Mark all read",
+    "clearRead": "Clear read",
+    "settings": "Notification settings",
+    "empty": "No notifications.",
+    "emptyUnread": "No unread notifications.",
+    "open": "Open",
+    "markRead": "Read",
+    "markUnread": "Unread",
+    "remove": "Delete",
+    "adminBadge": "Admin",
+    "unreadBadge": "{{count}} new",
+    "loadFailed": "Could not load notifications.",
+    "prefsTitle": "Per-event notifications",
+    "prefsHint": "Turned-off events create no new notifications. Existing ones stay.",
+    "prefsAdmin": "Admin notifications",
+    "prefsUser": "Personal notifications",
+    "prefsNone": "Nothing to configure."
   }
 }

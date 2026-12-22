@@ -9,9 +9,10 @@ export const CORE_ROUTES = [
   "marketplace",
   "admin",
   "change-password",
+  "notifications",
 ] as const;
 
-const AUTHENTICATED_APP_ROUTES = ["home", "marketplace", "admin"] as const;
+const AUTHENTICATED_APP_ROUTES = ["home", "marketplace", "admin", "notifications"] as const;
 
 // 인증 후 접근 가능한 모든 앱 라우트(코어 + 모듈)의 단일 소스.
 // 로그인 전 딥링크 저장/복귀 여부 판단에서 재사용한다.

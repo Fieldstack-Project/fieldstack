@@ -15,6 +15,8 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
  * 실패해 예전 계정이 남고, 다시 설치할 때 관리자가 둘이 될 수 있었다).
  */
 export const CORE_TABLES = [
+  'notification_prefs',
+  'notifications',
   'user_modules',
   'storage_moves',
   'storage_files',

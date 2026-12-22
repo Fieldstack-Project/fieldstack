@@ -18,14 +18,18 @@
 
 .ledger-title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px 12px;
 }
 
 .ledger-header-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .ledger-title {
@@ -920,6 +924,24 @@
 
   .ledger-legend-amount {
     display: none;
+  }
+}
+
+/* ── 휴대폰 (360~480px, 단계 13): 가로 스크롤 없이, 지출 추가 단추를 맨 앞·크게 ── */
+@media (max-width: 480px) {
+  .ledger-view {
+    padding: 0;
+  }
+
+  .ledger-header-actions {
+    width: 100%;
+  }
+
+  .ledger-header-actions .ledger-add-btn {
+    order: -1;
+    flex: 1 1 100%;
+    min-height: 40px;
+    font-size: 0.95rem;
   }
 }
 

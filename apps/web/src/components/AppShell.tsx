@@ -6,7 +6,7 @@ import { apiFetch } from "../lib/apiFetch";
 import type { ModuleSubRoute } from "../moduleRegistry";
 
 // 코어 라우트 + 설치된 모듈 이름도 RouteKey에 포함 (가계부: "ledger" 등)
-export type CoreRouteKey = "login" | "forgot-password" | "home" | "marketplace" | "admin" | "change-password";
+export type CoreRouteKey = "login" | "forgot-password" | "home" | "marketplace" | "admin" | "change-password" | "notifications";
 export type RouteKey = CoreRouteKey | string;
 
 interface AppShellProps {
@@ -18,6 +18,10 @@ interface AppShellProps {
   isAdmin: boolean;
   currentUser: { email: string } | null;
   notice: string;
+  /** 안 읽은 알림 수 (알림함 메뉴·휴대폰 상단 종 표시) */
+  unreadCount?: number;
+  /** 새 버전 알림 띠 (서비스 워커가 새 앱 껍데기를 받았을 때) */
+  updateBanner?: ReactNode;
   onNavigate: (route: RouteKey) => void;
   onLogout: () => void;
   onOpenSettings: () => void;
@@ -54,6 +58,8 @@ export function AppShell({
   isAdmin,
   currentUser,
   notice,
+  unreadCount = 0,
+  updateBanner,
   onNavigate,
   onLogout,
   onOpenSettings,
@@ -151,6 +157,23 @@ export function AppShell({
               >
                 <span className="shell-nav-icon" aria-hidden="true">⊞</span>
                 <span className="shell-nav-text">{t('nav.home')}</span>
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                className="shell-nav-item"
+                data-label={t('nav.notifications')}
+                aria-current={route === "notifications" ? "page" : undefined}
+                onClick={() => navAndClose("notifications")}
+              >
+                <span className="shell-nav-icon" aria-hidden="true">🔔</span>
+                <span className="shell-nav-text">{t('nav.notifications')}</span>
+                {unreadCount > 0 && (
+                  <span className="shell-nav-badge" aria-label={t('notifications.unreadBadge', { count: unreadCount })}>
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
               </button>
             </li>
             <li>
@@ -280,8 +303,18 @@ export function AppShell({
           </button>
           <div className="shell-brand-logo" aria-hidden="true">FS</div>
           <span className="shell-brand-name">Fieldstack</span>
+          <button
+            type="button"
+            className="shell-topbar-bell"
+            onClick={() => onNavigate("notifications")}
+            aria-label={unreadCount > 0 ? t('notifications.unreadBadge', { count: unreadCount }) : t('nav.notifications')}
+          >
+            <span aria-hidden="true">🔔</span>
+            {unreadCount > 0 && <span className="shell-topbar-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+          </button>
         </div>
 
+        {updateBanner}
         {notice && (
           <div className="shell-notice" role="status" aria-live="polite">
             <span className="shell-notice-dot" aria-hidden="true" />

@@ -29,12 +29,15 @@ import { FRANKFURTER_INTEGRATION } from './exchange-rate/frankfurter';
 import { SecretBox } from './integrations/secret-box';
 import { IntegrationService } from './integrations/service';
 import { ModuleRegistry } from './module-registry';
+import { notifyBackupHistory, registerCoreEvents, syncBackupFailures } from './notifications/core-events';
+import { NotificationService } from './notifications/service';
 import { resolveModulesDir } from './modules-dir';
 import { Scheduler } from './plugins/scheduler/index';
 import { ServiceRegistry } from './service-registry';
 import { createAdminRouter, type AdminHooks } from './routes/admin';
 import { createAuthRouter } from './routes/auth';
 import { createCoreRouter } from './routes/core';
+import { createNotificationsRouter } from './routes/notifications';
 import {
   createHealthRouter,
   createSetupStatusHandler,
@@ -82,6 +85,8 @@ export interface AppServices {
   secretBox: SecretBox;
   // 앱 안 백업·예약·복원 (단계 12)
   backups: BackupManager;
+  // 인앱 알림함 (단계 13). 모듈은 registerEvent 후 notifyUser / notifyAdmins 로 알린다 (외부 푸시·이메일 없음).
+  notifications: NotificationService;
 }
 
 export interface InitServicesOptions {
@@ -192,6 +197,7 @@ export function createAppWithPublicRouter(
 
   app.use('/auth', createAuthRouter(services));
   app.use('/core/share', createShareRouter(services));
+  app.use('/core/notifications', createNotificationsRouter(services));
   app.use('/core', createCoreRouter(services, opts.modulesDir ? { modulesDir: opts.modulesDir } : {}));
   app.use('/admin', createAdminRouter(services, opts.hooks));
   app.use('/s', createPublicRouter(services.sharedLink, getRenderer));
@@ -325,6 +331,8 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
     modulesDir: opts.modulesDir ?? resolveModulesDir(),
   };
   const procEnv = opts.env ?? process.env;
+  const notifications = new NotificationService(db);
+  registerCoreEvents(notifications);
   const backups = new BackupManager({
     db,
     provider: appSettings.dbProvider.value,
@@ -338,8 +346,11 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
     modulesDir: dirs.modulesDir,
     env: procEnv,
     restoreTarget: () => restoreTargetFromSettings(getSettings(), procEnv, dirs),
+    onHistory: (entry) => notifications.safe('backup', () => notifyBackupHistory(notifications, entry)).then(() => undefined),
   });
   backups.applySchedule();
+  // 서버가 꺼져 있던 동안·알림을 넣지 못한 최근 백업 실패를 알림함에 맞춘다 (같은 기록은 한 번만)
+  await notifications.safe('backup-sync', () => syncBackupFailures(notifications, backups.history()));
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups };
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications };
 }
