@@ -690,7 +690,7 @@ export class LedgerService {
     if (!entry.receiptPath) return entry;
 
     // 데이터 루트 안의 파일만 지운다. 예전 위치(실행 폴더/data/ledger/receipts) 파일은
-    // 이전 도구(6단계)가 다룰 때까지 남겨 두고, 연결만 끊는다.
+    // 원본 보존을 위해 남겨 두고 연결만 끊는다 (이전 도구 migrate-data로 옮길 수 있음).
     this.receipts.remove(entry.receiptPath);
 
     const now = new Date().toISOString();

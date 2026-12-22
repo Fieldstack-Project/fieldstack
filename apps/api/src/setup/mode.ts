@@ -13,7 +13,8 @@ import { getSettings, parseConfigFile, readConfigFile, type FileConfig } from '.
 
 // 설치 상태(installed.lock)와 설정 파일(fieldstack.config.json)은 데이터 루트 아래에 둔다
 // (config/data-paths.ts). 예전 버전이 저장소 루트에 만든 파일이 있으면 읽기만 하고,
-// 옮기거나 지우거나 덮어쓰지 않는다 (이전 도구는 6단계).
+// 옮기거나 지우거나 덮어쓰지 않는다. 옮기는 것은 이전 도구(`fieldstack migrate-data`)가 하고,
+// 옮긴 뒤(데이터 루트에 legacy-migration.json)에는 예전 위치를 읽지 않는다.
 
 function paths() {
   return getSettings().paths;
@@ -30,7 +31,7 @@ export interface InstallState {
 
 export function getInstallState(): InstallState {
   const p = paths();
-  const picked = pickReadable(p.lockFile, p.legacy.lockFile);
+  const picked = pickReadable(p.lockFile, p.legacy.lockFile, p.legacyRetired);
   return picked
     ? { installed: true, location: picked.location, lockFile: picked.path }
     : { installed: false, location: null, lockFile: null };

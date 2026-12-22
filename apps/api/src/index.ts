@@ -40,11 +40,20 @@ if (settings.configFile.error) {
   log.warn('config', `설정 파일을 읽지 못해 무시합니다: ${settings.configFile.error}`);
 }
 
-// ── 예전 위치 데이터 알림 (옮기거나 지우지 않음 — 이전 도구는 6단계) ─
+// ── 예전 위치 데이터 알림 (서버는 옮기거나 지우지 않음 — 옮기는 것은 이전 도구 migrate-data) ─
 const legacyData = getLegacyData();
-if (legacyData.length > 0) {
+if (legacyData.length > 0 && settings.paths.legacyRetired) {
+  log.info(
+    'config',
+    `예전 위치 파일은 이미 데이터 폴더로 옮겼으므로 읽지 않습니다 (기록: ${settings.paths.migrationMarkerFile}). 원본은 남아 있으니 잘 쓰이는지 확인한 뒤 직접 지워도 됩니다.`,
+  );
+} else if (legacyData.length > 0) {
   log.warn('config', `예전 위치에 데이터가 있습니다. 지우지 마세요 (지금은 그대로 읽기만 합니다):`);
   for (const item of legacyData) log.warn('config', `  ${item.kind}: ${item.path}`);
+  log.warn(
+    'config',
+    `새 데이터 폴더(${settings.paths.root})로 옮기려면 서버를 멈추고 \`pnpm fieldstack migrate-data --dry-run\`으로 미리보기부터 하세요 (원본은 지우거나 바꾸지 않음, README "예전 버전에서 업데이트할 때").`,
+  );
 }
 
 // ── 네트워크 인터페이스 IP 수집 ────────────────────────────────

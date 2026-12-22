@@ -108,6 +108,7 @@ export interface LoadSettingsOptions {
   env: NodeJS.ProcessEnv;
   cwd: string;
   projectRoot?: string;
+  legacyWorkDir?: string;
   home?: string;
 }
 
@@ -135,7 +136,7 @@ export function parseConfigFile(filePath: string): { config: FileConfig | null; 
 
 /** 설정 파일을 읽는다. 데이터 루트에 없으면 예전 위치(저장소 루트)의 파일을 읽기만 한다. */
 export function readConfigFile(paths: DataPaths): { info: ConfigFileInfo; config: FileConfig | null } {
-  const picked = pickReadable(paths.configFile, paths.legacy.configFile);
+  const picked = pickReadable(paths.configFile, paths.legacy.configFile, paths.legacyRetired);
   if (!picked) return { info: { path: null, location: null }, config: null };
   const { config, error } = parseConfigFile(picked.path);
   return { info: error ? { ...picked, error } : picked, config };

@@ -27,6 +27,7 @@
     "build:api": "pnpm --filter api build",
     "copy:frontend": "node scripts/copy-frontend.js",
     "start": "cd apps/api && node dist/index.js",
+    "fieldstack": "pnpm --filter @fieldstack/api fieldstack",
     "test": "pnpm --recursive test",
     "lint": "pnpm --recursive lint",
     "typecheck": "pnpm --recursive typecheck",

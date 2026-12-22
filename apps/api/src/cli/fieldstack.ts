@@ -1,0 +1,275 @@
+/* eslint-disable no-console -- 명령줄 도구라 결과를 콘솔에 쓴다 */
+import 'dotenv/config';
+
+import path from 'node:path';
+
+import { loadSettings, SettingsError } from '../config/settings';
+import {
+  applyMigration,
+  MigrationError,
+  planMigration,
+  planSummary,
+  type FileItem,
+  type MigrationOptions,
+  type MigrationPlan,
+} from '../migrate/legacy-data';
+
+// ── 관리 명령 ────────────────────────────────────────────────
+//
+//   pnpm fieldstack migrate-data --dry-run     미리보기 (아무것도 바꾸지 않음)
+//   pnpm fieldstack migrate-data               실제로 옮기기 (백업 → 복사 → 확인 → 전환)
+//   빌드본·Docker:  node dist/cli/fieldstack.js migrate-data ...
+//
+// 종료 코드: 0 성공(또는 옮길 것 없음), 1 오류, 2 충돌·서버 실행 중이라 멈춤
+
+const USAGE = `사용법: fieldstack migrate-data [옵션]
+
+예전 버전이 프로그램 폴더 안에 둔 데이터(installed.lock, fieldstack.config.json,
+tunnel.config.json, data/ledger/receipts, data/database.db)를 데이터 폴더(FIELDSTACK_DATA_DIR)로 옮깁니다.
+원본은 지우거나 바꾸지 않고, 다시 실행해도 이미 옮긴 것은 건너뜁니다.
+
+옵션:
+  --dry-run              미리보기만 (무엇을 어디로, 충돌, 크기) — 아무것도 바꾸지 않음
+  --from <폴더>          예전 설치의 프로그램 폴더 (installed.lock이 있던 곳). 기본: 이 프로그램 폴더
+  --from-workdir <폴더>  예전 서버의 실행 폴더 (영수증 data/가 있던 곳). 기본: --from/apps/api, 없으면 지금 폴더
+  --force                서버가 응답해도 진행 (서버가 이 데이터를 쓰지 않는 것이 확실할 때만)
+  -h, --help             이 도움말`;
+
+interface Args {
+  command: string | null;
+  dryRun: boolean;
+  from?: string;
+  fromWorkdir?: string;
+  force: boolean;
+  help: boolean;
+}
+
+export function parseArgs(argv: string[]): Args {
+  const args: Args = { command: null, dryRun: false, force: false, help: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') continue;
+    if (a === '--dry-run') args.dryRun = true;
+    else if (a === '--force') args.force = true;
+    else if (a === '-h' || a === '--help') args.help = true;
+    else if (a === '--from' || a === '--from-workdir') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) throw new Error(`${a} 뒤에 폴더를 적어 주세요`);
+      if (a === '--from') args.from = v;
+      else args.fromWorkdir = v;
+    } else if (a?.startsWith('--')) throw new Error(`모르는 옵션: ${a}`);
+    else if (a && !args.command) args.command = a;
+    else if (a) throw new Error(`모르는 인자: ${a}`);
+  }
+  return args;
+}
+
+function size(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+const KIND_LABEL: Record<FileItem['kind'], string> = {
+  lock: '설치 표시',
+  config: '설정 파일',
+  'tunnel-config': '터널 설정',
+  sqlite: 'SQLite DB',
+  'sqlite-wal': 'SQLite 기록(-wal)',
+  receipt: '영수증',
+};
+
+const ACTION_LABEL: Record<FileItem['action'], string> = {
+  copy: '옮김',
+  same: '건너뜀 — 이미 같은 파일',
+  'already-migrated': '건너뜀 — 이미 옮김',
+  conflict: '충돌 — 멈춤',
+  skip: '건너뜀',
+};
+
+export function formatPlan(plan: MigrationPlan): string[] {
+  const s = planSummary(plan);
+  const out: string[] = [];
+  out.push(`데이터 폴더(새 위치): ${plan.dataRoot}`);
+  out.push(`예전 프로그램 폴더:   ${plan.legacy.projectRoot}`);
+  out.push(`예전 실행 폴더:       ${plan.legacy.workDir}`);
+  out.push(`DB: ${plan.db.label}${plan.db.location === 'legacy-sqlite' ? ' ← 예전 위치 DB의 사본을 옮김' : ''}`);
+  if (plan.previouslyMigratedAt) out.push(`이전 기록: ${plan.previouslyMigratedAt}에 옮긴 적이 있습니다.`);
+  out.push('');
+
+  const nonReceipts = plan.files.filter((f) => f.kind !== 'receipt');
+  const receipts = plan.files.filter((f) => f.kind === 'receipt');
+  if (nonReceipts.length === 0 && receipts.length === 0) out.push('예전 위치에서 찾은 파일: 없음');
+  for (const f of nonReceipts) {
+    out.push(`[${ACTION_LABEL[f.action]}] ${KIND_LABEL[f.kind]} (${size(f.size)})`);
+    out.push(`    ${f.from}`);
+    out.push(`  → ${f.to}`);
+    if (f.note) out.push(`    ${f.note}`);
+  }
+  if (receipts.length > 0) {
+    const by = (a: FileItem['action']) => receipts.filter((r) => r.action === a);
+    const copy = by('copy');
+    out.push(
+      `영수증 파일 ${receipts.length}개: 옮김 ${copy.length}개(${size(copy.reduce((n, f) => n + f.size, 0))}), ` +
+        `이미 같음 ${by('same').length}개, 건너뜀 ${by('skip').length}개, 충돌 ${by('conflict').length}개`,
+    );
+    for (const r of receipts.filter((x) => x.action === 'conflict' || x.action === 'skip' || x.note)) {
+      out.push(`  [${ACTION_LABEL[r.action]}] ${path.basename(r.from)}${r.note ? ` — ${r.note}` : ''}`);
+    }
+  }
+  out.push('');
+  if (plan.db.error) {
+    out.push(`DB 영수증 키: 확인 못 함 — ${plan.db.error}`);
+  } else if (!plan.db.target) {
+    out.push('DB 영수증 키: 확인할 DB 없음');
+  } else if (!plan.db.ledgerTable) {
+    out.push('DB 영수증 키: 가계부 표가 없음 (고칠 것 없음)');
+  } else {
+    out.push(
+      `DB 영수증 키: 새 위치로 바꿀 것 ${plan.keyChanges.length}개, 이미 새 위치 ${plan.keysAlreadyNew}개, ` +
+        `그대로 둘 것 ${plan.keyIssues.length}개`,
+    );
+    for (const k of plan.keyIssues) {
+      out.push(
+        `  [그대로 둠] 항목 ${k.id}: ${k.reason === 'outside' ? '예전 영수증 폴더 밖을 가리키는 키라 거부' : '예전 영수증 파일이 없음'} (${k.key})`,
+      );
+    }
+  }
+  for (const n of plan.notes) out.push(`참고: ${n}`);
+  out.push('');
+  out.push(
+    `합계: 옮길 파일 ${s.toCopy.length}개, ${size(s.copyBytes)} / 바꿀 DB 키 ${plan.keyChanges.length}개 / 충돌 ${s.conflicts.length}개`,
+  );
+  return out;
+}
+
+/** 이 데이터를 쓰는 서버가 돌고 있는지 (같은 주소·포트에 응답이 오는지만 본다) */
+async function serverResponds(host: string, port: number): Promise<boolean> {
+  const h = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host.includes(':') ? `[${host}]` : host;
+  try {
+    await fetch(`http://${h}:${port}/health`, { signal: AbortSignal.timeout(1500) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): Promise<number> {
+  let args: Args;
+  try {
+    args = parseArgs(argv);
+  } catch (err) {
+    console.error((err as Error).message);
+    console.error(USAGE);
+    return 1;
+  }
+  if (args.help || !args.command) {
+    console.log(USAGE);
+    return args.help ? 0 : 1;
+  }
+  if (args.command !== 'migrate-data') {
+    console.error(`모르는 명령: ${args.command}`);
+    console.error(USAGE);
+    return 1;
+  }
+
+  let settings: ReturnType<typeof loadSettings>;
+  try {
+    settings = loadSettings({ env, cwd });
+  } catch (err) {
+    if (err instanceof SettingsError) {
+      for (const issue of err.issues) console.error(`설정 오류: ${issue}`);
+      return 1;
+    }
+    throw err;
+  }
+
+  const opts: MigrationOptions = {
+    env,
+    cwd,
+    ...(args.from ? { legacyProjectRoot: args.from } : {}),
+    ...(args.fromWorkdir ? { legacyWorkDir: path.resolve(cwd, args.fromWorkdir) } : {}),
+  };
+
+  console.log(args.dryRun ? 'Fieldstack 데이터 이전 — 미리보기 (아무것도 바꾸지 않습니다)' : 'Fieldstack 데이터 이전');
+  if (settings.dataDir.source === 'default') {
+    console.log(`데이터 폴더를 정하지 않아 기본값을 씁니다 (FIELDSTACK_DATA_DIR로 바꿈).`);
+  }
+  console.log('');
+
+  const plan = await planMigration(opts);
+  for (const line of formatPlan(plan)) console.log(line);
+  const summary = planSummary(plan);
+
+  const running = await serverResponds(settings.host.value, settings.port.value);
+  if (running) {
+    console.log('');
+    console.log(
+      `주의: ${settings.host.value}:${settings.port.value}에서 서버가 응답합니다. 옮기는 동안 서버가 데이터를 바꾸면 안 되므로 서버(예전 버전 포함)를 먼저 멈추세요.`,
+    );
+  }
+
+  if (args.dryRun) {
+    console.log('');
+    if (summary.conflicts.length > 0) {
+      console.log('충돌이 있어 실제로 실행해도 멈춥니다. 위 [충돌] 파일을 확인하세요 (덮어쓰지 않습니다).');
+      return 2;
+    }
+    if (plan.db.error) {
+      console.log('DB를 읽지 못해 실제로 실행해도 멈춥니다. DB를 켜고 다시 미리보기 하세요.');
+      return 1;
+    }
+    console.log(
+      summary.nothingToDo
+        ? '옮길 것이 없습니다.'
+        : '실제로 옮기려면 서버를 멈추고 --dry-run 없이 다시 실행하세요. (백업 → 복사 → 확인 → 전환, 원본은 그대로 남음)',
+    );
+    return 0;
+  }
+
+  if (running && !args.force) {
+    console.error('서버가 돌고 있어 멈췄습니다. 아무것도 바꾸지 않았습니다. (서버를 멈춘 뒤 다시 실행하세요)');
+    return 2;
+  }
+
+  console.log('');
+  try {
+    const result = await applyMigration(plan);
+    if (result.status === 'nothing-to-do') {
+      console.log('옮길 것이 없습니다 (이미 옮겼거나 예전 데이터가 없음). 아무것도 바꾸지 않았습니다.');
+      return 0;
+    }
+    console.log('완료했습니다.');
+    console.log(`  옮긴 파일 ${result.copied}개 (${size(result.copiedBytes)}), 이미 같아서 건너뜀 ${result.skippedSame}개`);
+    console.log(`  바꾼 DB 영수증 키 ${result.keysChanged}개 (모든 사본은 원본과 해시가 같음을 확인)`);
+    console.log(`  백업·기록: ${result.backupDir}`);
+    console.log(`  이전 기록: ${result.markerFile} — 이제 앱은 예전 위치를 읽지 않습니다.`);
+    console.log('');
+    console.log('서버를 다시 시작하고 로그인·거래·영수증을 확인하세요.');
+    console.log('예전 위치의 원본은 그대로 있습니다. 잘 쓰이는 것을 확인한 뒤 직접 지워도 됩니다(지우기 전에 백업 권장).');
+    return 0;
+  } catch (err) {
+    if (err instanceof MigrationError) {
+      console.error(`멈췄습니다: ${err.message}`);
+      if (err.rolledBack.length > 0) {
+        console.error('전환 전 상태로 되돌렸습니다:');
+        for (const r of err.rolledBack) console.error(`  - ${r}`);
+      } else {
+        console.error('아무것도 바꾸지 않았습니다.');
+      }
+      console.error('원본은 그대로 있습니다. 원인을 고친 뒤 다시 실행하면 됩니다.');
+      return err.code === 'CONFLICT' || err.code === 'BUSY' ? 2 : 1;
+    }
+    throw err;
+  }
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2))
+    .then((code) => process.exit(code))
+    .catch((err: unknown) => {
+      console.error(err instanceof Error ? (err.stack ?? err.message) : String(err));
+      process.exit(1);
+    });
+}

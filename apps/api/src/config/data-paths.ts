@@ -15,11 +15,15 @@ import path from 'node:path';
 //     db/fieldstack.db        SQLite 기본 위치 (SQLite를 쓸 때만)
 //     uploads/ledger/receipts 가계부 영수증
 //     modules/<모듈 이름>/     모듈 데이터
+//     legacy-migration.json   예전 위치에서 옮긴 기록 (이전 도구 migrate-data가 씀 — 있으면 예전 위치를 읽지 않음)
+//     backups/                이전 도구의 백업·결과 기록
 //
 // 위치: 환경변수 FIELDSTACK_DATA_DIR > 기본값(사용자 홈의 .fieldstack).
 // 설정 파일이 데이터 루트 안에 있으므로 데이터 루트 자체는 설정 파일로 바꿀 수 없다.
 
 export const DATA_DIR_ENV = 'FIELDSTACK_DATA_DIR';
+/** 이전 도구가 옮기기를 끝내면 데이터 루트에 남기는 기록 */
+export const MIGRATION_MARKER_NAME = 'legacy-migration.json';
 export const DEFAULT_DATA_DIR_NAME = '.fieldstack';
 
 /** 예전 버전이 쓰던 프로젝트 루트: (src|dist)/config → apps/api → apps → 저장소 루트 */
@@ -48,13 +52,24 @@ export interface DataPaths {
   defaultSqliteFile: string;
   uploadsDir: string;
   modulesDir: string;
+  /** 이전 도구가 남긴 기록 (legacy-migration.json) */
+  migrationMarkerFile: string;
+  /**
+   * 예전 위치 데이터를 이미 데이터 루트로 옮겼음 (이전 기록이 있음).
+   * 그러면 예전 위치 파일을 더 읽지 않는다 — 원본은 남아 있어도, 예를 들어 완전 초기화 뒤에
+   * 예전 installed.lock 때문에 "설치됨"으로 되살아나지 않게.
+   */
+  legacyRetired: boolean;
   legacy: LegacyPaths;
 }
 
 export interface ResolveDataPathsOptions {
   env: NodeJS.ProcessEnv;
   cwd: string;
+  /** 예전 installed.lock·fieldstack.config.json이 있던 폴더 (기본: 이 프로그램의 저장소·배포본 루트) */
   projectRoot?: string;
+  /** 예전 상대 경로의 기준이던 실행 폴더 (기본: cwd) — 이전 도구가 다른 폴더의 예전 설치를 가리킬 때 */
+  legacyWorkDir?: string;
   home?: string;
 }
 
@@ -66,7 +81,7 @@ export function resolveDataPaths(opts: ResolveDataPathsOptions): DataPaths {
   const fromEnv = opts.env[DATA_DIR_ENV]?.trim();
   const root = fromEnv ? path.resolve(opts.cwd, fromEnv) : defaultDataDir(opts.home);
   const projectRoot = opts.projectRoot ?? LEGACY_PROJECT_ROOT;
-  const workDir = path.resolve(opts.cwd);
+  const workDir = path.resolve(opts.cwd, opts.legacyWorkDir ?? '.');
 
   return {
     root,
@@ -79,15 +94,22 @@ export function resolveDataPaths(opts: ResolveDataPathsOptions): DataPaths {
     defaultSqliteFile: path.join(root, 'db', 'fieldstack.db'),
     uploadsDir: path.join(root, 'uploads'),
     modulesDir: path.join(root, 'modules'),
-    legacy: {
-      projectRoot,
-      workDir,
-      lockFile: path.join(projectRoot, 'installed.lock'),
-      configFile: path.join(projectRoot, 'fieldstack.config.json'),
-      tunnelConfigFile: path.join(workDir, 'tunnel.config.json'),
-      receiptsDir: path.join(workDir, 'data', 'ledger', 'receipts'),
-      sqliteFile: path.join(workDir, 'data', 'database.db'),
-    },
+    migrationMarkerFile: path.join(root, MIGRATION_MARKER_NAME),
+    legacyRetired: fs.existsSync(path.join(root, MIGRATION_MARKER_NAME)),
+    legacy: legacyPathsFor(projectRoot, workDir),
+  };
+}
+
+/** 예전 버전(3단계 이전)이 쓰던 위치 */
+export function legacyPathsFor(projectRoot: string, workDir: string): LegacyPaths {
+  return {
+    projectRoot,
+    workDir,
+    lockFile: path.join(projectRoot, 'installed.lock'),
+    configFile: path.join(projectRoot, 'fieldstack.config.json'),
+    tunnelConfigFile: path.join(workDir, 'tunnel.config.json'),
+    receiptsDir: path.join(workDir, 'data', 'ledger', 'receipts'),
+    sqliteFile: path.join(workDir, 'data', 'database.db'),
   };
 }
 
@@ -99,7 +121,7 @@ export function moduleDataDir(paths: DataPaths, moduleName: string): string {
   return path.join(paths.modulesDir, moduleName);
 }
 
-function samePath(a: string, b: string): boolean {
+export function samePath(a: string, b: string): boolean {
   const norm = (p: string) => {
     const r = path.resolve(p);
     return process.platform === 'win32' ? r.toLowerCase() : r;
@@ -109,14 +131,15 @@ function samePath(a: string, b: string): boolean {
 
 /**
  * 읽을 파일을 고른다: 데이터 루트에 있으면 그것, 없고 예전 위치에만 있으면 예전 위치.
- * 예전 위치 파일은 읽기만 하고 옮기거나 지우지 않는다 (이전 도구는 6단계).
+ * 예전 위치 파일은 읽기만 하고 옮기거나 지우지 않는다 (옮기는 것은 이전 도구 `fieldstack migrate-data`).
  */
 export function pickReadable(
   current: string,
   legacy: string,
+  legacyRetired = false,
 ): { path: string; location: 'data-dir' | 'legacy' } | null {
   if (fs.existsSync(current)) return { path: current, location: 'data-dir' };
-  if (!samePath(current, legacy) && fs.existsSync(legacy)) {
+  if (!legacyRetired && !samePath(current, legacy) && fs.existsSync(legacy)) {
     return { path: legacy, location: 'legacy' };
   }
   return null;
@@ -127,7 +150,10 @@ export interface LegacyFinding {
   path: string;
 }
 
-/** 예전 위치에 남아 있는 데이터를 찾는다 (데이터 루트와 같은 위치면 제외). */
+/**
+ * 예전 위치에 남아 있는 데이터를 찾는다 (데이터 루트와 같은 위치면 제외).
+ * 이미 옮긴 뒤(paths.legacyRetired)에도 원본 파일은 남아 있으므로 찾아서 돌려준다 — 시작 로그 안내용.
+ */
 export function findLegacyData(paths: DataPaths): LegacyFinding[] {
   const { legacy } = paths;
   const candidates: [LegacyFinding['kind'], string, string][] = [
@@ -169,7 +195,9 @@ export function resolveSqlitePath(
   const allowLegacy = opts.allowLegacy ?? true;
   const value = raw?.trim();
   if (!value) {
-    const picked = allowLegacy ? pickReadable(paths.defaultSqliteFile, paths.legacy.sqliteFile) : null;
+    const picked = allowLegacy
+      ? pickReadable(paths.defaultSqliteFile, paths.legacy.sqliteFile, paths.legacyRetired)
+      : null;
     return picked ?? { path: paths.defaultSqliteFile, location: 'data-dir' };
   }
   if (value === ':memory:' || path.isAbsolute(value)) {
@@ -177,7 +205,7 @@ export function resolveSqlitePath(
   }
   const current = path.resolve(paths.root, value);
   const legacy = path.resolve(paths.legacy.workDir, value);
-  const picked = allowLegacy ? pickReadable(current, legacy) : null;
+  const picked = allowLegacy ? pickReadable(current, legacy, paths.legacyRetired) : null;
   return picked ?? { path: current, location: 'data-dir' };
 }
 

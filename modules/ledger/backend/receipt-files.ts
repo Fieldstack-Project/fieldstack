@@ -7,7 +7,8 @@ import path from 'path';
 //   DB(receipt_path)에는 데이터 루트 기준 키 'uploads/ledger/receipts/<파일>'을 저장한다.
 // 예전 영수증: 예전 버전은 실행 폴더(process.cwd()) 기준 'data/ledger/receipts/<파일>'을 저장했다
 //   (Windows에서는 '\' 구분자). 이런 키는 예전 기준 폴더에서 그대로 읽기만 하고,
-//   예전 파일은 지우거나 덮어쓰지 않는다 (데이터 이전 도구는 6단계).
+//   예전 파일은 지우거나 덮어쓰지 않는다. 옮기는 것은 이전 도구(apps/api migrate-data)가 하고,
+//   그때 DB 키도 'uploads/ledger/receipts/<파일>'로 바꾼다.
 
 export interface ReceiptStorageOptions {
   /** 데이터 루트 (FIELDSTACK_DATA_DIR) */

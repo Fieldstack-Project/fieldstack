@@ -390,7 +390,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       res.status(409).json({
         success: false,
         error:
-          '예전 위치의 설치 파일로 실행 중이라 완전 초기화를 할 수 없습니다. 데이터 이전 도구가 나온 뒤에 다시 시도하세요.',
+          '예전 위치의 설치 파일로 실행 중이라 완전 초기화를 할 수 없습니다. 서버를 멈추고 이전 도구(pnpm fieldstack migrate-data)로 데이터 폴더에 옮긴 뒤 다시 시도하세요.',
       });
       return;
     }

@@ -67,7 +67,8 @@ export function findFileEvidence(paths: DataPaths, currentAttemptId: string | nu
     }
   }
 
-  for (const item of findLegacyData(paths)) {
+  // 이미 옮긴 뒤면 예전 위치 원본은 흔적으로 보지 않는다 (앱이 더 읽지 않음)
+  for (const item of paths.legacyRetired ? [] : findLegacyData(paths)) {
     const kind = LEGACY_KIND[item.kind];
     if (!kind) continue; // 'lock'이 있으면 이미 "설치됨"이라 여기 오지 않음
     found.push({ kind, path: item.path, message: LEGACY_MESSAGE[kind] ?? '예전 위치에 데이터가 있습니다.' });
@@ -155,7 +156,7 @@ export function recoveryGuide(evidence: Evidence[], paths: DataPaths): string[] 
   }
   if ([...kinds].some((k) => k.startsWith('legacy-'))) {
     steps.push(
-      '예전 버전의 위치에 데이터가 있습니다. 지우지 말고 그대로 두세요. 예전 위치의 installed.lock을 백업에서 되돌리면 예전 데이터로 이어서 실행됩니다 (데이터를 새 폴더로 옮기는 도구는 다음 단계에서 제공).',
+      '예전 버전의 위치에 데이터가 있습니다. 지우지 말고 그대로 두세요. 서버를 멈추고 이전 도구로 미리보기부터 하세요: `pnpm fieldstack migrate-data --dry-run` (Docker는 README의 "예전 버전에서 업데이트할 때"). 미리보기는 아무것도 바꾸지 않고, 실제 실행도 원본을 지우거나 바꾸지 않습니다. 예전 위치의 installed.lock을 백업에서 되돌리면 옮기지 않고 예전 데이터로 이어서 실행할 수도 있습니다.',
     );
   }
   if (kinds.has('db-users') || kinds.has('db-modules')) {

@@ -34,7 +34,7 @@ export interface TunnelStatus {
 
 function loadConfig(): TunnelConfig {
   const { paths } = getSettings();
-  const picked = pickReadable(paths.tunnelConfigFile, paths.legacy.tunnelConfigFile);
+  const picked = pickReadable(paths.tunnelConfigFile, paths.legacy.tunnelConfigFile, paths.legacyRetired);
   if (!picked) return { mode: 'quick', token: '' };
   try {
     const raw = fs.readFileSync(picked.path, 'utf-8');
