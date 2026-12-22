@@ -5,7 +5,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 
 import { resolveSqlitePath } from '../config/data-paths';
 import { DB_AUTO_SETUP_ENV, getSettings, maskSecret } from '../config/settings';
-import { NewPinSchema } from '../security/admin-pin';
+import { findEasyNewPin, NewPinSchema } from '../security/admin-pin';
 import { classifyDbError } from '../setup/db-errors';
 import {
   CONTAINER_NAME,
@@ -315,6 +315,11 @@ export function createSetupRouter(deps: SetupRouterDeps): Router {
     const parsed = SetupCompleteBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, code: 'INVALID_INPUT', error: parsed.error.flatten() });
+      return;
+    }
+    const easyPin = await findEasyNewPin(parsed.data.admin.pin);
+    if (easyPin) {
+      res.status(400).json({ success: false, code: 'EASY_PIN', error: easyPin });
       return;
     }
 

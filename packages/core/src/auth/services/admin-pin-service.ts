@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 
 import type { DbProvider } from '../../db/index.js';
-import { isValidAdminPin } from '../../utils/validation.js';
+import { checkNewAdminPin } from '../../utils/validation.js';
 import type { AdminPinService } from '../index.js';
 
 const SALT_ROUNDS = 12;
@@ -9,9 +9,11 @@ const SALT_ROUNDS = 12;
 export class AdminPinServiceImpl implements AdminPinService {
   public constructor(private readonly db: DbProvider) {}
 
-  /** 새 PIN 저장 (bcrypt 해시). 숫자 4~6자리만 받는다. */
+  /** 새 PIN 저장 (bcrypt 해시). 숫자 4~6자리만, 1111·1234 같은 쉬운 PIN은 거절한다. */
   public async setPin(rawPin: string): Promise<void> {
-    if (!isValidAdminPin(rawPin)) throw new Error('PIN must be 4-6 digits');
+    const problem = checkNewAdminPin(rawPin);
+    if (problem === 'format') throw new Error('PIN must be 4-6 digits');
+    if (problem === 'easy') throw new Error('PIN is too easy to guess (repeated or sequential digits)');
     const pinHash = await bcrypt.hash(rawPin, SALT_ROUNDS);
     await this.db.query(
       `INSERT INTO admin_pin (id, pin_hash)

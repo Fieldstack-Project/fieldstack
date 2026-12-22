@@ -16,7 +16,7 @@ import { createTestPg, pgliteProvider } from './pglite-db';
 
 export const SETUP_CODE = 'TEST-CODE-0001';
 export const DB_INPUT = { provider: 'postgres' as const, url: 'postgres://fs:fake-password@127.0.0.1:5432/fs_test' };
-export const ADMIN = { email: 'admin@example.test', password: 'fake-password-1', pin: '4321' };
+export const ADMIN = { email: 'admin@example.test', password: 'fake-password-1', pin: '4826' };
 
 export interface Harness {
   tmp: string;

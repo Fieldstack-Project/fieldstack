@@ -46,7 +46,7 @@ const GUARDED: [method: string, pathname: string, body: unknown][] = [
   ['POST', '/admin/factory-reset', { pin: ADMIN.pin }],
   ['POST', '/admin/partial-reset', { pin: ADMIN.pin }],
   ['POST', '/admin/verify-pin', { pin: ADMIN.pin }],
-  ['POST', '/admin/change-pin', { currentPin: ADMIN.pin, newPin: '9999' }],
+  ['POST', '/admin/change-pin', { currentPin: ADMIN.pin, newPin: '9182' }],
   ['GET', '/admin/tunnel/status', undefined],
   ['GET', '/admin/tunnel/config', undefined],
   ['PUT', '/admin/tunnel/config', { mode: 'named', token: 'fake-tunnel-token' }],
@@ -70,7 +70,7 @@ describe('관리자 API 권한', () => {
 
   it('일반 사용자의 초기화 시도 뒤에도 설치·데이터·PIN이 그대로', async () => {
     await call('POST', '/admin/factory-reset', { pin: ADMIN.pin }, userToken);
-    await call('POST', '/admin/change-pin', { currentPin: ADMIN.pin, newPin: '9999' }, userToken);
+    await call('POST', '/admin/change-pin', { currentPin: ADMIN.pin, newPin: '9182' }, userToken);
     expect(s.runtime.currentMode).toBe('ready');
     expect(fs.existsSync(path.join(h.dataDir, 'installed.lock'))).toBe(true);
     expect(await countUsers(h.pg)).toBe(2);

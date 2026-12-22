@@ -140,7 +140,7 @@ There are no built-in dev accounts. Create the first admin account in the instal
 
 ### Admin PIN, sign-in limits, resets
 
-- **Admin PIN**: 4–6 digits (longer is safer). You choose it in the setup wizard and can change it in Admin → Security.
+- **Admin PIN**: 4–6 digits (longer is safer); a new PIN can’t be all one digit (1111) or a straight run up or down (1234, 98765 — 9→0 wrap-around like 9012 is allowed). You choose it in the setup wizard and can change it in Admin → Security.
   A PIN you already set keeps working (stored as a bcrypt hash; PINs of up to 12 digits accepted by the old wizard still verify).
 - **Attempt limits** (login, TOTP code, admin PIN — including `/auth/pin/verify` and `/auth/password/recovery/issue`):
   5 wrong tries in a row from the same IP or for the same target (account / admin PIN) lock it for 1 minute. Each further

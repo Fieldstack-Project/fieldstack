@@ -74,6 +74,38 @@ export function isValidAdminPin(value: string): boolean {
   return /^\d{4,6}$/.test(value);
 }
 
+/**
+ * 맞히기 쉬운 PIN인지 — 새 PIN을 정하거나 바꿀 때만 쓴다 (확인할 때는 쓰지 않음).
+ *
+ * 판단 기준 (숫자로만 된 문자열에 대해):
+ * - 모든 자리가 같은 숫자: 1111, 00000, 999999
+ * - 앞 자리보다 1씩 커지거나(오름) 1씩 작아지는(내림) 숫자가 끝까지 이어짐:
+ *   0123, 1234, 23456, 4321, 987654
+ * - 9 다음 0(또는 0 다음 9)으로 넘어가는 것은 이어진 것으로 보지 않는다.
+ *   그래서 7890, 9012, 2109 등은 통과한다.
+ * - 일부만 이어지거나(1235) 두 숫자가 번갈아 나오는 것(1212)은 막지 않는다.
+ */
+export function isEasyAdminPin(value: string): boolean {
+  if (!/^\d{2,}$/.test(value)) return false;
+  const digits = [...value].map(Number);
+  const allSame = digits.every((d) => d === digits[0]);
+  const step = (delta: number) => digits.every((d, i) => i === 0 || d - (digits[i - 1] ?? 0) === delta);
+  return allSame || step(1) || step(-1);
+}
+
+export type NewAdminPinProblem = 'format' | 'easy';
+
+/** 새 PIN 검사: 문제 없으면 null, 숫자 4~6자리가 아니면 'format', 쉬운 PIN이면 'easy' */
+export function checkNewAdminPin(value: string): NewAdminPinProblem | null {
+  if (!isValidAdminPin(value)) return 'format';
+  if (isEasyAdminPin(value)) return 'easy';
+  return null;
+}
+
+/** 쉬운 PIN을 거절할 때 서버가 보내는 문구 (웹은 i18n 문구를 씀) */
+export const EASY_ADMIN_PIN_MESSAGE =
+  '1111이나 1234처럼 쉬운 PIN은 쓸 수 없어요. 다른 숫자를 골라 주세요.';
+
 /** PIN 확인 입력으로 받을 수 있는지 (숫자 4~12자리 — 예전에 정한 긴 PIN 호환) */
 export function isAdminPinInput(value: string): boolean {
   return /^\d{4,12}$/.test(value);

@@ -5,7 +5,7 @@ import { requireAdmin } from '../middleware/require-admin';
 import { getSettingSources } from '../config/settings';
 import { log } from '../middleware/logger';
 import { resolveModulesDir } from '../modules-dir';
-import { checkAdminPin, NewPinSchema, PinInputSchema } from '../security/admin-pin';
+import { checkAdminPin, findEasyNewPin, NewPinSchema, PinInputSchema } from '../security/admin-pin';
 import { clearConfig, clearInstalled, getInstallState } from '../setup/mode';
 import { dropAllTables, PARTIAL_RESET_TABLES } from '../setup/reset-tables';
 import { tunnelManager } from '../tunnel/cloudflare-tunnel';
@@ -315,6 +315,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
    * POST /admin/change-pin — 관리자 PIN 변경
    *
    * 현재 PIN 검증(시도 제한) 후 새 PIN(숫자 4~6자리)으로 교체한다.
+   * 1111·1234 같은 쉬운 새 PIN은 현재 PIN을 확인하기 전에 거절한다 (시도 횟수를 쓰지 않게).
    */
   router.post('/change-pin', adminGuard, async (req, res) => {
     const parsed = ChangePinBody.safeParse(req.body);
@@ -324,6 +325,11 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     }
 
     try {
+      const easy = await findEasyNewPin(parsed.data.newPin);
+      if (easy) {
+        res.status(400).json({ success: false, code: 'EASY_PIN', error: easy });
+        return;
+      }
       if (!(await checkAdminPin(services, req, res, parsed.data.currentPin, { status: 403, error: '현재 PIN이 올바르지 않습니다.' }))) return;
       await services.adminPin.setPin(parsed.data.newPin);
       log.info('admin', 'admin PIN changed');

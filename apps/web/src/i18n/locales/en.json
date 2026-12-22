@@ -188,5 +188,8 @@
       "number": "Number",
       "special": "Special character"
     }
+  },
+  "adminPin": {
+    "easy": "Easy PINs like 1111 or 1234 can’t be used. Please pick different numbers."
   }
 }

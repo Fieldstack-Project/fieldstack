@@ -1,6 +1,7 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
-import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, isValidAdminPin } from "@fieldstack/core/browser";
+import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/core/browser";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -258,6 +259,7 @@ interface ConfigStepProps {
 }
 
 function ConfigStep({ onNext, onBack }: ConfigStepProps) {
+  const { t } = useTranslation();
   const [form, setForm] = useState<ConfigFormData>({
     email: "",
     password: "",
@@ -435,8 +437,11 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     if (form.password !== form.confirmPassword) {
       next.confirmPassword = "비밀번호가 일치하지 않습니다.";
     }
-    if (!isValidAdminPin(form.pin)) {
+    const pinProblem = checkNewAdminPin(form.pin);
+    if (pinProblem === "format") {
       next.pin = "PIN은 숫자 4~6자리여야 합니다.";
+    } else if (pinProblem === "easy") {
+      next.pin = t("adminPin.easy");
     }
     if (envDb && !connOk) {
       next.general = "연결 테스트를 먼저 통과해야 합니다.";
@@ -527,6 +532,8 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
           />
           {errors.pin
             ? <span className="setup-input-error">{errors.pin}</span>
+            : form.pin.length >= ADMIN_PIN_POLICY.minLength && isEasyAdminPin(form.pin)
+            ? <span className="setup-input-error" role="alert">{t("adminPin.easy")}</span>
             : <span className="setup-input-hint">{ADMIN_PIN_HINT}. 관리자 기능을 쓸 때 한 번 더 확인하는 데 씁니다.</span>}
         </div>
       </div>

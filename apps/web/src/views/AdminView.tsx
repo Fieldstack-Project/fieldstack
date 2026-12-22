@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef, type ChangeEvent, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Button, Checkbox, FormField, Input, Modal, PinInput, Select } from "@fieldstack/controls";
-import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, isValidAdminPin } from "@fieldstack/core/browser";
+import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/core/browser";
 
 import "../styles/admin.css";
 
@@ -92,6 +93,7 @@ type TunnelMode = "quick" | "named";
 type ActiveSection = "overview" | "users" | "modules" | "tunnel" | "system" | "security" | "audit";
 
 export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
+  const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<ActiveSection>("overview");
 
   // 모듈 레지스트리 상태
@@ -689,7 +691,9 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
   const handlePinChange = async (e: FormEvent) => {
     e.preventDefault();
     if (isPinChanging) return;
-    if (!isValidAdminPin(newPin)) { setPinError("새 PIN은 숫자 4~6자리여야 합니다."); return; }
+    const newPinProblem = checkNewAdminPin(newPin);
+    if (newPinProblem === "format") { setPinError("새 PIN은 숫자 4~6자리여야 합니다."); return; }
+    if (newPinProblem === "easy") { setPinError(t("adminPin.easy")); return; }
     if (newPin !== confirmPin) { setPinError("새 PIN이 일치하지 않습니다."); setConfirmPin(""); return; }
     setIsPinChanging(true);
     setPinError("");
@@ -1397,7 +1401,9 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                   <PinInput length={ADMIN_PIN_POLICY.maxLength} value={newPin}
                     onChange={(val: string) => { setNewPin(val); setPinError(""); }} />
                 </FormField>
-                <p className="admin-pin-hint">{ADMIN_PIN_HINT}. 5번 연속 틀리면 잠시 잠깁니다.</p>
+                {newPin.length >= ADMIN_PIN_POLICY.minLength && isEasyAdminPin(newPin)
+                  ? <p className="admin-pin-error" role="alert">{t("adminPin.easy")}</p>
+                  : <p className="admin-pin-hint">{ADMIN_PIN_HINT}. 5번 연속 틀리면 잠시 잠깁니다.</p>}
                 <FormField label="새 PIN 확인" htmlFor="pin-confirm">
                   <PinInput length={ADMIN_PIN_POLICY.maxLength} value={confirmPin}
                     onChange={(val: string) => { setConfirmPin(val); setPinError(""); }} />

@@ -9,11 +9,22 @@ import { requestIp, sendLocked, type AttemptLimiter } from './attempt-limiter';
 //
 // - 새로 정하거나 바꿀 때: 숫자 4~6자리
 // - 확인할 때: 숫자 4~12자리 (예전 설치 마법사가 4~12자리를 받았으므로 그때 정한 PIN도 통하게)
+// - 새 PIN의 쉬운 PIN 검사(1111·1234 등)는 core의 isEasyAdminPin 하나만 쓴다 → findEasyNewPin
 
 export const NEW_PIN_MESSAGE = 'PIN은 숫자 4~6자리여야 합니다.';
 
 /** 새 PIN (설치·변경) */
 export const NewPinSchema = z.string().regex(/^\d{4,6}$/, NEW_PIN_MESSAGE);
+
+/**
+ * 새 PIN이 1111·1234처럼 쉬운 PIN이면 거절 문구를, 아니면 null을 준다.
+ * 새로 정하거나 바꿀 때만 부른다 — PIN 확인에는 쓰지 않는다 (이미 정한 PIN은 그대로 통해야 함).
+ * core는 ESM이라 여기(CommonJS)서는 동적 import로 불러온다.
+ */
+export async function findEasyNewPin(pin: string): Promise<string | null> {
+  const { isEasyAdminPin, EASY_ADMIN_PIN_MESSAGE } = await import('@fieldstack/core');
+  return isEasyAdminPin(pin) ? EASY_ADMIN_PIN_MESSAGE : null;
+}
 
 /** PIN 확인 입력 */
 export const PinInputSchema = z.string().regex(/^\d{4,12}$/, 'PIN은 숫자로 입력하세요.');

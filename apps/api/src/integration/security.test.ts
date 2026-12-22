@@ -39,7 +39,7 @@ async function install(pin = ADMIN.pin) {
 const pinVerify = (pin: string) => sendJson(s.url, 'POST', '/auth/pin/verify', { pin });
 
 describe('관리자 PIN 자릿수 (4~6자리)', () => {
-  it.each(['1234', '12345', '123456'])('설치 때 %s 자리 PIN을 정하고 확인할 수 있다', async (pin) => {
+  it.each(['1235', '12346', '135790'])('설치 때 %s 자리 PIN을 정하고 확인할 수 있다', async (pin) => {
     await install(pin);
     expect((await pinVerify(pin)).status).toBe(200);
   });
@@ -51,41 +51,76 @@ describe('관리자 PIN 자릿수 (4~6자리)', () => {
   });
 
   it('PIN 변경: 5·6자리는 되고 3·7자리·숫자 아닌 값은 거절, 거절해도 기존 PIN 유지', async () => {
-    await install('4321');
+    await install('4826');
     const token = (await login(s.url, ADMIN.email, ADMIN.password))!;
     const change = (currentPin: string, newPin: string) =>
       sendJson(s.url, 'POST', '/admin/change-pin', { currentPin, newPin }, { token });
 
-    for (const bad of ['123', '1234567', '12ab', '']) {
-      expect((await change('4321', bad)).status).toBe(400);
+    for (const bad of ['123', '1234567', '12ab', '', '1111', '56789', '654321']) {
+      expect((await change('4826', bad)).status).toBe(400);
     }
-    expect((await pinVerify('4321')).status).toBe(200);
+    expect((await pinVerify('4826')).status).toBe(200);
 
-    expect((await change('4321', '24680')).status).toBe(200);
+    expect((await change('4826', '24680')).status).toBe(200);
     expect((await pinVerify('24680')).status).toBe(200);
-    expect((await pinVerify('4321')).status).toBe(401);
+    expect((await pinVerify('4826')).status).toBe(401);
 
     expect((await change('24680', '135791')).status).toBe(200);
     expect((await pinVerify('135791')).status).toBe(200);
   });
 
   it('이미 정해 둔 4자리 PIN은 그대로 통하고, 다시 정하라고 하지 않는다', async () => {
-    await install('4321');
+    await install('4826');
     const token = (await login(s.url, ADMIN.email, ADMIN.password))!;
-    expect((await sendJson(s.url, 'POST', '/admin/verify-pin', { pin: '4321' }, { token })).status).toBe(200);
-    expect((await pinVerify('4321')).status).toBe(200);
+    expect((await sendJson(s.url, 'POST', '/admin/verify-pin', { pin: '4826' }, { token })).status).toBe(200);
+    expect((await pinVerify('4826')).status).toBe(200);
     // 서버를 다시 켜도 같음 (PIN 저장값을 바꾸지 않음)
     const before = await h.pg.query<{ pin_hash: string }>('SELECT pin_hash FROM admin_pin');
     await s.close();
     s = await h.start();
-    expect((await pinVerify('4321')).status).toBe(200);
+    expect((await pinVerify('4826')).status).toBe(200);
     const after = await h.pg.query<{ pin_hash: string }>('SELECT pin_hash FROM admin_pin');
     expect(after.rows[0]?.pin_hash).toBe(before.rows[0]?.pin_hash);
     expect(before.rows[0]?.pin_hash).toMatch(/^\$2[aby]\$/); // bcrypt 해시
   });
 
+  it.each(['1111', '00000', '999999', '1234', '23456', '012345', '4321', '98765', '987654'])(
+    '설치 때 쉬운 PIN %s는 거절한다 (400, EASY_PIN)',
+    async (pin) => {
+      const r = await postComplete(s.url, { admin: { ...ADMIN, pin }, db: DB_INPUT });
+      expect(r.status).toBe(400);
+      expect(s.runtime.currentMode).toBe('setup');
+      expect(r.json).toMatchObject({ code: 'EASY_PIN' });
+    },
+  );
+
+  it('PIN 변경: 쉬운 새 PIN은 현재 PIN을 확인하기 전에 거절하고 시도 횟수도 쓰지 않는다', async () => {
+    await install();
+    const token = (await login(s.url, ADMIN.email, ADMIN.password))!;
+    for (let i = 0; i < 6; i++) {
+      const r = await sendJson(s.url, 'POST', '/admin/change-pin', { currentPin: ADMIN.pin, newPin: '0000' }, { token });
+      expect(r.status).toBe(400);
+      expect(r.body).toMatchObject({ code: 'EASY_PIN' });
+    }
+    expect((await pinVerify(ADMIN.pin)).status).toBe(200);
+    expect((await sendJson(s.url, 'POST', '/admin/change-pin', { currentPin: ADMIN.pin, newPin: '9012' }, { token })).status).toBe(200);
+    expect((await pinVerify('9012')).status).toBe(200);
+  });
+
+  it('이미 정해 둔 쉬운 PIN(예: 1234)도 확인은 그대로 된다 — 확인할 때는 검사하지 않음', async () => {
+    await install();
+    const token = (await login(s.url, ADMIN.email, ADMIN.password))!;
+    const { hashPassword } = await import('@fieldstack/core');
+    await h.pg.query('UPDATE admin_pin SET pin_hash = $1 WHERE id = 1', [await hashPassword('1234')]);
+    expect((await pinVerify('1234')).status).toBe(200);
+    expect((await sendJson(s.url, 'POST', '/admin/verify-pin', { pin: '1234' }, { token })).status).toBe(200);
+    // 현재 PIN이 쉬운 PIN이어도 다른 PIN으로 바꿀 수 있다
+    expect((await sendJson(s.url, 'POST', '/admin/change-pin', { currentPin: '1234', newPin: '1212' }, { token })).status).toBe(200);
+    expect((await pinVerify('1212')).status).toBe(200);
+  });
+
   it('예전 설치 마법사가 받던 긴 PIN(예: 8자리)도 확인은 된다', async () => {
-    await install('4321');
+    await install('4826');
     const { hashPassword } = await import('@fieldstack/core');
     await h.pg.query('UPDATE admin_pin SET pin_hash = $1 WHERE id = 1', [await hashPassword('12345678')]);
     expect((await pinVerify('12345678')).status).toBe(200);
@@ -94,7 +129,7 @@ describe('관리자 PIN 자릿수 (4~6자리)', () => {
 
 describe('PIN 시도 제한', () => {
   beforeEach(async () => {
-    await install('4321');
+    await install('4826');
   });
 
   it('5번 틀리면 잠기고, 잠금 중에는 맞는 PIN도 거절하며, 복구 토큰 경로도 같이 잠긴다', async () => {
@@ -102,7 +137,7 @@ describe('PIN 시도 제한', () => {
     for (let i = 0; i < 5; i++) statuses.push((await pinVerify('0000')).status);
     expect(statuses).toEqual([401, 401, 401, 401, 429]);
 
-    const locked = await pinVerify('4321');
+    const locked = await pinVerify('4826');
     expect(locked.status).toBe(429);
     expect(locked.body['code']).toBe('TOO_MANY_ATTEMPTS');
     expect(locked.body['retryAfterSeconds']).toBeGreaterThan(0);
@@ -110,7 +145,7 @@ describe('PIN 시도 제한', () => {
     expect(Object.keys(locked.body).sort()).toEqual(['code', 'error', 'retryAfterSeconds', 'success']);
 
     const adminId = (await h.pg.query<{ id: string }>('SELECT id FROM users')).rows[0]!.id;
-    const recovery = await sendJson(s.url, 'POST', '/auth/password/recovery/issue', { userId: adminId, adminPin: '4321' });
+    const recovery = await sendJson(s.url, 'POST', '/auth/password/recovery/issue', { userId: adminId, adminPin: '4826' });
     expect(recovery.status).toBe(429);
     expect(JSON.stringify(recovery.body)).not.toContain('adminToken');
   });
@@ -120,12 +155,12 @@ describe('PIN 시도 제한', () => {
     await s.close();
     s = await h.start();
     expect(s.runtime.currentMode).toBe('ready');
-    expect((await pinVerify('4321')).status).toBe(429);
+    expect((await pinVerify('4826')).status).toBe(429);
   });
 
   it('맞히면 횟수가 처음으로 돌아간다', async () => {
     for (let i = 0; i < 4; i++) await pinVerify('0000');
-    expect((await pinVerify('4321')).status).toBe(200);
+    expect((await pinVerify('4826')).status).toBe(200);
     const rows = await h.pg.query('SELECT * FROM auth_attempts');
     expect(rows.rows).toHaveLength(0);
     const statuses: number[] = [];
@@ -138,7 +173,7 @@ describe('PIN 시도 제한', () => {
     for (let i = 0; i < 3; i++) await pinVerify('0000');
     expect((await sendJson(s.url, 'POST', '/admin/verify-pin', { pin: '1111' }, { token })).status).toBe(403);
     expect((await sendJson(s.url, 'POST', '/admin/factory-reset', { pin: '1111' }, { token })).status).toBe(429);
-    const reset = await sendJson(s.url, 'POST', '/admin/factory-reset', { pin: '4321' }, { token });
+    const reset = await sendJson(s.url, 'POST', '/admin/factory-reset', { pin: '4826' }, { token });
     expect(reset.status).toBe(429);
     expect(s.runtime.currentMode).toBe('ready');
   });
@@ -152,12 +187,12 @@ describe('PIN 시도 제한', () => {
     vi.spyOn(console, 'warn').mockImplementation(capture);
     vi.spyOn(console, 'error').mockImplementation(capture);
     for (let i = 0; i < 6; i++) await pinVerify('987654');
-    await pinVerify('4321');
+    await pinVerify('4826');
     const all = lines.join('\n');
     expect(all).toContain('확인 실패');
     expect(all).toContain('잠금');
     expect(all).not.toContain('987654');
-    expect(all).not.toContain('4321');
+    expect(all).not.toContain('4826');
   });
 });
 

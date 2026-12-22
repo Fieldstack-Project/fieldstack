@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  checkNewAdminPin,
   isAdminPinInput,
+  isEasyAdminPin,
   isEmail,
   isNonEmpty,
   isStrongPassword,
@@ -78,9 +80,9 @@ describe("validation utils", () => {
 
 describe("admin PIN policy", () => {
   it("새 PIN은 숫자 4·5·6자리만", () => {
-    expect(isValidAdminPin("1234")).toBe(true);
-    expect(isValidAdminPin("12345")).toBe(true);
-    expect(isValidAdminPin("123456")).toBe(true);
+    expect(isValidAdminPin("1235")).toBe(true);
+    expect(isValidAdminPin("12346")).toBe(true);
+    expect(isValidAdminPin("135790")).toBe(true);
     expect(isValidAdminPin("123")).toBe(false);
     expect(isValidAdminPin("1234567")).toBe(false);
     expect(isValidAdminPin("12a4")).toBe(false);
@@ -94,5 +96,36 @@ describe("admin PIN policy", () => {
     expect(isAdminPinInput("123")).toBe(false);
     expect(isAdminPinInput("1234567890123")).toBe(false);
     expect(isAdminPinInput("abcd")).toBe(false);
+  });
+
+  it.each([
+    // 반복
+    "1111", "0000", "00000", "77777", "999999", "333333",
+    // 오름
+    "0123", "1234", "6789", "23456", "56789", "012345", "456789",
+    // 내림
+    "4321", "9876", "3210", "98765", "54321", "987654", "543210",
+  ])("쉬운 PIN %s는 막는다", (pin) => {
+    expect(isEasyAdminPin(pin)).toBe(true);
+    expect(checkNewAdminPin(pin)).toBe("easy");
+  });
+
+  it.each([
+    "1235", "1212", "9012", "8901", "7890", "2109", "1098", "135790", "112233", "123465", "4826", "11112",
+  ])("%s는 쉬운 PIN이 아니다 (9→0 넘어감은 연속으로 안 봄)", (pin) => {
+    expect(isEasyAdminPin(pin)).toBe(false);
+    expect(checkNewAdminPin(pin)).toBeNull();
+  });
+
+  it("자릿수가 틀리면 format, 숫자가 아니면 쉬운 PIN 판단도 하지 않음", () => {
+    expect(checkNewAdminPin("123")).toBe("format");
+    expect(checkNewAdminPin("1234567")).toBe("format");
+    expect(checkNewAdminPin("11a1")).toBe("format");
+    expect(isEasyAdminPin("abcd")).toBe(false);
+    expect(isEasyAdminPin("")).toBe(false);
+  });
+
+  it("확인 입력 검사는 쉬운 PIN도 그대로 받는다 (이미 정한 PIN)", () => {
+    for (const pin of ["1111", "1234", "4321", "999999"]) expect(isAdminPinInput(pin)).toBe(true);
   });
 });
