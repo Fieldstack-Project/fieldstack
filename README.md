@@ -213,6 +213,22 @@ There are no built-in dev accounts. Create the first admin account in the instal
   (ledger, subscriptions, …) — and returns to the setup wizard. Files in the data folder (uploaded receipts, …) are kept.
   **Partial reset** only empties shared links and their access log.
 
+### Admin status screen
+
+Admin → **Status** (admin only) shows on one page: version, run mode, running user (root or not), listen address and
+port, container or direct run, trust-proxy setting, data folder (writable or not, disk space, size), database (type,
+connection, migrations per module), backups found in `<data folder>/backups` (in-app backup comes later), modules
+(on / off / failed with the reason), tunnel and sharing state, and where each setting came from. Secrets (DB password,
+JWT keys, API keys, tunnel token, setup code) are never shown — only "set" / "not set".
+
+- **External APIs**: each external API the server calls (currently only the keyless Frankfurter exchange-rate API)
+  has a request count, an optional daily/monthly limit and a pause switch. Over the limit only that integration stops
+  (HTTP 429); cached values keep working. API keys, for integrations that need one, are stored encrypted and never
+  shown again (only the last few characters). The encryption key is `FIELDSTACK_SECRET_KEY` or, if unset,
+  `<data folder>/secret.key` — back it up with the data folder; without it saved keys can't be read and must be entered
+  again. Refreshing exchange rates by hand (`/core/exchange-rates/refresh`) is admin-only.
+- If the database is down the admin page can't check your login and shows the public `/health` state instead.
+
 ### Data location
 
 Everything the app saves lives under one **data folder**, separate from the program folder.
@@ -223,7 +239,10 @@ You can delete and redeploy the program folder; the data stays.
 - Contents: `installed.lock` (install state), `fieldstack.config.json` (settings — may contain the DB password, so it
   is written owner-readable only), `setup-state.json` (only while installing),
   `db/fieldstack.db` (SQLite, if used), `uploads/` (e.g. ledger receipts), `modules/<name>/` (module data),
-  `tunnel.config.json` (only if you save tunnel settings).
+  `tunnel.config.json` (only if you save tunnel settings), `secret.key` (only after an API key is saved — see above).
+- At startup the server checks it can write to the data folder. If it can't (wrong owner, read-only disk, full disk),
+  it does not start the app or the setup wizard; the log and the page say why and what to do
+  (`DATA_DIR_NOT_WRITABLE`), and it checks again by itself after you fix it.
 - Older versions kept `installed.lock` / `fieldstack.config.json` in the repository root and receipts in
   `apps/api/data/ledger/receipts`. If those files exist and the data folder has none, the app keeps reading
   them in place (it does not move, overwrite or delete them) and prints a warning at startup. Do not delete them;
