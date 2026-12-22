@@ -1,3 +1,12 @@
+# ⚠️ 개발용 — `pnpm dev`에 쓸 PostgreSQL만 띄웁니다. 운영에는 쓰지 마세요.
+#    (비밀번호가 공개된 예시 값이고, 앱 컨테이너가 없습니다)
+#    운영 설치는 compose.sqlite.yml 또는 compose.postgres.yml (README "Docker로 설치")
+#
+#   docker compose up -d
+#   → DATABASE_URL=postgresql://fieldstack:fieldstack@127.0.0.1:5432/fieldstack
+#
+# DB 포트는 이 컴퓨터(127.0.0.1)에만 엽니다. 다른 기기에서 접속할 수 없습니다.
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -8,7 +17,7 @@ services:
       POSTGRES_PASSWORD: fieldstack
       POSTGRES_DB: fieldstack
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - postgres-data:/var/lib/postgresql/data
 

@@ -1,0 +1,48 @@
+# 이미지 빌드에 보내지 않는 것 (빌드 결과·의존성·비밀값·로컬 데이터·저장소 정보)
+
+# 의존성·빌드 결과 (이미지 안에서 새로 만듦)
+**/node_modules
+**/dist
+apps/api/public
+**/*.tsbuildinfo
+**/.vite
+**/coverage
+storybook-static
+
+# 비밀값·로컬 설정 (예시 파일만 허용)
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+
+# 로컬 실행 데이터 (예전 위치 포함)
+installed.lock
+fieldstack.config.json
+setup-state.json
+tunnel.config.json
+**/data
+.fieldstack
+
+# 테스트 (운영 이미지에 필요 없음)
+**/*.test.ts
+**/__fixtures__
+apps/api/src/test-support
+
+# 저장소·편집기·OS
+.git
+.github
+.claude
+.codex
+.sisyphus
+.vscode
+.idea
+**/*.log
+**/.DS_Store
+**/Thumbs.db
+
+# Docker 설정 자체
+Dockerfile
+.dockerignore
+compose*.yml
+docker-compose*.yml

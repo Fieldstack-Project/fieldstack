@@ -1,0 +1,61 @@
+# Fieldstack — PostgreSQL형 (앱 컨테이너 + PostgreSQL 컨테이너)
+#
+#   cp .env.example .env        # 그리고 JWT_SECRET·JWT_REFRESH_SECRET·POSTGRES_PASSWORD를 새로 만들어 넣기
+#   docker compose -f compose.postgres.yml up -d --build
+#   docker compose -f compose.postgres.yml logs app   # 설치 코드 확인
+#   → http://127.0.0.1:3000  (설치 화면 → 설치 → 같은 주소에서 로그인)
+#
+# - PostgreSQL 포트는 호스트에 공개하지 않습니다. 앱은 Compose 내부망에서 `db`라는 이름으로 접속합니다.
+# - 데이터는 이름 있는 볼륨 두 개에 남습니다: `fieldstack-pg_app-data`(설치 상태·설정·영수증),
+#   `fieldstack-pg_db-data`(PostgreSQL). 앱 컨테이너를 바꿔도 DB 볼륨은 그대로입니다.
+#   `down -v`는 볼륨까지 지우니 쓰지 마세요. 이 파일의 `name:`을 바꾸면 볼륨 이름도 바뀝니다.
+# - POSTGRES_PASSWORD는 처음 DB 볼륨을 만들 때만 적용됩니다. 나중에 .env 값만 바꾸면 접속이 안 됩니다.
+
+name: fieldstack-pg
+
+services:
+  app:
+    image: ${FIELDSTACK_IMAGE:-fieldstack:local}
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # 필수 비밀값 (.env에서 읽음, 이미지·저장소에는 넣지 않음). 바꾸면 로그인이 모두 풀립니다.
+      JWT_SECRET: ${JWT_SECRET:?.env에 JWT_SECRET(32글자 이상)을 정하세요 — README 참고}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?.env에 JWT_REFRESH_SECRET(32글자 이상)을 정하세요 — README 참고}
+      # DB: 아래 db 서비스 (설치 화면에서는 연결 테스트만 하면 됨, 비밀번호는 화면·설정 파일에 남지 않음)
+      DB_PROVIDER: postgres
+      DATABASE_URL: postgresql://fieldstack:${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 정하세요}@db:5432/fieldstack
+      FIELDSTACK_SETUP_CODE: ${FIELDSTACK_SETUP_CODE:-}
+      # Tailscale Serve·리버스 프록시 뒤라면 on (README "프록시 뒤에서")
+      FIELDSTACK_TRUST_PROXY: ${FIELDSTACK_TRUST_PROXY:-off}
+      # PUBLIC_URL: ${PUBLIC_URL}
+    ports:
+      # 기본: 이 컴퓨터에서만 (같은 컴퓨터의 Tailscale Serve가 여기로 연결)
+      - "127.0.0.1:${FIELDSTACK_PORT:-3000}:3000"
+      # 내부망(LAN)에서 바로 열려면 위 줄 대신 아래 줄 (방화벽을 먼저 확인하세요)
+      # - "${FIELDSTACK_PORT:-3000}:3000"
+    volumes:
+      - app-data:/data
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fieldstack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 정하세요}
+      POSTGRES_DB: fieldstack
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fieldstack -d fieldstack"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # ports 없음: DB는 호스트·내부망에 공개하지 않습니다
+
+volumes:
+  app-data:
+  db-data:
