@@ -7,7 +7,13 @@
 
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
-import { fetchLatestRate, fetchRateForDate } from './frankfurter';
+import type { IntegrationService } from '../integrations/service';
+import { FRANKFURTER_INTEGRATION, fetchLatestRate, fetchRateForDate } from './frankfurter';
+
+/** 외부 요청은 연동 관리(요청 수·한도·멈춤)를 거친다. integrations가 없으면(예전 호출) 바로 보낸다. */
+function viaIntegration<T>(integrations: IntegrationService | undefined, fn: () => Promise<T>): Promise<T> {
+  return integrations ? integrations.call(FRANKFURTER_INTEGRATION.id, () => fn()) : fn();
+}
 
 export interface ExchangeRate {
   rateDate: string;   // YYYY-MM-DD
@@ -52,6 +58,7 @@ export async function getRateForDate(
   date: string,
   base: string,
   target: string,
+  integrations?: IntegrationService,
 ): Promise<ExchangeRate> {
   // 1. 캐시 조회
   const cached = await db.query<RateRow>(
@@ -64,7 +71,9 @@ export async function getRateForDate(
   }
 
   // 2. API fetch 후 저장
-  const response = await fetchRateForDate(date, base.toUpperCase(), target.toUpperCase());
+  const response = await viaIntegration(integrations, () =>
+    fetchRateForDate(date, base.toUpperCase(), target.toUpperCase()),
+  );
   const rate = response.rates[target.toUpperCase()];
 
   if (rate === undefined) {
@@ -96,6 +105,7 @@ export async function getLatestRate(
   db: DbProvider,
   base: string,
   target: string,
+  integrations?: IntegrationService,
 ): Promise<ExchangeRate> {
   const today = new Date().toISOString().slice(0, 10);
 
@@ -110,7 +120,7 @@ export async function getLatestRate(
   }
 
   // fetch 후 저장
-  const response = await fetchLatestRate(base.toUpperCase(), target.toUpperCase());
+  const response = await viaIntegration(integrations, () => fetchLatestRate(base.toUpperCase(), target.toUpperCase()));
   const rate = response.rates[target.toUpperCase()];
 
   if (rate === undefined) {
@@ -148,6 +158,7 @@ export async function convertAmount(
   from: string,
   to: string,
   date?: string,
+  integrations?: IntegrationService,
 ): Promise<{ converted: number; rate: number; rateDate: string }> {
   // 같은 통화면 변환 불필요
   if (from.toUpperCase() === to.toUpperCase()) {
@@ -156,8 +167,8 @@ export async function convertAmount(
   }
 
   const rateData = date
-    ? await getRateForDate(db, date, from, to)
-    : await getLatestRate(db, from, to);
+    ? await getRateForDate(db, date, from, to, integrations)
+    : await getLatestRate(db, from, to, integrations);
 
   return {
     converted: Math.round(amount * rateData.rate),

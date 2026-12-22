@@ -23,6 +23,9 @@ import { getSettings } from './config/settings';
 import { errorHandler } from './middleware/error';
 import { requestLogger } from './middleware/logger';
 import { EventBus } from './event-bus';
+import { FRANKFURTER_INTEGRATION } from './exchange-rate/frankfurter';
+import { SecretBox } from './integrations/secret-box';
+import { IntegrationService } from './integrations/service';
 import { ModuleRegistry } from './module-registry';
 import { Scheduler } from './plugins/scheduler/index';
 import { ServiceRegistry } from './service-registry';
@@ -64,6 +67,8 @@ export interface AppServices {
   dataPaths: DataPaths;
   // 로그인·TOTP·관리자 PIN 시도 횟수 제한 (기록은 DB auth_attempts)
   attempts: AttemptLimiter;
+  // 외부 API 연동 (요청 수·한도·멈춤·키). 모듈은 register 후 call로 외부 요청을 보낸다.
+  integrations: IntegrationService;
 }
 
 /** 상태 정보가 없을 때(테스트 등에서 앱만 만들 때) 쓰는 "준비됨" 상태 */
@@ -152,6 +157,8 @@ function mountNotFound(app: express.Application): void {
 export interface AppModeOptions {
   status?: StatusSource;
   hooks?: AdminHooks;
+  /** 모듈 폴더 (모듈 다시 읽기가 보는 곳, 기본: resolveModulesDir()) */
+  modulesDir?: string;
 }
 
 export function createAppWithPublicRouter(
@@ -164,7 +171,7 @@ export function createAppWithPublicRouter(
 
   app.use('/auth', createAuthRouter(services));
   app.use('/core/share', createShareRouter(services));
-  app.use('/core', createCoreRouter(services));
+  app.use('/core', createCoreRouter(services, opts.modulesDir ? { modulesDir: opts.modulesDir } : {}));
   app.use('/admin', createAdminRouter(services, opts.hooks));
   app.use('/s', createPublicRouter(services.sharedLink, getRenderer));
   // 모듈 라우터 디스패처 — ModuleRegistry에 등록된 모듈을 동적으로 서빙
@@ -179,6 +186,20 @@ export function createAppWithPublicRouter(
 
 export function createNotReadyApp(status: StatusSource): express.Application {
   const app = createBaseApp(status);
+  // 설치 전인데 멈춘 경우(예: 데이터 폴더에 쓸 수 없음)는 "이미 설치됨"이 아니라 "준비 안 됨"으로 답한다
+  app.use('/setup', (req, res, next) => {
+    const s = status.status();
+    if (s.installed) {
+      next();
+      return;
+    }
+    res.status(503).json({
+      success: false,
+      code: 'NOT_READY',
+      error: s.state === 'error' ? `설치를 시작할 수 없습니다: ${s.error?.message ?? '알 수 없는 오류'}` : '서버가 준비 중입니다.',
+      state: s.state,
+    });
+  });
   mountSetupClosed(app);
   for (const prefix of ['/auth', '/core', '/admin', '/api', '/s']) {
     app.use(prefix, (_req, res) => {
@@ -269,6 +290,8 @@ export async function initServices(db: DbProvider): Promise<AppServices> {
 
   const dataPaths = getSettings().paths;
   const attempts = new AttemptLimiter(db);
+  const integrations = new IntegrationService(db, new SecretBox({ env: process.env, keyFile: dataPaths.secretKeyFile }));
+  integrations.register(FRANKFURTER_INTEGRATION);
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts };
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations };
 }

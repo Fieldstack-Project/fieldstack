@@ -73,17 +73,25 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
 }
 
 // ── 구조화 로그 헬퍼 ─────────────────────────────────────────
-// 라우트에서 이벤트성 로그를 찍을 때 사용
+// 라우트에서 이벤트성 로그를 찍을 때 사용.
+// 오류 메시지·스택에 DB 연결 문자열이 섞여 와도(모듈·드라이버 오류 등) 비밀번호는 가려서 남긴다.
+
+/** scheme://user:password@host → scheme://user:***@host */
+export function redactUrlPasswords(text: string): string {
+  return text.replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@'"]*):([^\s@/'"]+)@/gi, '$1:***@');
+}
+
+function line(msg: string, meta?: Record<string, unknown>): string {
+  return redactUrlPasswords(`${msg}${meta ? ` ${JSON.stringify(meta)}` : ''}`);
+}
 
 export const log = {
   info(tag: string, msg: string, meta?: Record<string, unknown>): void {
-    const metaStr = meta ? ` ${JSON.stringify(meta)}` : '';
-    console.log(formatLogLine(tag, `${msg}${metaStr}`, 'info'));
+    console.log(formatLogLine(tag, line(msg, meta), 'info'));
   },
 
   warn(tag: string, msg: string, meta?: Record<string, unknown>): void {
-    const metaStr = meta ? ` ${JSON.stringify(meta)}` : '';
-    console.warn(formatLogLine(tag, `${msg}${metaStr}`, 'warn'));
+    console.warn(formatLogLine(tag, line(msg, meta), 'warn'));
   },
 
   error(tag: string, msg: string, err?: unknown): void {
@@ -92,11 +100,10 @@ export const log = {
       : err instanceof Error
         ? ` — ${err.stack ?? err.message}`
         : ` — ${String(err)}`;
-    console.error(formatLogLine(tag, `${msg}${errStr}`, 'error'));
+    console.error(formatLogLine(tag, redactUrlPasswords(`${msg}${errStr}`), 'error'));
   },
 
   success(tag: string, msg: string, meta?: Record<string, unknown>): void {
-    const metaStr = meta ? ` ${JSON.stringify(meta)}` : '';
-    console.log(formatLogLine(tag, `${msg}${metaStr}`, 'success'));
+    console.log(formatLogLine(tag, line(msg, meta), 'success'));
   },
 };

@@ -10,6 +10,8 @@ import { clearConfig, clearInstalled, getInstallState } from '../setup/mode';
 import { dropAllTables, PARTIAL_RESET_TABLES } from '../setup/reset-tables';
 import { tunnelManager } from '../tunnel/cloudflare-tunnel';
 import type { AppServices } from '../app';
+import type { RuntimeInfoSource } from '../system-status';
+import { createAdminSystemRouter } from './admin-system';
 
 /** 관리자 API가 서버 모드를 바꿔야 할 때 부르는 곳 (runtime.ts가 넣어 줌) */
 export interface AdminHooks {
@@ -17,6 +19,8 @@ export interface AdminHooks {
   onFactoryReset?: () => void | Promise<void>;
   /** 모듈 폴더 (완전 초기화 때 모듈 표 이름을 찾는 곳, 기본: resolveModulesDir()) */
   modulesDir?: string;
+  /** 관리 상태 화면에 쓰는 런타임 정보 (없으면 기본값으로 만듦 — 앱만 만드는 시험용) */
+  systemInfo?: RuntimeInfoSource;
 }
 
 const WRONG_PIN = { status: 403, error: 'PIN이 올바르지 않습니다.' };
@@ -79,6 +83,9 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   router.get('/settings/sources', adminGuard, (_req, res) => {
     res.json({ success: true, data: { settings: getSettingSources() } });
   });
+
+  // ── 관리 상태 화면·외부 API 연동 (admin-system.ts) ─────────────
+  router.use(createAdminSystemRouter(services, adminGuard, hooks.systemInfo));
 
   // ── 사용자 관리 ─────────────────────────────────────────────
 

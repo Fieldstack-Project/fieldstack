@@ -5,8 +5,9 @@ import { pathToFileURL } from 'node:url';
 import type express from 'express';
 
 import type { AppServices } from './app';
-import type { BackendRouteRegistration, ModuleManifest } from './loader';
+import type { BackendRouteRegistration, DependencyIssue, ModuleManifest } from './loader';
 import { log } from './middleware/logger';
+import { sanitizeErrorMessage } from './setup/db-errors';
 
 // ── ModuleRecord ──────────────────────────────────────────────
 
@@ -20,6 +21,15 @@ export interface ModuleRecord {
   router: express.Router;
   /** 모듈이 내보낸 정리 함수 (backend/index의 `shutdown`) — 앱 모드를 끝낼 때 부름 */
   shutdown?: (services: AppServices) => void | Promise<void>;
+}
+
+/** 모듈을 올리지 못한 이유 (관리 상태 화면) */
+export interface ModuleFailure {
+  name: string;
+  /** manifest: module.json · files: backend 파일 없음 · migrate: 마이그레이션 · load: 불러오기·라우터 */
+  stage: 'manifest' | 'files' | 'migrate' | 'load';
+  message: string;
+  at: string;
 }
 
 // ── ModuleRegistry 싱글턴 ─────────────────────────────────────
@@ -41,6 +51,9 @@ export class ModuleRegistry {
 
   /** basePath → ModuleRecord */
   private readonly modules = new Map<string, ModuleRecord>();
+  /** 모듈 이름 → 마지막 실패 */
+  private readonly failures = new Map<string, ModuleFailure>();
+  private dependencyIssues: DependencyIssue[] = [];
 
   private constructor() {}
 
@@ -81,6 +94,34 @@ export class ModuleRegistry {
     }
   }
 
+  // ── 실패 기록 (관리 상태 화면) ─────────────────────────────
+  // 비밀값이 섞이지 않게 메시지의 연결 문자열 비밀번호는 가린다.
+
+  public recordFailure(name: string, stage: ModuleFailure['stage'], err: unknown): void {
+    const raw = err instanceof Error ? err.message : String(err);
+    this.failures.set(name, { name, stage, message: sanitizeErrorMessage(raw).slice(0, 500), at: new Date().toISOString() });
+  }
+
+  public clearFailure(name: string): void {
+    this.failures.delete(name);
+  }
+
+  public clearFailures(): void {
+    this.failures.clear();
+  }
+
+  public listFailures(): ModuleFailure[] {
+    return Array.from(this.failures.values());
+  }
+
+  public setDependencyIssues(issues: DependencyIssue[]): void {
+    this.dependencyIssues = issues;
+  }
+
+  public listDependencyIssues(): DependencyIssue[] {
+    return [...this.dependencyIssues];
+  }
+
   /** 현재 등록된 모듈 목록 (읽기 전용 복사본) */
   public list(): ModuleRecord[] {
     return Array.from(this.modules.values());
@@ -119,6 +160,16 @@ export class ModuleRegistry {
 }
 
 // ── 모듈 로더 (디스크 → 레지스트리 등록) ─────────────────────
+
+/** 모듈 backend 파일을 불러오는 방법 (기본: file:// URL로 import — Windows에서도 동작) */
+type ModuleImporter = (file: string) => Promise<unknown>;
+const defaultImporter: ModuleImporter = (file) => import(pathToFileURL(file).href);
+let importModule: ModuleImporter = defaultImporter;
+
+/** 시험용: 모듈 불러오는 방법 바꾸기 (null이면 기본으로) */
+export function setModuleImporterForTest(fn: ModuleImporter | null): void {
+  importModule = fn ?? defaultImporter;
+}
 
 interface ModuleRouterModule {
   default?: express.Router;
@@ -161,9 +212,11 @@ export async function loadModulesIntoRegistry(
     const routerFile = candidatePaths.find((p) => fs.existsSync(p));
     if (!routerFile) {
       log.warn('registry', `module "${reg.moduleName}" has no backend router at ${baseDir}/index.{ts,js}`);
+      registry.recordFailure(reg.moduleName, 'files', `backend/index.ts·index.js가 없습니다 (${baseDir})`);
       continue;
     }
 
+    let stage: ModuleFailure['stage'] = 'migrate';
     try {
       // apps/api는 @fieldstack/core에 접근 가능하므로 여기서 마이그레이션 실행
       const migrationsDir = path.join(modulesDir, reg.moduleName, 'backend', 'migrations');
@@ -174,8 +227,9 @@ export async function loadModulesIntoRegistry(
         log.info('registry', `migrations applied for module "${reg.moduleName}"`);
       }
 
+      stage = 'load';
       // 절대 경로는 file:// URL로 바꿔 import 해야 Windows에서도 동작한다.
-      const mod = (await import(pathToFileURL(routerFile).href)) as ModuleRouterModule;
+      const mod = (await importModule(routerFile)) as ModuleRouterModule;
       let router: express.Router | undefined;
 
       if (typeof mod.createRouter === 'function') {
@@ -187,6 +241,7 @@ export async function loadModulesIntoRegistry(
 
       if (!router) {
         log.warn('registry', `module "${reg.moduleName}" has no default export or createRouter`);
+        registry.recordFailure(reg.moduleName, 'load', 'backend가 createRouter나 default 라우터를 내보내지 않습니다.');
         continue;
       }
 
@@ -200,8 +255,10 @@ export async function loadModulesIntoRegistry(
         router,
         ...(typeof mod.shutdown === 'function' ? { shutdown: mod.shutdown } : {}),
       });
+      registry.clearFailure(reg.moduleName);
     } catch (err) {
       log.error('registry', `failed to load module "${reg.moduleName}"`, err);
+      registry.recordFailure(reg.moduleName, stage, err);
     }
   }
 }
@@ -216,14 +273,16 @@ export async function reloadModules(
   modulesDir: string,
   services: AppServices,
 ): Promise<{ added: string[]; removed: string[] }> {
-  const { loadModulesFromDisk, scanBackendModules, buildBackendRouteRegistrations } =
+  const { loadModulesFromDisk, scanModuleEntries, buildBackendRouteRegistrations, validateModuleDependencies } =
     await import('./loader/index.js');
 
   const entries = await loadModulesFromDisk(modulesDir);
-  const manifests = await scanBackendModules(entries);
+  const { manifests, invalid } = scanModuleEntries(entries);
   const registrations = buildBackendRouteRegistrations(manifests);
 
   const registry = ModuleRegistry.getInstance();
+  for (const bad of invalid) registry.recordFailure(bad.name, 'manifest', bad.error);
+  registry.setDependencyIssues(validateModuleDependencies(manifests));
   const currentPaths = new Set(registry.list().map((r: ModuleRecord) => r.basePath));
   const newPaths = new Set(
     registrations.map((r: BackendRouteRegistration) => r.apiBasePath).filter(Boolean),
@@ -237,13 +296,21 @@ export async function reloadModules(
       removed.push(existing.name);
     }
   }
+  // 더는 켜져 있지 않은 모듈의 예전 실패는 지운다 (깨진 module.json은 위에서 다시 남김)
+  const stillEnabled = new Set(manifests.map((m: ModuleManifest) => m.name));
+  const invalidNames = new Set(invalid.map((i: { name: string }) => i.name));
+  for (const f of registry.listFailures()) {
+    if (!stillEnabled.has(f.name) && !invalidNames.has(f.name)) registry.clearFailure(f.name);
+  }
 
   // 새 모듈 등록
   const toAdd = registrations.filter(
     (r: BackendRouteRegistration) => r.apiBasePath && !currentPaths.has(r.apiBasePath),
   );
   await loadModulesIntoRegistry(toAdd, manifests, modulesDir, services);
-  const added = toAdd.map((r: BackendRouteRegistration) => r.moduleName);
+  // 실제로 올라간 것만 "추가"로 센다 (실패한 모듈은 실패 기록으로 — 관리 상태 화면)
+  const nowLoaded = new Set(registry.list().map((r: ModuleRecord) => r.name));
+  const added = toAdd.map((r: BackendRouteRegistration) => r.moduleName).filter((n: string) => nowLoaded.has(n));
 
   return { added, removed };
 }

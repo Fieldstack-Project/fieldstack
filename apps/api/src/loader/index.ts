@@ -80,6 +80,33 @@ export async function scanBackendModules(
   return manifests.filter((manifest) => manifest.enabled);
 }
 
+export interface InvalidModuleEntry {
+  name: string;
+  error: string;
+}
+
+/**
+ * module.json을 하나씩 읽는다. 깨진 module.json은 그 모듈만 `invalid`로 돌려주고 나머지는 계속한다
+ * (scanBackendModules는 하나라도 깨지면 예외 — 앱 전체 시작이 멈췄음).
+ */
+export function scanModuleEntries(entries: BackendModuleEntry[]): {
+  manifests: ModuleManifest[];
+  invalid: InvalidModuleEntry[];
+} {
+  const manifests: ModuleManifest[] = [];
+  const invalid: InvalidModuleEntry[] = [];
+  for (const entry of entries) {
+    try {
+      const manifest = parseModuleJson(entry.manifestJson);
+      const named = { ...manifest, name: manifest.name || entry.name };
+      if (named.enabled) manifests.push(named);
+    } catch (err) {
+      invalid.push({ name: entry.name, error: `module.json을 읽지 못했습니다: ${(err as Error).message}` });
+    }
+  }
+  return { manifests, invalid };
+}
+
 /**
  * 활성화된 모듈 목록을 백엔드 라우트 등록 정보로 변환한다.
  *

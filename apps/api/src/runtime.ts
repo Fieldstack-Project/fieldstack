@@ -16,12 +16,18 @@ import {
   runMigrations,
   type AppServices,
 } from './app';
+import {
+  checkCurrentDataDir,
+  dataDirFailure,
+  DATA_DIR_NOT_WRITABLE,
+  type DataDirCheck,
+} from './config/data-dir-check';
 import { EnvError, parseEnv } from './config/env';
 import { getSettings, reloadSettings, SettingsError } from './config/settings';
 import {
   buildBackendRouteRegistrations,
   loadModulesFromDisk,
-  scanBackendModules,
+  scanModuleEntries,
   validateModuleDependencies,
 } from './loader';
 import { log } from './middleware/logger';
@@ -41,6 +47,7 @@ import {
 import { Installer, type DbConfigInput, type InstallStep, type StartAppResult } from './setup/installer';
 import { getInstallState, readSetupState } from './setup/mode';
 import { SetupCode } from './setup/setup-code';
+import type { ListenInfo, RuntimeInfoSource } from './system-status';
 import { tunnelManager } from './tunnel/cloudflare-tunnel';
 
 // ── 서버 실행 상태 (한 프로세스·한 포트에서 모드 전환) ─────────────
@@ -80,11 +87,18 @@ export interface RuntimeDeps {
   retryDelaysMs: number[];
   /** 테스트용: 설치 단계마다 */
   afterInstallStep?(step: InstallStep): void | Promise<void>;
+  /** 데이터 폴더 쓰기 확인 (기본: 지금 설정의 데이터 루트에 파일을 만들고 지워 봄) */
+  checkDataDir(): DataDirCheck;
+  /** Core 마이그레이션 폴더 (앱 모드 — 관리 상태 화면이 적용 안 된 파일을 셈) */
+  coreMigrationsDir: string;
+  /** 모듈 폴더 (관리 상태 화면이 module.json을 읽음) */
+  modulesDir: string;
   env: NodeJS.ProcessEnv;
 }
 
+
 export function defaultRuntimeDeps(overrides: Partial<RuntimeDeps> = {}): RuntimeDeps {
-  const modulesDir = resolveModulesDir();
+  const modulesDir = overrides.modulesDir ?? resolveModulesDir();
   return {
     connectDb: async () => {
       const { getDb, resetDb } = await import('@fieldstack/core');
@@ -99,9 +113,14 @@ export function defaultRuntimeDeps(overrides: Partial<RuntimeDeps> = {}): Runtim
     runCoreMigrations: runMigrations,
     initServices,
     loadModules: async (services) => {
+      const registry = ModuleRegistry.getInstance();
+      registry.clearFailures();
       const entries = await loadModulesFromDisk(modulesDir);
-      const manifests = await scanBackendModules(entries);
+      // module.json이 깨진 모듈은 그 모듈만 실패로 남기고 나머지는 계속 (앱 전체가 멈추지 않게)
+      const { manifests, invalid } = scanModuleEntries(entries);
+      for (const bad of invalid) registry.recordFailure(bad.name, 'manifest', bad.error);
       const depIssues = validateModuleDependencies(manifests);
+      registry.setDependencyIssues(depIssues);
       if (depIssues.length > 0) {
         log.warn('loader', `dependency issues detected`);
         for (const issue of depIssues) {
@@ -118,12 +137,16 @@ export function defaultRuntimeDeps(overrides: Partial<RuntimeDeps> = {}): Runtim
       const { getSharedLinkRenderer } = await import('@fieldstack/core');
       return createAppWithPublicRouter(services, getSharedLinkRenderer, {
         status: runtime,
-        hooks: { onFactoryReset: () => runtime.resetToSetup() },
+        modulesDir,
+        hooks: { onFactoryReset: () => runtime.resetToSetup(), systemInfo: runtime, modulesDir },
       });
     },
     openSetupDb,
     migrationsDir: path.join(__dirname, 'migrations', 'core'),
     retryDelaysMs: [5_000, 10_000, 30_000, 60_000],
+    checkDataDir: checkCurrentDataDir,
+    coreMigrationsDir: path.join(__dirname, 'migrations', 'core'),
+    modulesDir,
     env: process.env,
     ...overrides,
   };
@@ -149,7 +172,7 @@ function sqliteFileFingerprint(file: string): string {
   }
 }
 
-export class ServerRuntime implements StatusSource {
+export class ServerRuntime implements StatusSource, RuntimeInfoSource {
   private mode: RuntimeMode = 'starting';
   private handler: express.Application;
   private services: AppServices | null = null;
@@ -165,6 +188,11 @@ export class ServerRuntime implements StatusSource {
   private sqliteFingerprint: string | null = null;
   /** 앱 모드를 끝까지 시작한 횟수 (테스트에서 "한 번만 시작"을 확인) */
   public startCount = 0;
+  /** 마지막 데이터 폴더 쓰기 확인 결과 */
+  private dataDirCheck: DataDirCheck | null = null;
+  private listen: ListenInfo | null = null;
+  /** 서버(프로세스)가 시작한 시각 */
+  public readonly startedAt = new Date(Date.now() - Math.round(process.uptime() * 1000)).toISOString();
 
   public constructor(private readonly deps: RuntimeDeps) {
     this.handler = createNotReadyApp(this);
@@ -184,13 +212,71 @@ export class ServerRuntime implements StatusSource {
     return this.services;
   }
 
-  /** 서버 시작: 설치 표시가 있으면 앱 모드, 없으면 설치 모드 */
+  /** 관리 상태 화면용 런타임 정보 */
+  public get runtimeDeps(): Pick<RuntimeDeps, 'coreMigrationsDir' | 'modulesDir' | 'env'> {
+    return { coreMigrationsDir: this.deps.coreMigrationsDir, modulesDir: this.deps.modulesDir, env: this.deps.env };
+  }
+
+  public setListenInfo(info: ListenInfo | null): void {
+    this.listen = info;
+  }
+
+  public get listenInfo(): ListenInfo | null {
+    return this.listen;
+  }
+
+  /** 데이터 폴더를 지금 다시 확인한다 (관리 상태 화면) */
+  public recheckDataDir(): DataDirCheck {
+    this.dataDirCheck = this.deps.checkDataDir();
+    return this.dataDirCheck;
+  }
+
+  public get lastDataDirCheck(): DataDirCheck | null {
+    return this.dataDirCheck;
+  }
+
+  /** 서버 시작: 데이터 폴더 확인 → 설치 표시가 있으면 앱 모드, 없으면 설치 모드 */
   public async boot(): Promise<void> {
+    await this.proceed();
+  }
+
+  /**
+   * 데이터 폴더에 쓸 수 있으면 다음으로 (설치 표시 있으면 앱 시작, 없으면 설치 화면).
+   * 못 쓰면 오류 상태로 두고 저절로 다시 확인한다 — 설치 단계에 가서야 EACCES로 드러나지 않게.
+   */
+  private async proceed(): Promise<void> {
+    if (!this.ensureDataDirWritable()) return;
     if (getInstallState().installed) {
       await this.startApp();
     } else {
       this.enterSetup();
     }
+  }
+
+  private ensureDataDirWritable(): boolean {
+    const check = this.recheckDataDir();
+    if (check.writable) {
+      if (this.lastError?.code === DATA_DIR_NOT_WRITABLE) {
+        log.success('api', `데이터 폴더에 쓸 수 있습니다: ${check.root}`);
+        this.lastError = null;
+        this.retryIndex = 0;
+      }
+      return true;
+    }
+    const info = dataDirFailure(check);
+    const firstTime = this.lastError?.code !== DATA_DIR_NOT_WRITABLE;
+    this.clearRetry();
+    this.mode = 'error';
+    this.installer = null;
+    this.setupCode = null;
+    this.handler = createNotReadyApp(this);
+    this.lastError = { ...info };
+    if (firstTime) {
+      log.error('api', `시작을 멈춤 [${info.code}] ${info.message} — ${info.detail}`);
+      log.error('api', `  → ${info.hint}`);
+    }
+    if (!this.stopped) this.scheduleRetry();
+    return false;
   }
 
   // ── 설치 모드 ────────────────────────────────────────────────
@@ -260,6 +346,9 @@ export class ServerRuntime implements StatusSource {
     let db: DbProvider | null = null;
     let services: AppServices | null = null;
     try {
+      const dirCheck = this.recheckDataDir();
+      if (!dirCheck.writable) throw new StartFailure(dataDirFailure(dirCheck));
+
       // 설정 다시 읽기 (설치 마법사가 방금 쓴 DB 설정 반영)
       try {
         reloadSettings();
@@ -409,6 +498,7 @@ export class ServerRuntime implements StatusSource {
     if (this.mode !== 'error' || this.startPromise) return;
     if (!getInstallState().installed) {
       this.clearRetry();
+      if (!this.ensureDataDirWritable()) return;
       this.lastError = null;
       this.retryIndex = 0;
       this.enterSetup();
@@ -497,6 +587,12 @@ export class ServerRuntime implements StatusSource {
       if (!installed) {
         this.retryOrSetup();
         if (this.mode !== 'error') return this.status();
+      }
+      // 데이터 폴더 권한을 고쳤으면 기다리지 않고 바로 다음으로
+      if (this.lastError.code === DATA_DIR_NOT_WRITABLE && !this.startPromise && this.deps.checkDataDir().writable) {
+        this.retryOrSetup();
+        if (this.mode !== 'error') return this.status();
+        if (this.startPromise) return { installed, ready: false, state: 'starting' };
       }
       if (this.lastError.code === SQLITE_DATA_MISSING && !this.startPromise) {
         const file = getSettings().sqlitePath.value;

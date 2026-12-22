@@ -381,6 +381,7 @@ export function describeSettings(settings: Settings, originalEnv: NodeJS.Process
     envOnly(originalEnv, 'NODE_ENV', 'development'),
     envOnly(originalEnv, 'JWT_SECRET', '(없음 — 개발용 기본값 사용)', true),
     envOnly(originalEnv, 'JWT_REFRESH_SECRET', '(없음 — 개발용 기본값 사용)', true),
+    envOnly(originalEnv, 'FIELDSTACK_SECRET_KEY', '(없음 — 데이터 폴더의 secret.key 사용)', true),
     envOnly(originalEnv, 'PUBLIC_URL', '(없음)'),
     envOnly(originalEnv, 'TOTP_ISSUER', 'Fieldstack'),
   );

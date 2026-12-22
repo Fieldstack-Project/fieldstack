@@ -180,6 +180,8 @@ server.on('error', (err) => {
 
 server.listen(settings.port.value, settings.host.value, () => {
   logListening(server, settings.host.value);
+  const addr = server.address();
+  if (addr && typeof addr === 'object') runtime.setListenInfo({ address: addr.address, port: addr.port, family: addr.family });
   if (pendingBanner) {
     printSetupBanner(settings.port.value, isDev, settings.host.value, pendingBanner);
     pendingBanner = null;

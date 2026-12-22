@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { AppServices } from '../app';
 import { convertAmount, getLatestRate, getRateForDate } from '../exchange-rate/service';
+import { IntegrationBlockedError } from '../integrations/service';
 import { requireAdmin } from '../middleware/require-admin';
 import { requireAuth } from '../middleware/require-auth';
 import { ModuleRegistry, reloadModules } from '../module-registry';
@@ -11,10 +12,20 @@ import { resolveModulesDir } from '../modules-dir';
 // 모듈 폴더: 빌드본은 dist/modules, 개발은 저장소 루트 modules/ (modules-dir.ts)
 const MODULES_DIR = resolveModulesDir();
 
+/** 외부 API 연동이 멈춤·한도 초과로 막혔을 때: 그 연동만 멈춘 것임을 알린다 (그 밖은 500) */
+function sendRateError(res: import('express').Response, err: unknown): void {
+  if (err instanceof IntegrationBlockedError) {
+    res.status(err.code === 'INTEGRATION_LIMIT' ? 429 : 503).json({ success: false, code: err.code, error: err.message });
+    return;
+  }
+  res.status(500).json({ success: false, error: (err as Error).message });
+}
+
 // ── 라우터 팩토리 ──────────────────────────────────────────────
 
-export function createCoreRouter(services: AppServices): Router {
+export function createCoreRouter(services: AppServices, opts: { modulesDir?: string } = {}): Router {
   const router = Router();
+  const modulesDir = opts.modulesDir ?? MODULES_DIR;
   const auth = requireAuth(services.jwtManager);
   // 서버 전체에 영향을 주는 모듈 작업(다시 읽기·설치)은 관리자만. 자기 모듈 켜기/끄기는 로그인만.
   const adminGuard = requireAdmin(services.jwtManager, services.userAuth);
@@ -45,7 +56,7 @@ export function createCoreRouter(services: AppServices): Router {
    */
   router.post('/modules/reload', adminGuard, async (_req, res) => {
     try {
-      const { added, removed } = await reloadModules(MODULES_DIR, services);
+      const { added, removed } = await reloadModules(modulesDir, services);
       res.json({
         success: true,
         data: {
@@ -151,7 +162,7 @@ export function createCoreRouter(services: AppServices): Router {
     const { name } = z.object({ name: z.string().min(1) }).parse(req.params);
 
     try {
-      const { added } = await reloadModules(MODULES_DIR, services);
+      const { added } = await reloadModules(modulesDir, services);
       const wasAdded = added.includes(name);
 
       if (!wasAdded) {
@@ -271,16 +282,15 @@ export function createCoreRouter(services: AppServices): Router {
     const { from, to, date } = parsed.data;
 
     try {
-      const { getDb } = await import('@fieldstack/core');
-      const database = await getDb();
+      const database = services.db;
 
       const rateData = date
-        ? await getRateForDate(database, date, from, to)
-        : await getLatestRate(database, from, to);
+        ? await getRateForDate(database, date, from, to, services.integrations)
+        : await getLatestRate(database, from, to, services.integrations);
 
       res.json({ success: true, data: rateData });
     } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
+      sendRateError(res, err);
     }
   });
 
@@ -306,23 +316,22 @@ export function createCoreRouter(services: AppServices): Router {
     const { amount, from, to, date } = parsed.data;
 
     try {
-      const { getDb } = await import('@fieldstack/core');
-      const database = await getDb();
+      const database = services.db;
 
-      const result = await convertAmount(database, amount, from, to, date);
+      const result = await convertAmount(database, amount, from, to, date, services.integrations);
       res.json({ success: true, data: result });
     } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
+      sendRateError(res, err);
     }
   });
 
   /**
-   * POST /core/exchange-rates/refresh — 특정 날짜·통화 쌍 환율 강제 갱신 (어드민 전용)
+   * POST /core/exchange-rates/refresh — 특정 날짜·통화 쌍 환율 강제 갱신 (관리자만 — 외부 요청 한도를 씀)
    *
    * DB에 캐시된 데이터가 있어도 API에서 다시 fetch 후 덮어쓴다.
    * Body: { from, to, date }
    */
-  router.post('/exchange-rates/refresh', auth, async (req, res) => {
+  router.post('/exchange-rates/refresh', adminGuard, async (req, res) => {
     const schema = z.object({
       from: z.string().min(1).max(10),
       to: z.string().min(1).max(10),
@@ -338,8 +347,7 @@ export function createCoreRouter(services: AppServices): Router {
     const { from, to, date } = parsed.data;
 
     try {
-      const { getDb } = await import('@fieldstack/core');
-      const database = await getDb();
+      const database = services.db;
 
       // 기존 캐시 삭제 후 재조회 (강제 갱신)
       await database.query(
@@ -347,10 +355,10 @@ export function createCoreRouter(services: AppServices): Router {
         [date, from.toUpperCase(), to.toUpperCase()],
       );
 
-      const rateData = await getRateForDate(database, date, from, to);
+      const rateData = await getRateForDate(database, date, from, to, services.integrations);
       res.json({ success: true, data: rateData });
     } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
+      sendRateError(res, err);
     }
   });
 

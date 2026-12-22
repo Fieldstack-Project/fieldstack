@@ -91,7 +91,8 @@ export async function createHarness(): Promise<Harness> {
       );
       const httpServer = http.createServer(runtime.handle);
       await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
-      const addr = httpServer.address() as { port: number };
+      const addr = httpServer.address() as { address: string; port: number; family: string };
+      runtime.setListenInfo({ address: addr.address, port: addr.port, family: addr.family });
       await runtime.boot();
       const server: Server = {
         runtime,
