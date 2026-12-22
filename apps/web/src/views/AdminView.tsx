@@ -16,7 +16,7 @@ type ResetPhase =
   | "f-confirm-1" // 완전 초기화 1차 확인
   | "f-confirm-2" // 완전 초기화 2차 경고
   | "f-pin"       // 완전 초기화 PIN 입력
-  | "f-done";     // 완전 초기화 완료 (서버 재시작 예정)
+  | "f-done";     // 완전 초기화 완료 (설치 화면으로 돌아감)
 
 interface ModuleInfo {
   name: string;
@@ -150,6 +150,8 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
   const [tunnelUrl, setTunnelUrl] = useState<string | null>(null);
   const [tunnelMode, setTunnelMode] = useState<TunnelMode>("quick");
   const [tunnelToken, setTunnelToken] = useState("");
+  // 서버는 저장된 토큰을 돌려주지 않고 있는지만 알려 준다 (토큰 칸을 비워 저장하면 기존 토큰 유지)
+  const [tunnelHasToken, setTunnelHasToken] = useState(false);
   const [tunnelLoading, setTunnelLoading] = useState(false);
   const [tunnelError, setTunnelError] = useState<string | null>(null);
   const [tunnelCopied, setTunnelCopied] = useState(false);
@@ -246,7 +248,7 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
           apiFetch("/admin/tunnel/config"),
         ]);
         type StatusResp = { success: boolean; data: { running: boolean; url: string | null; mode: TunnelMode | null } };
-        type ConfigResp = { success: boolean; data: { mode: TunnelMode; token: string } };
+        type ConfigResp = { success: boolean; data: { mode: TunnelMode; token: string; hasToken?: boolean } };
         const status = await statusRes.json() as StatusResp;
         const config = await configRes.json() as ConfigResp;
         if (status.success) {
@@ -255,7 +257,8 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
         }
         if (config.success) {
           setTunnelMode(config.data.mode);
-          setTunnelToken(config.data.token);
+          setTunnelToken("");
+          setTunnelHasToken(config.data.hasToken ?? Boolean(config.data.token));
         }
       } catch { /* 무시 */ }
     })();
@@ -265,8 +268,11 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
     await apiFetch("/admin/tunnel/config", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: tunnelMode, token: tunnelToken }),
+      // 토큰 칸이 비어 있으면 보내지 않음 → 서버가 저장된 토큰을 그대로 둔다
+      body: JSON.stringify(tunnelToken ? { mode: tunnelMode, token: tunnelToken } : { mode: tunnelMode }),
     });
+    if (tunnelToken) setTunnelHasToken(true);
+    setTunnelToken("");
   };
 
   const handleTunnelStart = async () => {
@@ -667,6 +673,11 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
         return;
       }
       setResetPhase("f-done");
+      // 서버가 같은 프로세스에서 설치 모드로 바뀐다 — 로그인 정보를 지우고 처음 화면으로
+      setTimeout(() => {
+        try { sessionStorage.clear(); } catch { /* ignore */ }
+        window.location.href = "/";
+      }, 2000);
     } catch {
       setResetPinError("서버 연결 오류");
     } finally {
@@ -1136,12 +1147,17 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
               </FormField>
 
               {tunnelMode === "named" && (
-                <FormField label="터널 토큰" helpText="Cloudflare Zero Trust 대시보드에서 발급한 토큰">
+                <FormField
+                  label="터널 토큰"
+                  helpText={tunnelHasToken
+                    ? "저장된 토큰이 있습니다 (보안상 표시하지 않음). 바꾸려면 새 토큰을 입력하세요."
+                    : "Cloudflare Zero Trust 대시보드에서 발급한 토큰"}
+                >
                   <Input
                     type="password"
                     value={tunnelToken}
                     onChange={(e) => setTunnelToken(e.target.value)}
-                    placeholder="eyJ..."
+                    placeholder={tunnelHasToken ? "저장된 토큰 사용" : "eyJ..."}
                     disabled={tunnelRunning}
                   />
                 </FormField>
@@ -1180,7 +1196,7 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                   variant="primary"
                   type="button"
                   onClick={() => void handleTunnelStart()}
-                  disabled={tunnelLoading || (tunnelMode === "named" && !tunnelToken)}
+                  disabled={tunnelLoading || (tunnelMode === "named" && !tunnelToken && !tunnelHasToken)}
                   loading={tunnelLoading}
                 >
                   터널 시작
@@ -1347,7 +1363,7 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                   <div className="admin-reset-done" style={{ borderColor: "rgba(239,68,68,0.25)", background: "rgba(239,68,68,0.06)" }}>
                     <p className="admin-reset-done-icon" aria-hidden="true">⚠</p>
                     <p className="admin-reset-done-title" style={{ color: "var(--err)" }}>완전 초기화 완료</p>
-                    <p className="admin-reset-done-desc">서버가 재시작됩니다.</p>
+                    <p className="admin-reset-done-desc">설치 화면으로 돌아갑니다. (서버는 다시 시작하지 않습니다)</p>
                   </div>
                 )}
               </div>

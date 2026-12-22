@@ -19,33 +19,91 @@ type WizardStep = "welcome" | "config" | "progress" | "complete";
 
 type SetupStep =
   | "db_connect"
+  | "db_check"
   | "db_migrate"
   | "admin_create"
   | "config_save"
   | "lock_write"
-  | "restart";
+  | "app_start";
 
 const STEP_LABELS: Record<SetupStep, string> = {
   db_connect: "데이터베이스 연결",
-  db_migrate: "스키마 마이그레이션",
+  db_check: "기존 데이터 확인",
+  db_migrate: "스키마 준비",
   admin_create: "관리자 계정 생성",
   config_save: "설정 저장",
-  lock_write: "설치 완료 처리",
-  restart: "서버 재시작",
+  lock_write: "설치 상태 저장",
+  app_start: "로그인 화면 준비",
 };
 
 interface ProgressEntry {
   step: SetupStep;
   status: "idle" | "running" | "done" | "error";
   message: string;
+  /** 오류일 때: 무엇을 하면 되는지 */
+  hint?: string;
+  /** 기존 데이터가 있어 막혔을 때: 찾은 흔적과 복구 안내 */
+  evidence?: { kind: string; message: string; path?: string }[];
+  guide?: string[];
+}
+
+/** 서버가 돌려주는 오류 (JSON 응답·SSE error 이벤트 공통) */
+interface SetupErrorBody {
+  code?: string;
+  error?: string | unknown;
+  hint?: string;
+  detail?: string;
+  evidence?: { kind: string; message: string; path?: string }[];
+  guide?: string[];
 }
 
 // ─── API helpers ──────────────────────────────────────────────────────────────
 
 const API_BASE = "";
 
+// 설치 코드: 서버 콘솔에 표시된 코드. 설치 API마다 헤더로 보낸다.
+// 새로 고침해도 다시 묻지 않도록 이 탭의 sessionStorage에만 둔다 (설치가 끝나면 지움).
+const SETUP_CODE_KEY = "fs_setup_code";
+
+function getSetupCode(): string {
+  try { return sessionStorage.getItem(SETUP_CODE_KEY) ?? ""; } catch { return ""; }
+}
+
+function saveSetupCode(code: string) {
+  try { sessionStorage.setItem(SETUP_CODE_KEY, code); } catch { /* ignore */ }
+}
+
+function clearSetupCode() {
+  try { sessionStorage.removeItem(SETUP_CODE_KEY); } catch { /* ignore */ }
+}
+
+function setupHeaders(json = false): Record<string, string> {
+  return {
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    "x-setup-code": getSetupCode(),
+  };
+}
+
+/** 서버 오류 응답을 한 문장으로 (오류 + 안내) */
+function describeSetupError(body: SetupErrorBody, fallback: string): string {
+  const main = typeof body.error === "string" ? body.error : fallback;
+  return body.hint ? `${main} — ${body.hint}` : main;
+}
+
+async function verifySetupCode(code: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/setup/verify-code`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-setup-code": code },
+    body: "{}",
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({})) as SetupErrorBody;
+    throw new Error(describeSetupError(body, "설치 코드를 확인하지 못했습니다."));
+  }
+}
+
 async function detectRuntimes(): Promise<{ runtimes: RuntimeOption[] }> {
-  const res = await fetch(`${API_BASE}/setup/db/detect`);
+  const res = await fetch(`${API_BASE}/setup/db/detect`, { headers: setupHeaders() });
   if (!res.ok) throw new Error("런타임 감지에 실패했습니다.");
   const json = await res.json() as { success: boolean; data: { runtimes: RuntimeOption[] } };
   return json.data;
@@ -58,12 +116,13 @@ async function testDbConnection(
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/setup/db/test`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: setupHeaders(true),
     body: JSON.stringify({ provider, url, sqlitePath }),
   });
   if (!res.ok) {
-    const err = await res.json() as { error?: string };
-    throw new Error(err.error ?? "연결 테스트에 실패했습니다.");
+    const err = await res.json().catch(() => ({})) as SetupErrorBody;
+    const guide = err.guide && err.guide.length > 0 ? `\n${err.guide.map((g) => `• ${g}`).join("\n")}` : "";
+    throw new Error(describeSetupError(err, "연결 테스트에 실패했습니다.") + guide);
   }
 }
 
@@ -89,6 +148,28 @@ function StepDots({ current }: { current: WizardStep }) {
 // ─── Step 1: Welcome ──────────────────────────────────────────────────────────
 
 function WelcomeStep({ onNext }: { onNext: () => void }) {
+  const [code, setCode] = useState(getSetupCode());
+  const [checking, setChecking] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+
+  const handleNext = async () => {
+    if (!code.trim()) {
+      setCodeError("서버 콘솔에 표시된 설치 코드를 입력해 주세요.");
+      return;
+    }
+    setChecking(true);
+    setCodeError(null);
+    try {
+      await verifySetupCode(code.trim());
+      saveSetupCode(code.trim());
+      onNext();
+    } catch (e: unknown) {
+      setCodeError((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  };
+
   return (
     <>
       <div className="setup-welcome">
@@ -114,9 +195,28 @@ function WelcomeStep({ onNext }: { onNext: () => void }) {
           </div>
         </div>
       </div>
+      <div className="setup-section">
+        <div className="setup-field">
+          <label className="setup-label" htmlFor="sw-setup-code">설치 코드</label>
+          <input
+            id="sw-setup-code"
+            className={`setup-input${codeError ? " error" : ""}`}
+            value={code}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => { setCode(e.target.value); setCodeError(null); }}
+            onKeyDown={(e) => { if (e.key === "Enter") void handleNext(); }}
+            placeholder="XXXX-XXXX-XXXX"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <span className="setup-input-hint">
+            서버를 실행한 콘솔(로그)의 설치 안내 상자에 표시된 코드입니다. 서버 주인만 첫 관리자를 만들 수 있게 확인합니다.
+          </span>
+          {codeError && <span className="setup-input-error">{codeError}</span>}
+        </div>
+      </div>
       <div className="setup-footer">
-        <button className="setup-btn primary" onClick={onNext}>
-          설치 시작 →
+        <button className="setup-btn primary" onClick={() => { void handleNext(); }} disabled={checking}>
+          {checking ? "확인 중..." : "설치 시작 →"}
         </button>
       </div>
     </>
@@ -202,10 +302,14 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     try {
       const res = await fetch(`${API_BASE}/setup/db/provision`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: setupHeaders(true),
         body: JSON.stringify({ runtime: form.selectedRuntime }),
         signal: ctrl.signal,
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({})) as SetupErrorBody;
+        throw new Error(describeSetupError(body, "자동 설치를 시작하지 못했습니다."));
+      }
 
       const reader = res.body?.getReader();
       if (!reader) throw new Error("SSE 스트림을 읽을 수 없습니다.");
@@ -550,11 +654,12 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
 
 const SETUP_STEPS_ORDER: SetupStep[] = [
   "db_connect",
+  "db_check",
   "db_migrate",
   "admin_create",
   "config_save",
   "lock_write",
-  "restart",
+  "app_start",
 ];
 
 interface ProgressStepProps {
@@ -588,6 +693,21 @@ function ProgressStep({ entries, hasError }: ProgressStepProps) {
                 {entry && (
                   <div className="setup-progress-step-msg">{entry.message}</div>
                 )}
+                {entry?.hint && (
+                  <div className="setup-progress-step-msg">→ {entry.hint}</div>
+                )}
+                {entry?.evidence && entry.evidence.length > 0 && (
+                  <ul className="setup-progress-step-msg" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                    {entry.evidence.map((ev) => (
+                      <li key={`${ev.kind}-${ev.path ?? ""}`}>{ev.message}{ev.path ? ` (${ev.path})` : ""}</li>
+                    ))}
+                  </ul>
+                )}
+                {entry?.guide && entry.guide.length > 0 && (
+                  <ol className="setup-progress-step-msg" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                    {entry.guide.map((g) => <li key={g}>{g}</li>)}
+                  </ol>
+                )}
               </div>
             </div>
           );
@@ -595,7 +715,8 @@ function ProgressStep({ entries, hasError }: ProgressStepProps) {
       </div>
       {hasError && (
         <div className="setup-alert error">
-          설치 중 오류가 발생했습니다. 위 오류 메시지를 확인하고 다시 시도해 주세요.
+          설치 중 오류가 발생했습니다. 위 안내를 확인한 뒤 다시 시도해 주세요.
+          끝난 단계는 다시 시도할 때 건너뛰거나 안전하게 다시 합니다.
         </div>
       )}
     </>
@@ -627,7 +748,7 @@ function CompleteStep({ onGoLogin }: { onGoLogin: () => void }) {
       <h2 className="setup-complete-title">설치가 완료되었습니다!</h2>
       <p className="setup-complete-desc">
         Fieldstack이 성공적으로 설치되었습니다.<br />
-        서버가 재시작되면 로그인 페이지로 이동합니다.
+        방금 만든 관리자 계정으로 로그인하세요.
       </p>
       <p className="setup-complete-counter">{countdown}초 후 자동으로 이동합니다...</p>
       <button className="setup-btn primary" onClick={onGoLogin}>
@@ -685,13 +806,20 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
       for (let i = 0; i < 8 && !cancelled; i++) {
         try {
           const res = await fetch('/setup/status');
-          const json = await res.json() as { success: boolean; data?: { installed?: boolean } };
-          if (json.data?.installed === true) {
+          const json = await res.json() as { success: boolean; data?: { installed?: boolean; ready?: boolean; state?: string } };
+          // 설치 표시가 있고 앱이 준비됐으면 완료. (예전 서버는 ready를 주지 않으므로 installed만 봄)
+          if (json.data?.installed === true && (json.data.ready ?? true)) {
             clearRecovery();
             setStep('complete');
             return;
           }
-        } catch { /* API 아직 재시작 중 */ }
+          if (json.data?.installed === true && json.data.state === 'error') {
+            // 설치는 됐지만 앱 시작 실패 — 상위 화면이 오류 안내를 보여 줌
+            clearRecovery();
+            window.location.reload();
+            return;
+          }
+        } catch { /* API가 아직 답하지 않음 */ }
         await new Promise<void>((r) => setTimeout(r, 1500));
       }
       // 폴링 종료 — 설치 상태 미확정: 복구 배너 유지, 유저가 재시도 가능
@@ -735,9 +863,24 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
     try {
       const res = await fetch(`${API_BASE}/setup/complete`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: setupHeaders(true),
         body: JSON.stringify(body),
       });
+
+      // 시작 전에 막힌 경우(설치 코드·이미 설치됨·진행 중·기존 데이터·필수 설정)는 JSON 오류
+      if (!(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+        const err = await res.json().catch(() => ({})) as SetupErrorBody;
+        setProgressEntries([{
+          step: "db_connect",
+          status: "error",
+          message: typeof err.error === "string" ? err.error : "설치를 시작하지 못했습니다.",
+          ...(err.hint ? { hint: err.hint } : {}),
+          ...(err.evidence ? { evidence: err.evidence } : {}),
+          ...(err.guide ? { guide: err.guide } : {}),
+        }]);
+        setHasError(true);
+        return;
+      }
 
       const reader = res.body?.getReader();
       if (!reader) throw new Error("응답 스트림을 읽을 수 없습니다.");
@@ -752,7 +895,7 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
         buffer = lines.pop() ?? "";
         for (const line of lines) {
           if (!line.startsWith("data: ")) continue;
-          const payload = JSON.parse(line.slice(6)) as {
+          const payload = JSON.parse(line.slice(6)) as SetupErrorBody & {
             step: SetupStep;
             status: "running" | "done" | "error";
             message: string;
@@ -764,6 +907,9 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
               step: payload.step,
               status: payload.status,
               message: payload.message + (payload.error ? `: ${payload.error}` : ""),
+              ...(payload.hint ? { hint: payload.hint } : {}),
+              ...(payload.evidence ? { evidence: payload.evidence } : {}),
+              ...(payload.guide ? { guide: payload.guide } : {}),
             };
             if (existing >= 0) {
               return prev.map((e, i) => (i === existing ? entry : e));
@@ -790,7 +936,8 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
   };
 
   const handleGoLogin = () => {
-    // 서버 재시작 중이므로 새로고침으로 연결
+    // 서버는 이미 같은 포트에서 앱 모드로 바뀌었다 (재시작 없음). 새로 읽어 로그인 화면으로.
+    clearSetupCode();
     window.location.href = "/";
   };
 

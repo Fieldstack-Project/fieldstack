@@ -23,6 +23,7 @@ import { MarketplaceView } from "./views/MarketplaceView";
 import { ChangePasswordView } from "./views/ChangePasswordView";
 import { ForgotPasswordView } from "./views/ForgotPasswordView";
 import { SetupWizardView } from "./views/SetupWizardView";
+import { SystemStatusView, fetchServerStatus, type ServerStatus } from "./views/SystemStatusView";
 import {
   MODULE_SUB_NAV,
   getModuleView,
@@ -566,10 +567,29 @@ function App() {
 }
 
 // ─── Setup Status Check ───────────────────────────────────────
-type SetupStatus = "checking" | "required" | "done";
+// 서버 상태(/setup/status)에 따라 화면을 고른다.
+//   installed=false, state=setup/installing → 설치 마법사
+//   installed=false, state=recovery_needed  → 복구 안내 (기존 데이터가 있어 새 관리자 등록을 막음)
+//   installed=true,  state=starting/error   → 서버 상태 화면 (DB 장애 등 — 설치 마법사는 열지 않음)
+//   그 밖(ready, 또는 state를 주지 않는 예전 서버)  → 앱
+type SetupView = "checking" | "required" | "status" | "done";
+
+function viewFor(status: ServerStatus): SetupView {
+  if (status.state === "recovery_needed" || status.state === "starting" || status.state === "error" || status.state === "stopping") {
+    return "status";
+  }
+  if (status.installed === false) return "required";
+  return "done";
+}
 
 function AppRoot() {
-  const [setupStatus, setSetupStatus] = useState<SetupStatus>("checking");
+  const [view, setView] = useState<SetupView>("checking");
+  const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
+
+  const apply = (status: ServerStatus) => {
+    setServerStatus(status);
+    setView(viewFor(status));
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -577,18 +597,15 @@ function AppRoot() {
     const check = async (attempt = 0): Promise<void> => {
       if (cancelled) return;
       try {
-        const res = await fetch("/setup/status");
-        const json = await res.json() as { success: boolean; data?: { installed?: boolean } };
-        if (!cancelled) {
-          setSetupStatus(json.data?.installed === false ? "required" : "done");
-        }
+        const status = await fetchServerStatus();
+        if (!cancelled) apply(status);
       } catch {
         // API 아직 미준비(ECONNREFUSED) — 최대 5회까지 600ms 간격으로 재시도
         if (attempt < 5 && !cancelled) {
           await new Promise<void>((r) => setTimeout(r, 600));
           return check(attempt + 1);
         }
-        if (!cancelled) setSetupStatus("done");
+        if (!cancelled) setView("done");
       }
     };
 
@@ -596,7 +613,7 @@ function AppRoot() {
     return () => { cancelled = true; };
   }, []);
 
-  if (setupStatus === "checking") {
+  if (view === "checking") {
     return (
       <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <span className="setup-spinner" style={{ width: 24, height: 24, borderWidth: 3 }} />
@@ -604,9 +621,13 @@ function AppRoot() {
     );
   }
 
-  if (setupStatus === "required") {
+  if (view === "status" && serverStatus) {
+    return <SystemStatusView status={serverStatus} onChange={apply} />;
+  }
+
+  if (view === "required") {
     return (
-      <SetupWizardView onComplete={() => setSetupStatus("done")} />
+      <SetupWizardView onComplete={() => setView("done")} />
     );
   }
 
