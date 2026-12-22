@@ -123,6 +123,22 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1   # the setup c
 - Status and logs: `systemctl status fieldstack`, `journalctl -u fieldstack -f`.
 - Tested on Ubuntu 24.04.3 LTS (WSL2 with systemd), Node 22.24.0, SQLite and PostgreSQL 16.16. Real servers and Debian are untested.
 
+### Install on Proxmox VE (VM or unprivileged LXC) — untested on real Proxmox
+
+> ⚠ The guide and helper have **not been run on a real Proxmox VE host**. Command names were checked against the
+> Proxmox VE 9.3.1 docs and the helper was tested with fake commands only. See [`deploy/proxmox/README.md`](deploy/proxmox/README.md) (Korean)
+> for what was and was not checked.
+
+- **Unprivileged LXC** (lightest): install inside the container with the Linux installer above (systemd). Needs
+  `features: nesting=1`; a systemd drop-in is provided in case the service's sandboxing is blocked.
+- **VM**: inside the VM, use either the Linux installer or Docker Compose.
+- `deploy/proxmox/fieldstack-pve.sh lxc|vm` runs on the Proxmox host and only creates the guest. It shows a preview by
+  default and changes nothing without `--yes`; it stops if the guest ID, a disk for that ID, or a non-empty data
+  folder already exists.
+- Fieldstack still listens only on `127.0.0.1` inside the guest. Put Tailscale in the same guest (`tailscale serve --bg 3000`).
+- Back up `/var/lib/fieldstack`, `/etc/fieldstack/fieldstack.env` (and `pg_dump` for PostgreSQL). Proxmox backups (vzdump)
+  include them only when they are on the guest's own disk — bind mounts are never included.
+
 ### Local Development
 
 ```bash

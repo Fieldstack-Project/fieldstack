@@ -121,6 +121,20 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1
 - 상태·로그: `systemctl status fieldstack`, `journalctl -u fieldstack -f`.
 - 확인한 환경: Ubuntu 24.04.3 LTS(WSL2, systemd), Node 22.24.0, SQLite·PostgreSQL 16.16. 실제 서버·Debian은 미검증.
 
+### Proxmox VE에 설치 (VM · 비특권 LXC) — 실기 미검증
+
+> ⚠ 안내와 도우미는 **실제 Proxmox VE에서 돌려 보지 않았습니다.** 명령 이름은 Proxmox VE 9.3.1 공식 문서와 대조했고,
+> 도우미는 가짜 명령으로만 시험했습니다. 확인한 것과 못 한 것은 [`deploy/proxmox/README.md`](deploy/proxmox/README.md)에 있습니다.
+
+- **비특권 LXC**(가장 가벼움): 컨테이너 안에서 위의 리눅스 직접 설치(systemd). `features: nesting=1`이 필요하고,
+  서비스 보호 설정이 막힐 때 쓸 systemd 덮어쓰기 파일이 있습니다.
+- **VM**: VM 안에서 리눅스 직접 설치 또는 Docker Compose 중 하나.
+- `deploy/proxmox/fieldstack-pve.sh lxc|vm`은 Proxmox 호스트에서 게스트만 만듭니다. 기본은 미리보기이고 `--yes` 없이는 아무것도
+  바꾸지 않으며, 게스트 ID·그 ID의 디스크·비어 있지 않은 데이터 폴더가 이미 있으면 멈춥니다.
+- Fieldstack은 게스트 안에서도 `127.0.0.1`에서만 듣습니다. Tailscale은 같은 게스트에 둡니다(`tailscale serve --bg 3000`).
+- 백업: `/var/lib/fieldstack`, `/etc/fieldstack/fieldstack.env`(PostgreSQL이면 `pg_dump`도). Proxmox 백업(vzdump)은 이것들이
+  게스트 디스크 안에 있을 때만 담습니다 — 바인드 마운트는 담지 않습니다.
+
 ### 로컬 개발 환경
 
 ```bash
