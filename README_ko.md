@@ -160,6 +160,8 @@ pnpm test
 - 설치 표시(`installed.lock`)가 없는데 예전 데이터(설정 파일의 설치 기록, 계정이 있는 DB, 예전 위치 파일)가 있으면
   새 관리자를 만들지 않고 복구 안내를 보여 줍니다. 설치된 서버가 DB에 닿지 않으면 설치 화면 대신 DB 오류 안내를
   보여 주고, DB가 돌아오면 저절로 이어집니다.
+- SQLite: 설치 표시는 있는데 DB 파일이 없거나 계정이 없는 빈 DB면 빈 DB로 시작하지 않고 `SQLITE_DATA_MISSING` 안내를
+  보여 줍니다(새 관리자 등록도 막힘). 백업에서 파일을 되돌리면 재시작 없이 로그인 화면으로 갑니다.
 - 상태 확인: `GET /health`(살아 있으면 항상 200, `status`가 `ok`/`degraded`, `mode`·`installed`·`ready`·`db`로 자세히),
   `GET /health/ready`(로그인할 수 있고 DB가 정상일 때만 200, 아니면 503), `GET /setup/status`(화면 선택용).
 

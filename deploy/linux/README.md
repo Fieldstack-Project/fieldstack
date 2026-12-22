@@ -132,6 +132,10 @@ sudo systemctl start fieldstack
 
 잘 되는 것을 확인한 뒤 `/var/lib/fieldstack.broken-…`을 지우세요.
 
+SQLite 파일(`/var/lib/fieldstack/db/fieldstack.db`)만 없어졌거나 빈 파일이면, 서버는 빈 DB로 시작하지 않고
+`SQLITE_DATA_MISSING` 화면·로그(`journalctl -u fieldstack`)로 알립니다. 백업에서 그 파일만 되돌려도(소유자 `fieldstack`)
+재시작 없이 "다시 확인"으로 로그인 화면이 열립니다.
+
 ## 백업 · 정리
 
 - 평소에 챙길 것: `/var/lib/fieldstack`(데이터) **그리고** `/etc/fieldstack/fieldstack.env`(JWT 키·DB 비밀번호는 여기에만),

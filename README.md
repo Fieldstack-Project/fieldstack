@@ -162,6 +162,9 @@ There are no built-in dev accounts. Create the first admin account in the instal
 - If `installed.lock` is missing but old data exists (install record in the settings file, a database with accounts,
   files in the old locations), the wizard does not create a new admin and shows recovery steps instead. If an installed
   server cannot reach its database, it shows a database error (not the wizard) and continues once the database is back.
+- SQLite: if `installed.lock` exists but the database file is missing (or is an empty DB with no accounts), the server
+  does not start on an empty DB; it shows `SQLITE_DATA_MISSING` (new admin registration stays blocked). Restore the file
+  from a backup and it continues to the login screen without a restart.
 - Status: `GET /health` (always 200 while running; `status` is `ok`/`degraded`, details in `mode`, `installed`, `ready`,
   `db`), `GET /health/ready` (200 only when logged-in use works and the DB is fine, otherwise 503), `GET /setup/status`
   (used by the web app to pick a screen).
