@@ -78,6 +78,7 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 - 모듈 백엔드 테스트(`modules/*/backend/**/*.test.ts`)는 `apps/api`의 vitest가 함께 실행.
 - **설정·데이터 위치**: 설정은 `src/config/settings.ts` 한 곳에서 읽음(환경변수 > `<데이터 루트>/fieldstack.config.json` > 기본값, 값마다 출처 기록). 영구 데이터는 모두 데이터 루트(`FIELDSTACK_DATA_DIR`, 기본 `~/.fieldstack`, `src/config/data-paths.ts`) 아래에만 씀 — `process.cwd()`나 저장소 폴더에 새로 쓰지 말 것. 모듈은 `services.dataPaths`로 위치를 받음. 예전 위치 파일은 읽기만 함.
 - **기본 주소**: API·web 개발 서버 모두 `127.0.0.1`(`FIELDSTACK_HOST`로 변경).
+- **서버 모드**: HTTP 서버는 하나이고 `src/runtime.ts`가 설치·시작 중·앱·오류 모드를 같은 프로세스에서 바꿔 끼움(설치·완전 초기화 뒤 `process.exit` 재시작 없음). 앱 시작(마이그레이션·모듈·스케줄러)은 한 번만, 종료 때 정리. 설치 API는 설치 코드(`x-setup-code`, 콘솔 표시 또는 `FIELDSTACK_SETUP_CODE`) 필요. 관리자 API는 `requireAdmin`.
 
 ### packages/core
 

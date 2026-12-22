@@ -85,6 +85,22 @@ pnpm test
 
 There are no built-in dev accounts. Create the first admin account in the install wizard.
 
+### Installing (first run)
+
+- On startup the console (log) shows a **setup code** in the install banner. Enter it on the first wizard step;
+  only someone who can see the server console can create the first admin. If the console is hard to reach,
+  preset it with `FIELDSTACK_SETUP_CODE` (8+ characters).
+- Steps: connect DB → check for existing data → schema → admin → save settings → save install state → start app.
+  If it stops halfway, retry from the same screen (finished steps are skipped or safely redone).
+- When it finishes, the login screen opens on the same address **without restarting the server**.
+- In production (`NODE_ENV=production`) set `JWT_SECRET` (32+ characters) before installing.
+- If `installed.lock` is missing but old data exists (install record in the settings file, a database with accounts,
+  files in the old locations), the wizard does not create a new admin and shows recovery steps instead. If an installed
+  server cannot reach its database, it shows a database error (not the wizard) and continues once the database is back.
+- Status: `GET /health` (always 200 while running; `status` is `ok`/`degraded`, details in `mode`, `installed`, `ready`,
+  `db`), `GET /health/ready` (200 only when logged-in use works and the DB is fine, otherwise 503), `GET /setup/status`
+  (used by the web app to pick a screen).
+
 ### Data location
 
 Everything the app saves lives under one **data folder**, separate from the program folder.
@@ -92,7 +108,8 @@ You can delete and redeploy the program folder; the data stays.
 
 - Location: `FIELDSTACK_DATA_DIR` environment variable. Default: `.fieldstack` in your home folder
   (`~/.fieldstack`, on Windows `%USERPROFILE%\.fieldstack`). Use an absolute path.
-- Contents: `installed.lock` (install state), `fieldstack.config.json` (settings),
+- Contents: `installed.lock` (install state), `fieldstack.config.json` (settings — may contain the DB password, so it
+  is written owner-readable only), `setup-state.json` (only while installing),
   `db/fieldstack.db` (SQLite, if used), `uploads/` (e.g. ledger receipts), `modules/<name>/` (module data),
   `tunnel.config.json` (only if you save tunnel settings).
 - Older versions kept `installed.lock` / `fieldstack.config.json` in the repository root and receipts in

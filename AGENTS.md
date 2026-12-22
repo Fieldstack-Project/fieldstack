@@ -40,6 +40,7 @@ This file provides high-signal, repo-specific guidance for AI agents working in 
 - **Shared Link Routes**: `POST|GET /core/share`, `DELETE /core/share/:token`, `GET|PATCH /core/share/settings`, `GET /s/:token` (public).
 - **Settings & data location**: Read settings only through `src/config/settings.ts` (env var > `<data dir>/fieldstack.config.json` > default; each value records its source). All persistent data goes under the data dir (`FIELDSTACK_DATA_DIR`, default `~/.fieldstack`, see `src/config/data-paths.ts`) — never write to `process.cwd()` or the repo. Modules get locations via `services.dataPaths`. Files in the old locations are read-only.
 - **Default listen address**: API and web dev server listen on `127.0.0.1` (`FIELDSTACK_HOST` to change).
+- **Server modes**: one HTTP server; `src/runtime.ts` swaps the handler between setup / starting / app / error modes in-process (no `process.exit` restart after install or factory reset). App startup (migrations, modules, scheduler) runs once per start and is torn down on shutdown. Setup APIs require the setup code (`x-setup-code`, printed in the console or `FIELDSTACK_SETUP_CODE`). Admin-only APIs use `requireAdmin`.
 - **CJS/ESM interop**: `apps/api` is CJS (`module: Node16`). Import types from `@fieldstack/core` using `import type ... with { "resolution-mode": "import" }`. Value imports use dynamic `import('@fieldstack/core')`.
 
 ### Shared & UI Packages

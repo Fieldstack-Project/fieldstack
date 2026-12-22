@@ -85,6 +85,21 @@ pnpm test
 
 미리 만들어진 개발용 계정은 없습니다. 첫 관리자 계정은 설치 마법사에서 만듭니다.
 
+### 설치 (첫 실행)
+
+- 서버를 켜면 콘솔(로그)의 설치 안내 상자에 **설치 코드**가 나옵니다. 설치 화면 첫 단계에서 이 코드를 넣어야
+  관리자를 만들 수 있습니다(서버 주인 확인). 콘솔을 보기 어려운 환경이면 `FIELDSTACK_SETUP_CODE`(8글자 이상)로
+  미리 정할 수 있습니다.
+- 설치 단계: DB 연결 → 기존 데이터 확인 → 스키마 → 관리자 → 설정 저장 → 설치 상태 저장 → 앱 시작.
+  중간에 끊기면 같은 화면에서 다시 시도하면 됩니다(끝난 단계는 건너뛰거나 안전하게 다시 함).
+- 설치가 끝나면 **서버를 다시 켜지 않고** 같은 주소에서 바로 로그인 화면이 열립니다.
+- 운영 모드(`NODE_ENV=production`)에서는 설치 전에 `JWT_SECRET`(32글자 이상)을 환경변수로 정해야 합니다.
+- 설치 표시(`installed.lock`)가 없는데 예전 데이터(설정 파일의 설치 기록, 계정이 있는 DB, 예전 위치 파일)가 있으면
+  새 관리자를 만들지 않고 복구 안내를 보여 줍니다. 설치된 서버가 DB에 닿지 않으면 설치 화면 대신 DB 오류 안내를
+  보여 주고, DB가 돌아오면 저절로 이어집니다.
+- 상태 확인: `GET /health`(살아 있으면 항상 200, `status`가 `ok`/`degraded`, `mode`·`installed`·`ready`·`db`로 자세히),
+  `GET /health/ready`(로그인할 수 있고 DB가 정상일 때만 200, 아니면 503), `GET /setup/status`(화면 선택용).
+
 ### 데이터 위치
 
 앱이 저장하는 것은 모두 프로그램 폴더와 분리된 **데이터 폴더** 한 곳 아래에 있습니다.
@@ -92,7 +107,8 @@ pnpm test
 
 - 위치: 환경변수 `FIELDSTACK_DATA_DIR`. 기본값은 사용자 홈의 `.fieldstack`
   (`~/.fieldstack`, Windows는 `%USERPROFILE%\.fieldstack`). 절대 경로를 쓰세요.
-- 내용: `installed.lock`(설치 상태), `fieldstack.config.json`(설정), `db/fieldstack.db`(SQLite를 쓸 때),
+- 내용: `installed.lock`(설치 상태), `fieldstack.config.json`(설정 — DB 비밀번호가 들어갈 수 있어 소유자만 읽게 씀),
+  `setup-state.json`(설치 도중에만 — 끝나면 지움), `db/fieldstack.db`(SQLite를 쓸 때),
   `uploads/`(가계부 영수증 등), `modules/<이름>/`(모듈 데이터), `tunnel.config.json`(터널 설정을 저장했을 때만).
 - 예전 버전은 `installed.lock`·`fieldstack.config.json`을 저장소 루트에, 영수증을 `apps/api/data/ledger/receipts`에
   두었습니다. 데이터 폴더에 파일이 없고 예전 위치에 있으면 그 자리에서 그대로 읽고(옮기거나 덮어쓰거나 지우지 않음)
