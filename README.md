@@ -139,6 +139,18 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1   # the setup c
 - Back up `/var/lib/fieldstack`, `/etc/fieldstack/fieldstack.env` (and `pg_dump` for PostgreSQL). Proxmox backups (vzdump)
   include them only when they are on the guest's own disk — bind mounts are never included.
 
+### Deploy on Railway — not tested on a real Railway deployment
+
+> ⚠ Never deployed to a real Railway project. Checked against the Railway docs (2026-12-23) and simulated locally with
+> Docker only. Steps and unverified items: [`deploy/railway/README.md`](deploy/railway/README.md) (Korean).
+
+- Build from the root `Dockerfile`, leave the start command empty, and let Railway set `PORT` (the app and health check follow it).
+- Health check path `/health` (`/health/ready` returns 503 before setup, so the first deploy would fail).
+- One volume on the app service mounted at `/data`, plus `RAILWAY_RUN_UID=0` (Railway volumes are root-owned),
+  `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `DB_PROVIDER=sqlite` or Railway PostgreSQL (`DATABASE_URL=${{Postgres.DATABASE_URL}}`). One instance only.
+- Do the first setup without a public domain, through a `railway ssh` port forward and the setup code. Keep `FIELDSTACK_TRUST_PROXY` off.
+- Redeploying without the volume loses the install state, settings, SQLite data and receipts.
+
 ### Local Development
 
 ```bash

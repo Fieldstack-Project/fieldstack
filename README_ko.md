@@ -135,6 +135,18 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1
 - 백업: `/var/lib/fieldstack`, `/etc/fieldstack/fieldstack.env`(PostgreSQL이면 `pg_dump`도). Proxmox 백업(vzdump)은 이것들이
   게스트 디스크 안에 있을 때만 담습니다 — 바인드 마운트는 담지 않습니다.
 
+### Railway에 배포 — 실제 배포 미검증
+
+> ⚠ 실제 Railway에 배포해 보지 않았습니다. Railway 공식 문서(2026-12-23)와 대조하고 로컬 Docker로 조건만 흉내 냈습니다.
+> 순서와 확인 못 한 것은 [`deploy/railway/README.md`](deploy/railway/README.md)에 있습니다.
+
+- 루트 `Dockerfile`로 빌드, 시작 명령은 비워 둠, `PORT`는 Railway가 넣는 값을 그대로 씀.
+- 상태 검사 경로는 `/health`(`/health/ready`는 설치 전 503이라 첫 배포가 실패함).
+- 앱 서비스에 볼륨 하나를 `/data`에 붙이고 `RAILWAY_RUN_UID=0`(Railway 볼륨은 root 소유), `JWT_SECRET`·`JWT_REFRESH_SECRET`,
+  DB는 `DB_PROVIDER=sqlite` 또는 Railway PostgreSQL(`DATABASE_URL=${{Postgres.DATABASE_URL}}`). 인스턴스는 하나.
+- 공개 도메인을 만들지 않고 `railway ssh` 포트 넘기기 + 설치 코드로 첫 설치. `FIELDSTACK_TRUST_PROXY`는 `off`.
+- 볼륨 없이 재배포하면 설치 상태·설정·SQLite·영수증이 사라집니다.
+
 ### 로컬 개발 환경
 
 ```bash
