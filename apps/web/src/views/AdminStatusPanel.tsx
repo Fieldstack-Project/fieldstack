@@ -73,7 +73,20 @@ interface Report {
     serverVersion: string | null;
     migrations: { scope: string; applied: number; total: number; pending: string[]; lastAppliedAt: string | null }[];
   };
-  backups: { feature: string; folder: string; recent: { name: string; modifiedAt: string; sizeBytes: number }[]; note: string };
+  backups: {
+    feature: string;
+    folder: string;
+    folderSource: string;
+    sameDiskAsData: boolean | null;
+    schedule: { enabled: boolean; cron: string; timezone: string; nextRun: string | null };
+    retention: { keepLast: number; maxAgeDays: number | null };
+    includeSecretKey: boolean;
+    running: { kind: string; trigger: string; startedAt: string; step: string } | null;
+    lastSuccess: { finishedAt: string; file: string | null; sizeBytes: number | null; files: number | null } | null;
+    lastFailure: { finishedAt: string; code: string; message: string; hint: string } | null;
+    recent: { name: string; modifiedAt: string; sizeBytes: number; verified: boolean; trigger: string | null }[];
+    note: string;
+  };
   modules: ModuleRow[];
   moduleNote: string;
   integrations: { keySource: string; items: IntegrationStatus[]; note: string };
@@ -503,14 +516,39 @@ export function AdminStatusPanel() {
 
         <section className="admin-status-card" aria-label="최근 백업">
           <p className="admin-status-card-title">최근 백업</p>
-          <p className="admin-status-muted">{r.backups.note}</p>
+          <dl className="admin-status-rows">
+            <Row label="마지막 성공">
+              {r.backups.lastSuccess
+                ? <>{when(r.backups.lastSuccess.finishedAt)} · {bytes(r.backups.lastSuccess.sizeBytes)} · 첨부 {r.backups.lastSuccess.files ?? 0}개</>
+                : <Pill tone="warn">아직 없음</Pill>}
+            </Row>
+            {r.backups.lastFailure && (
+              <Row label="마지막 실패">
+                <span className="admin-status-err-text">{when(r.backups.lastFailure.finishedAt)} · {r.backups.lastFailure.message}</span>
+              </Row>
+            )}
+            {r.backups.running && <Row label="진행 중"><Pill tone="info">{r.backups.running.step}</Pill></Row>}
+            <Row label="예약">
+              {r.backups.schedule.enabled
+                ? <><code>{r.backups.schedule.cron}</code> ({r.backups.schedule.timezone}) · 다음 {when(r.backups.schedule.nextRun)}</>
+                : <Pill tone="warn">꺼짐</Pill>}
+            </Row>
+            <Row label="보관">최근 {r.backups.retention.keepLast}개{r.backups.retention.maxAgeDays ? ` · ${r.backups.retention.maxAgeDays}일 넘은 것 지움` : ""}</Row>
+            <Row label="폴더"><code>{r.backups.folder}</code> <span className="admin-status-muted">({r.backups.folderSource}{r.backups.sameDiskAsData ? " · 데이터와 같은 디스크" : ""})</span></Row>
+          </dl>
           {r.backups.recent.length === 0
-            ? <p className="admin-status-muted">데이터 폴더 backups/에 백업이 없습니다.</p>
+            ? <p className="admin-status-muted">백업 파일이 없습니다.</p>
             : (
               <ul className="admin-status-list">
-                {r.backups.recent.map((b) => <li key={b.name}><code>{b.name}</code> · {when(b.modifiedAt)} · {bytes(b.sizeBytes)}</li>)}
+                {r.backups.recent.map((b) => (
+                  <li key={b.name}>
+                    <code>{b.name}</code> · {when(b.modifiedAt)} · {bytes(b.sizeBytes)}
+                    {!b.verified && <> <Pill tone="warn">기록 없음</Pill></>}
+                  </li>
+                ))}
               </ul>
             )}
+          <p className="admin-status-muted">{r.backups.note}</p>
         </section>
 
         <section className="admin-status-card" aria-label="외부 연결">

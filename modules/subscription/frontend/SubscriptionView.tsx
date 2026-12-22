@@ -13,7 +13,7 @@ import {
   Spinner,
   Textarea,
 } from "@fieldstack/controls";
-import { apiCall } from "../../../apps/web/src/lib/apiFetch";
+import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiFetch";
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
 
 import koLocale from "./locales/ko.json";
@@ -342,13 +342,12 @@ export function SubscriptionView() {
     setImportLoading(true);
     try {
       const buf = await file.arrayBuffer();
-      const token = sessionStorage.getItem("fs_auth");
-      const res = await fetch("/api/subscription/import/preview", {
+      // 로그인 토큰(fs_token)·만료 시 갱신은 apiFetch가 맡는다 (예전: 로그인 표시값 fs_auth를 토큰으로 보내 401)
+      const res = await apiFetchRaw("/api/subscription/import/preview", {
         method: "POST",
         headers: {
           "Content-Type": "application/octet-stream",
           "X-Filename": encodeURIComponent(file.name),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: buf,
       });
@@ -366,13 +365,11 @@ export function SubscriptionView() {
     setImportResult(null);
     try {
       const buf = await importFile.arrayBuffer();
-      const token = sessionStorage.getItem("fs_auth");
-      const res = await fetch("/api/subscription/import/commit", {
+      const res = await apiFetchRaw("/api/subscription/import/commit", {
         method: "POST",
         headers: {
           "Content-Type": "application/octet-stream",
           "X-Filename": encodeURIComponent(importFile.name),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: buf,
       });

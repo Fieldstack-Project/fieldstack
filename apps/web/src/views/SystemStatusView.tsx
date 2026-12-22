@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 // 설치 마법사도 로그인 화면도 아닌 경우에 보여 준다.
 //   - recovery_needed: 설치 표시(installed.lock)는 없는데 기존 데이터가 있음 → 새 관리자 등록을 막고 복구 안내
 //   - starting:        서버가 앱을 시작하는 중 (DB 연결·마이그레이션)
+//   - restoring:       관리자가 백업에서 복원하는 중 (앱을 멈추고 DB·첨부를 바꾼 뒤 다시 시작)
 //   - error:           설치는 됐지만 앱을 시작하지 못함 (DB 장애·권한·설정 누락) → 이유와 할 일
 // 서버 상태가 바뀌면(/setup/status) onChange로 알려 상위 화면이 알맞은 화면으로 바꾼다.
 
 export interface ServerStatus {
   installed: boolean;
   ready?: boolean;
-  state?: "setup" | "recovery_needed" | "installing" | "starting" | "ready" | "error" | "stopping";
+  state?: "setup" | "recovery_needed" | "installing" | "starting" | "ready" | "error" | "stopping" | "restoring";
   recovery?: { evidence: { kind: string; message: string; path?: string }[]; guide: string[] };
   error?: { code: string; message: string; hint: string; detail?: string; retryable: boolean; nextRetryAt?: string };
 }
@@ -45,7 +46,7 @@ export function SystemStatusView({ status, onChange }: Props) {
 
   // 시작 중·오류(자동 재시도)면 저절로 다시 확인
   useEffect(() => {
-    if (status.state !== "starting" && status.state !== "error" && status.state !== "stopping") return;
+    if (status.state !== "starting" && status.state !== "error" && status.state !== "stopping" && status.state !== "restoring") return;
     const timer = setInterval(() => { void recheck(); }, status.state === "error" ? 5000 : 1500);
     return () => clearInterval(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -83,6 +84,17 @@ export function SystemStatusView({ status, onChange }: Props) {
               <ol className="setup-desc" style={{ paddingLeft: 18 }}>
                 {(status.recovery?.guide ?? []).map((g) => <li key={g} style={{ marginBottom: 6 }}>{g}</li>)}
               </ol>
+            </>
+          )}
+
+          {status.state === "restoring" && (
+            <>
+              <h2 className="setup-title">백업에서 복원하는 중</h2>
+              <p className="setup-desc">
+                <span className="setup-spinner" style={{ marginRight: 8 }} />
+                관리자가 백업 복원을 시작했습니다. 데이터베이스와 첨부 파일을 바꾸는 동안 잠시 기다려 주세요.
+                끝나면 로그인 화면으로 넘어갑니다 (다시 로그인해야 합니다).
+              </p>
             </>
           )}
 

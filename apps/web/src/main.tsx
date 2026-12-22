@@ -583,12 +583,12 @@ function App() {
 // 서버 상태(/setup/status)에 따라 화면을 고른다.
 //   installed=false, state=setup/installing → 설치 마법사
 //   installed=false, state=recovery_needed  → 복구 안내 (기존 데이터가 있어 새 관리자 등록을 막음)
-//   installed=true,  state=starting/error   → 서버 상태 화면 (DB 장애 등 — 설치 마법사는 열지 않음)
+//   installed=true,  state=starting/error/restoring → 서버 상태 화면 (DB 장애·백업 복원 중 — 설치 마법사는 열지 않음)
 //   그 밖(ready, 또는 state를 주지 않는 예전 서버)  → 앱
 type SetupView = "checking" | "required" | "status" | "done";
 
 function viewFor(status: ServerStatus): SetupView {
-  if (status.state === "recovery_needed" || status.state === "starting" || status.state === "error" || status.state === "stopping") {
+  if (status.state === "recovery_needed" || status.state === "starting" || status.state === "error" || status.state === "stopping" || status.state === "restoring") {
     return "status";
   }
   if (status.installed === false) return "required";
