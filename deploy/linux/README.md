@@ -1,0 +1,187 @@
+# 리눅스 직접 설치 (Ubuntu·Debian, systemd)
+
+Docker 없이 서버에 바로 설치합니다. 프로그램은 전용 시스템 사용자(`fieldstack`)로 돌고,
+부팅할 때 저절로 켜지며, 로그는 journald에 남습니다. 기본은 **이 서버 안(`127.0.0.1`)에서만** 열립니다.
+
+## 확인한 환경
+
+| 항목 | 확인함 | 확인하지 않음 |
+| --- | --- | --- |
+| OS | Ubuntu 24.04.3 LTS (WSL2, systemd 켬) | 실제 Ubuntu 서버·VM, Ubuntu 22.04, Debian 12·13, arm64 |
+| Node.js | 22.24.0 (nodejs.org 공식 tarball, `/opt`) | NodeSource 22.x 패키지(`/usr/bin/node`)로 서비스 실행 |
+| DB | SQLite, PostgreSQL 16.16 (Ubuntu 패키지 `postgresql-16`) | 다른 PostgreSQL 버전 |
+| 확인한 흐름 | 설치 → 설치 화면 → 로그인 → 거래·영수증 저장 → 서비스 재시작 → 배포판 재시작(`wsl --terminate`) 뒤 저절로 시작 → 업데이트 → 되돌리기 → 다시 업데이트 → 데이터 백업 복원·`pg_restore` → `migrate-data` → 제거 | 실제 전원 재부팅, 설치 화면을 브라우저로 클릭 |
+
+## 무엇이 어디에 생기나
+
+| 위치 | 내용 | 소유·권한 |
+| --- | --- | --- |
+| `/opt/fieldstack/releases/<id>/` | 프로그램 (릴리스마다 하나) | root, 읽기 전용 |
+| `/opt/fieldstack/current` → `releases/<id>` | 지금 쓰는 릴리스 (`previous`는 바로 전 릴리스) | root |
+| `/var/lib/fieldstack/` | **영구 데이터** (`FIELDSTACK_DATA_DIR`): 설치 상태, 설정, SQLite DB, 영수증, 모듈 데이터 | `fieldstack`, 0750 |
+| `/etc/fieldstack/fieldstack.env` | 설정과 **비밀값**(JWT 키, DB 주소) — 처음 설치 때 한 번만 만듦 | `root:fieldstack`, 0640 |
+| `/var/backups/fieldstack/` | 업데이트·되돌리기 직전 데이터 폴더 백업 (`data-<시각>-before-<id>.tar.gz`) | root, 0700 |
+| `/etc/systemd/system/fieldstack.service` | 서비스 | root |
+| `/usr/local/bin/fieldstack` | 관리 명령 (서비스와 같은 사용자·설정으로 실행) | root |
+
+서비스는 데이터 폴더에만 쓸 수 있습니다(`ProtectSystem=strict`, `ReadWritePaths=/var/lib/fieldstack`).
+데이터 폴더를 바꾸려면 `fieldstack.env`의 `FIELDSTACK_DATA_DIR`와 함께 `sudo systemctl edit fieldstack`으로
+`ReadWritePaths=`도 같은 곳으로 바꾸세요.
+
+## 준비
+
+```bash
+sudo apt update
+sudo apt install -y git curl build-essential python3   # build-essential·python3: better-sqlite3를 직접 빌드할 때
+```
+
+**Node.js 22 이상**이 필요합니다. Ubuntu 24.04 기본 저장소의 `nodejs`는 18이라 쓸 수 없습니다.
+
+- 권장: [NodeSource](https://github.com/nodesource/distributions)의 22.x 저장소 → `sudo apt install -y nodejs`.
+  `apt upgrade`로 보안 업데이트를 받고 `/usr/bin/node`에 설치됩니다.
+- 또는 [nodejs.org](https://nodejs.org/en/download)의 linux-x64 tarball을 `/opt`에 풀고(`SHASUMS256.txt`로 확인),
+  설치할 때 `FIELDSTACK_NODE=/opt/<폴더>/bin/node`를 줍니다. 이미 다른 버전의 node가 있는 서버라면 이쪽이 기존 것을 건드리지 않습니다.
+
+pnpm은 Node에 들어 있는 corepack으로 켭니다: `sudo corepack enable` (버전은 `package.json`이 정함).
+
+## 설치
+
+```bash
+git clone https://github.com/fieldstack-project/fieldstack.git
+cd fieldstack
+./deploy/linux/build-release.sh                      # 일반 사용자로 → releases/fieldstack-<id>.tar.gz
+sudo ./deploy/linux/install.sh install releases/fieldstack-<id>.tar.gz
+sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1
+```
+
+`install.sh install`이 하는 일: 묶음을 `/opt/fieldstack/releases/<id>`에 풀기 → 시스템 사용자 `fieldstack` 만들기 →
+데이터·설정·백업 폴더 만들기 → `fieldstack.env`가 없으면 만들기(JWT 키 새로 생성, DB는 SQLite) → `current` 바꾸기 →
+서비스 등록·켜기(`enable`) → `/health`로 시작 확인. 다시 실행해도 됩니다(있는 사용자·설정·데이터는 그대로).
+
+그다음 브라우저에서 `http://127.0.0.1:3000`을 열고 설치 코드 → 관리자 → 연결 테스트 → 설치.
+서버에 화면이 없으면 내 PC에서 SSH로 포트를 넘겨서 엽니다: `ssh -L 3000:127.0.0.1:3000 <서버>` → 내 PC 브라우저에서 같은 주소.
+
+- 묶음은 **설치할 서버와 같은 OS·CPU·Node 주 버전**에서 만드세요(better-sqlite3 네이티브 모듈). 다르면 설치 스크립트가 멈춥니다.
+- 포트를 바꾸려면 `/etc/fieldstack/fieldstack.env`의 `PORT`를 고치고 `sudo systemctl restart fieldstack`.
+- 설치 마법사는 이 설치에서 DB를 직접 띄우지 않습니다(`FIELDSTACK_DB_AUTO_SETUP=off`). DB는 `fieldstack.env`가 정합니다.
+
+### PostgreSQL 16을 쓸 때
+
+설치 화면을 열기 **전에** 정하세요. Ubuntu 24.04는 기본 저장소에 16이 있습니다(Debian은 [PostgreSQL 저장소](https://www.postgresql.org/download/linux/debian/) 필요, 미검증).
+
+```bash
+sudo apt install -y postgresql-16          # 기본으로 127.0.0.1:5432에서만 받음
+openssl rand -hex 24                       # DB 비밀번호로 쓸 값
+sudo -u postgres psql -c "CREATE ROLE fieldstack LOGIN PASSWORD '<비밀번호>'" \
+                      -c "CREATE DATABASE fieldstack OWNER fieldstack"
+sudo nano /etc/fieldstack/fieldstack.env   # DB_PROVIDER=sqlite 줄을 지우고 아래 두 줄
+#   DB_PROVIDER=postgres
+#   DATABASE_URL=postgresql://fieldstack:<비밀번호>@127.0.0.1:5432/fieldstack
+sudo systemctl restart fieldstack
+```
+
+설치 화면은 이 DB를 비밀번호를 가린 채 보여 주고, 데이터 폴더의 설정 파일에는 주소·비밀번호를 쓰지 않습니다.
+
+## 상태 · 로그 · 재시작
+
+```bash
+systemctl status fieldstack
+journalctl -u fieldstack -f                 # 실시간
+journalctl -u fieldstack --since today
+sudo systemctl restart fieldstack           # 설정을 바꾼 뒤
+curl -s http://127.0.0.1:3000/health        # mode·installed·ready·db
+```
+
+- 부팅하면 저절로 켜집니다(`enable`). 앱이 비정상으로 끝나면 5초 뒤 다시 켭니다(`Restart=on-failure`).
+- 끌 때는 SIGTERM을 보내고 앱이 스케줄러·DB 연결을 정리합니다.
+- DB가 늦게 켜지거나 잠시 끊기면 앱은 오류 모드로 기다리며 저절로 다시 연결합니다.
+
+## 업데이트
+
+```bash
+cd fieldstack && git pull
+./deploy/linux/build-release.sh
+sudo -u postgres pg_dump -Fc fieldstack > ~/fieldstack-before-update.dump   # PostgreSQL을 쓸 때만
+sudo ./deploy/linux/install.sh install releases/fieldstack-<새 id>.tar.gz
+```
+
+서비스를 멈춤 → **데이터 폴더를 `/var/backups/fieldstack/`에 묶어 둠** → `current`를 새 릴리스로, `previous`를 전 릴리스로 →
+시작 → `/health` 확인. 설정 파일(`fieldstack.env`)과 데이터는 그대로입니다.
+PostgreSQL DB는 자동 백업에 들어가지 않으니 위처럼 `pg_dump`를 먼저 하세요.
+
+## 되돌리기
+
+```bash
+sudo ./deploy/linux/install.sh list                 # 설치된 릴리스 (current·previous 표시)
+sudo ./deploy/linux/install.sh rollback             # 바로 전 릴리스로
+sudo ./deploy/linux/install.sh rollback <id>        # 고른 릴리스로
+```
+
+되돌리기는 **프로그램만** 바꿉니다. 새 버전이 DB 구조를 바꿨는데 예전 버전이 그걸 읽지 못하면, 아래처럼 업데이트 직전 백업에서 데이터도 되돌리세요.
+
+### 데이터 백업에서 복원
+
+```bash
+sudo systemctl stop fieldstack
+sudo mv /var/lib/fieldstack /var/lib/fieldstack.broken-$(date +%Y%m%d)
+sudo tar -C /var/lib -xzf /var/backups/fieldstack/data-<시각>-before-<id>.tar.gz
+# PostgreSQL을 썼다면 DB도:
+sudo -u postgres pg_restore --clean --if-exists -d fieldstack < ~/fieldstack-before-update.dump
+sudo systemctl start fieldstack
+```
+
+잘 되는 것을 확인한 뒤 `/var/lib/fieldstack.broken-…`을 지우세요.
+
+## 백업 · 정리
+
+- 평소에 챙길 것: `/var/lib/fieldstack`(데이터) **그리고** `/etc/fieldstack/fieldstack.env`(JWT 키·DB 비밀번호는 여기에만),
+  PostgreSQL이면 `pg_dump`. `/var/backups/fieldstack`는 같은 디스크에 있으니 다른 곳에도 복사해 두세요.
+- 자동 백업·옛 릴리스는 저절로 지워지지 않습니다. 필요 없는 것은 직접 지우세요:
+  `sudo rm /var/backups/fieldstack/data-<…>.tar.gz`, `sudo rm -rf /opt/fieldstack/releases/<current·previous가 아닌 id>`.
+
+## 다른 기기에서 접속
+
+기본 설정은 서버 밖에서 접속할 수 없습니다. 바깥에 공개하는 것은 자동으로 켜지 않습니다.
+
+- **Tailscale Serve (권장):** `sudo tailscale serve --bg 3000` → tailnet 안 기기에서만 `https://<기기>.<tailnet>.ts.net`.
+  그리고 `fieldstack.env`에 `FIELDSTACK_TRUST_PROXY=on` → `sudo systemctl restart fieldstack`(시도 제한이 실제 접속 주소로 셈).
+- **리버스 프록시(Caddy·nginx):** 같은 서버에서 `127.0.0.1:3000`으로 넘기고 `FIELDSTACK_TRUST_PROXY=on`. 인터넷에 여는 것은
+  직접 판단하세요(HTTPS·방화벽 필수).
+- `FIELDSTACK_HOST=0.0.0.0`은 모든 네트워크에서 받습니다. 공인 IP에 바로 연결된 서버라면 쓰지 마세요.
+- Cloudflare Tunnel: 이 설치에는 `cloudflared` 실행 파일이 없어 관리 화면에서 터널을 시작하면 실패합니다.
+
+## 예전 설치에서 옮기기 (`migrate-data`)
+
+예전 버전(데이터를 프로그램 폴더에 두던 때)의 `installed.lock`·`fieldstack.config.json`·영수증·SQLite를 데이터 폴더로 옮깁니다.
+`fieldstack` 명령은 서비스와 같은 사용자·같은 `fieldstack.env`로 돌아서 같은 데이터 폴더에 씁니다.
+
+```bash
+sudo systemctl stop fieldstack                       # 예전 서버도 멈춤
+sudo fieldstack migrate-data --dry-run --from /srv/fieldstack-old   # 미리보기
+sudo fieldstack migrate-data --from /srv/fieldstack-old
+sudo systemctl start fieldstack
+```
+
+- `fieldstack` 사용자가 예전 폴더를 **읽을 수 있어야** 합니다. 홈 폴더(`/home/<사용자>`, 보통 0750) 아래는 못 읽으니 사본을 둡니다:
+  `sudo cp -a ~/fieldstack /srv/fieldstack-old && sudo chmod -R a+rX /srv/fieldstack-old`. 못 읽으면 도구가 오류로 멈춥니다.
+- 새로 설치한 직후(설치 화면 단계)에 옮기세요. 이미 설치 화면을 마쳤다면 새 설치 표시와 충돌해서 멈춥니다(덮어쓰지 않음).
+- 예전 PostgreSQL DB를 계속 쓰려면 `fieldstack.env`의 `DB_PROVIDER=postgres`·`DATABASE_URL`을 그 DB로 정한 뒤 옮기세요.
+  다른 서버로 DB를 옮기는 것은 `pg_dump`/`pg_restore`로 따로 합니다.
+- 나머지(원본 보존, 다시 실행, 실패 시 되돌림)는 저장소 README의 "예전 버전에서 업데이트할 때"와 같습니다.
+
+## 제거
+
+```bash
+sudo ./deploy/linux/install.sh uninstall                 # 프로그램·서비스·명령만 지움 (데이터·설정·백업·사용자는 남김)
+sudo ./deploy/linux/install.sh uninstall --purge --yes   # 데이터·설정·백업·사용자까지 (되살릴 수 없음)
+```
+
+일반 제거 뒤 다시 설치하면 남은 데이터로 그대로 이어집니다. PostgreSQL DB는 어느 쪽도 지우지 않습니다 — 직접:
+`sudo -u postgres psql -c "DROP DATABASE fieldstack" -c "DROP ROLE fieldstack"`.
+
+## WSL에서 쓸 때 (시험용)
+
+- `/etc/wsl.conf`에 `[boot]` `systemd=true`가 있어야 합니다.
+- WSL은 열린 터미널·명령이 없으면 잠시 뒤 배포판을 끕니다. 서비스는 배포판이 켜질 때 저절로 시작하지만,
+  배포판이 꺼져 있으면 Fieldstack도 꺼져 있습니다. 늘 켜 두는 서버로는 실제 리눅스 서버·VM을 쓰세요.
+- 기본 NAT 모드에서 WSL 안 `127.0.0.1`의 포트는 Windows의 `localhost`로만 넘어옵니다(다른 기기에는 안 열림).

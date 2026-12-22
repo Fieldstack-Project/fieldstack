@@ -94,6 +94,33 @@ docker compose -f compose.sqlite.yml logs app            # 설치 코드 확인
 - PostgreSQL은 16을 지원·검증 버전으로 씁니다(Compose 예제·CI·개발용 DB 모두 `postgres:16-alpine`). 다른 버전은 검증하지 않았습니다.
 - Cloudflare Tunnel: 이미지에 `cloudflared` 실행 파일이 없어서, 지금은 관리 화면에서 터널을 시작하면 실패합니다.
 
+### 리눅스 직접 설치 (Ubuntu·Debian, systemd)
+
+Docker 없이 서버에 설치합니다. 전용 사용자 `fieldstack`으로 돌고, 부팅하면 저절로 켜지며, 로그는 journald에 남습니다.
+기본은 서버 안(`127.0.0.1:3000`)에서만 열립니다. 자세한 내용(PostgreSQL, 업데이트·되돌리기, 복원, 제거)은
+[`deploy/linux/README.md`](deploy/linux/README.md)에 있습니다.
+
+```bash
+# 필요: Node.js 22 이상(Ubuntu 기본 nodejs는 18이라 안 됨 — NodeSource 22.x 또는 공식 tarball), git, build-essential, python3
+sudo corepack enable                               # pnpm
+git clone https://github.com/fieldstack-project/fieldstack.git && cd fieldstack
+./deploy/linux/build-release.sh                    # → releases/fieldstack-<id>.tar.gz (일반 사용자로)
+sudo ./deploy/linux/install.sh install releases/fieldstack-<id>.tar.gz
+sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1
+```
+
+| 위치 | 내용 |
+| --- | --- |
+| `/opt/fieldstack/releases/<id>`, `current` | 프로그램 (root 소유, 읽기 전용) |
+| `/var/lib/fieldstack` | 데이터 (`FIELDSTACK_DATA_DIR`) |
+| `/etc/fieldstack/fieldstack.env` | 설정·비밀값 (JWT 키, DB 주소) — 데이터와 함께 백업 |
+| `/var/backups/fieldstack` | 업데이트·되돌리기 직전 데이터 폴더 백업 |
+
+- 업데이트: `git pull` → `build-release.sh` → `install.sh install <새 묶음>` (멈춤 → 데이터 폴더 백업 → 바꾸기 → 시작 확인).
+  되돌리기: `sudo ./deploy/linux/install.sh rollback`. PostgreSQL DB는 자동 백업에 들어가지 않으니 업데이트 전에 `pg_dump`.
+- 상태·로그: `systemctl status fieldstack`, `journalctl -u fieldstack -f`.
+- 확인한 환경: Ubuntu 24.04.3 LTS(WSL2, systemd), Node 22.24.0, SQLite·PostgreSQL 16.16. 실제 서버·Debian은 미검증.
+
 ### 로컬 개발 환경
 
 ```bash
@@ -187,6 +214,8 @@ pnpm fieldstack migrate-data
 - 끝나면 데이터 폴더에 `legacy-migration.json`(이전 기록)과 `backups/migrate-data-<시각>/`(계획·바꾼 DB 값·
   SQLite 원본 사본)이 남고, 앱은 더는 예전 위치를 읽지 않습니다. 잘 쓰이는 것을 확인한 뒤 예전 파일을 직접 지우면 됩니다.
 - 빌드본에서는 `cd apps/api && node dist/cli/fieldstack.js migrate-data ...`도 같습니다.
+- **리눅스 직접 설치**: `sudo systemctl stop fieldstack` 뒤 `sudo fieldstack migrate-data --dry-run --from <예전 폴더>`
+  (서비스와 같은 사용자·데이터 폴더로 실행 — 그 사용자가 예전 폴더를 읽을 수 있어야 함, [`deploy/linux/README.md`](deploy/linux/README.md)).
 - **Docker로 옮길 때**: 앱을 멈추고, 예전 프로그램 폴더를 읽기 전용으로 붙여서 같은 데이터 볼륨에 대해 실행합니다.
   ```bash
   docker compose -f compose.sqlite.yml stop app
@@ -211,7 +240,7 @@ pnpm fieldstack migrate-data
 | 포트 | `PORT` | `server.port` | `3000` |
 | DB | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (설치 마법사가 고른 값을 저장) |
 | 프록시 믿기 | `FIELDSTACK_TRUST_PROXY` | `server.trustProxy` | `off` |
-| 설치 마법사의 DB 자동 준비 | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (Docker 이미지는 `off`) |
+| 설치 마법사의 DB 자동 준비 | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (Docker 이미지·리눅스 직접 설치는 `off`) |
 
 SQLite 상대 경로는 데이터 폴더 기준입니다. `DB_PROVIDER`(PostgreSQL이면 `DATABASE_URL`도)를 환경변수로 주면 설치 마법사는
 그 DB를 쓰고, 주소는 비밀번호를 가려서 보여 주며, 설정 파일에 주소를 쓰지 않습니다.

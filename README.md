@@ -95,6 +95,34 @@ is already chosen by the Compose file. After installing, the same address shows 
   use `postgres:16-alpine`). Other versions are untested.
 - Cloudflare Tunnel: the image has no `cloudflared` binary, so starting a tunnel from the admin screen fails for now.
 
+### Install on Linux (Ubuntu/Debian, systemd)
+
+Installs directly on a server without Docker. It runs as a dedicated `fieldstack` user, starts at boot and logs to
+journald. By default it only listens on the server itself (`127.0.0.1:3000`). Details (PostgreSQL, update and
+rollback, restore, uninstall) are in [`deploy/linux/README.md`](deploy/linux/README.md) (Korean).
+
+```bash
+# Needs Node.js 22+ (Ubuntu's own nodejs is 18 — use NodeSource 22.x or the official tarball), git, build-essential, python3
+sudo corepack enable                               # pnpm
+git clone https://github.com/fieldstack-project/fieldstack.git && cd fieldstack
+./deploy/linux/build-release.sh                    # → releases/fieldstack-<id>.tar.gz (as a normal user)
+sudo ./deploy/linux/install.sh install releases/fieldstack-<id>.tar.gz
+sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1   # the setup code (log line is in Korean)
+```
+
+| Path | Contents |
+| --- | --- |
+| `/opt/fieldstack/releases/<id>`, `current` | program (owned by root, read-only) |
+| `/var/lib/fieldstack` | data (`FIELDSTACK_DATA_DIR`) |
+| `/etc/fieldstack/fieldstack.env` | settings and secrets (JWT keys, DB URL) — back up together with the data |
+| `/var/backups/fieldstack` | data folder backup taken right before each update or rollback |
+
+- Update: `git pull` → `build-release.sh` → `install.sh install <new bundle>` (stop → back up the data folder →
+  switch → start and check). Roll back: `sudo ./deploy/linux/install.sh rollback`. A PostgreSQL database is not part
+  of the automatic backup — run `pg_dump` before updating.
+- Status and logs: `systemctl status fieldstack`, `journalctl -u fieldstack -f`.
+- Tested on Ubuntu 24.04.3 LTS (WSL2 with systemd), Node 22.24.0, SQLite and PostgreSQL 16.16. Real servers and Debian are untested.
+
 ### Local Development
 
 ```bash
@@ -196,6 +224,8 @@ pnpm fieldstack migrate-data
   (plan, previous DB values, a copy of the original SQLite file), and the app stops reading the old locations.
   Delete the old files yourself once everything works.
 - From a build: `cd apps/api && node dist/cli/fieldstack.js migrate-data ...` does the same.
+- **Linux install**: after `sudo systemctl stop fieldstack`, run `sudo fieldstack migrate-data --dry-run --from <old folder>`
+  (runs as the service user with the same data folder — that user must be able to read the old folder; see [`deploy/linux/README.md`](deploy/linux/README.md)).
 - **With Docker**: stop the app, mount the old program folder read-only and run the tool against the same data volume.
   ```bash
   docker compose -f compose.sqlite.yml stop app
@@ -221,7 +251,7 @@ The startup log lists each value and where it came from; admins can also call `G
 | Port | `PORT` | `server.port` | `3000` |
 | Database | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (the install wizard saves your choice) |
 | Trust proxy | `FIELDSTACK_TRUST_PROXY` | `server.trustProxy` | `off` |
-| Install wizard starts a DB itself | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (`off` in the Docker image) |
+| Install wizard starts a DB itself | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (`off` in the Docker image and the Linux install) |
 
 Relative SQLite paths are resolved against the data folder. If `DB_PROVIDER` (and `DATABASE_URL` for PostgreSQL)
 come from environment variables, the install wizard uses that database, shows the URL with the password masked,
