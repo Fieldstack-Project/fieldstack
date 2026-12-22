@@ -16,6 +16,10 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
  */
 export const CORE_TABLES = [
   'user_modules',
+  'storage_moves',
+  'storage_files',
+  'storage_rules',
+  'storage_backends',
   'integration_usage',
   'integrations',
   'scheduler_logs',

@@ -41,6 +41,8 @@ import { createPublicRouter } from './routes/public';
 import { createSetupRouter, type SetupRouterDeps } from './routes/setup';
 import { createShareRouter } from './routes/share';
 import { AttemptLimiter } from './security/attempt-limiter';
+import { StorageMoveService } from './storage/move';
+import { StorageService } from './storage/service';
 
 // ── App 팩토리 ────────────────────────────────────────────────
 //
@@ -69,6 +71,10 @@ export interface AppServices {
   attempts: AttemptLimiter;
   // 외부 API 연동 (요청 수·한도·멈춤·키). 모듈은 register 후 call로 외부 요청을 보낸다.
   integrations: IntegrationService;
+  // 파일 저장소 (로컬·NAS·S3 호환). 모듈은 registerKind 후 put/read/remove로 파일을 다루고 ref만 자기 표에 넣는다.
+  storage: StorageService;
+  // 저장소 사이 파일 옮기기 작업 (관리자 화면)
+  storageMoves: StorageMoveService;
 }
 
 /** 상태 정보가 없을 때(테스트 등에서 앱만 만들 때) 쓰는 "준비됨" 상태 */
@@ -290,8 +296,13 @@ export async function initServices(db: DbProvider): Promise<AppServices> {
 
   const dataPaths = getSettings().paths;
   const attempts = new AttemptLimiter(db);
-  const integrations = new IntegrationService(db, new SecretBox({ env: process.env, keyFile: dataPaths.secretKeyFile }));
+  const secretBox = new SecretBox({ env: process.env, keyFile: dataPaths.secretKeyFile });
+  const integrations = new IntegrationService(db, secretBox);
   integrations.register(FRANKFURTER_INTEGRATION);
+  // 저장소 비밀값(S3 키)도 외부 API 키와 같은 암호화 키(secret.key / FIELDSTACK_SECRET_KEY)를 쓴다
+  const storage = new StorageService(db, secretBox, { localRoot: dataPaths.uploadsDir });
+  await storage.init();
+  const storageMoves = new StorageMoveService(db, storage);
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations };
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves };
 }

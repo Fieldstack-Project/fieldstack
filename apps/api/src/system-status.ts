@@ -17,6 +17,7 @@ import { loadModulesFromDisk, parseModuleJson } from './loader';
 import { ModuleRegistry, type ModuleFailure } from './module-registry';
 import type { DbHealth, StatusSource } from './routes/health';
 import { getLegacyData } from './setup/mode';
+import type { BackendInfo } from './storage/service';
 import { tunnelManager } from './tunnel/cloudflare-tunnel';
 
 // ── 관리 상태 화면 (GET /admin/system/status) ──────────────────
@@ -45,7 +46,7 @@ export type ProblemLevel = 'error' | 'warn' | 'info';
 
 export interface Problem {
   level: ProblemLevel;
-  area: 'data' | 'db' | 'modules' | 'runtime' | 'disk' | 'backup' | 'integrations' | 'network' | 'app';
+  area: 'data' | 'db' | 'modules' | 'runtime' | 'disk' | 'backup' | 'integrations' | 'network' | 'app' | 'storage';
   message: string;
   hint?: string;
 }
@@ -116,6 +117,8 @@ export interface SystemStatusReport {
   modules: ModuleStatusRow[];
   moduleNote: string;
   integrations: { keySource: string; items: IntegrationStatus[]; note: string };
+  /** 파일 저장소별 연결·쓰기 상태 (단계 11). 로컬·NAS는 지금 짧게 시험한 결과, S3는 마지막 작업·시험 결과. */
+  storage: { items: BackendInfo[]; note: string; error: string | null };
   tunnel: { running: boolean; mode: string | null; hasToken: boolean; binaryInstalled: boolean | null };
   sharing: { enabled: boolean; domainConfigured: boolean };
   settings: SettingSourceRow[];
@@ -514,6 +517,33 @@ export async function buildSystemStatus(services: AppServices, info: RuntimeInfo
     }
   }
 
+  // 저장소 (로컬·NAS·S3)
+  let storageItems: BackendInfo[] = [];
+  let storageError: string | null = null;
+  if (health.status === 'ok') {
+    try {
+      // 끊긴 네트워크 공유가 오래 멈춰도 상태 화면은 늦지 않게: 5초 뒤에는 그때까지의 기록으로 보인다
+      storageItems = await Promise.race([
+        services.storage.statusForScreen(),
+        new Promise<BackendInfo[]>((resolve) => setTimeout(() => resolve(services.storage.listBackends()), 5_000).unref()),
+      ]);
+    } catch {
+      storageError = '저장소 상태를 읽지 못했습니다.';
+    }
+  }
+  for (const b of storageItems) {
+    if (b.state === 'error') {
+      problems.push({
+        level: b.isDefault || b.scopes.length > 0 || b.files > 0 ? 'error' : 'warn',
+        area: 'storage',
+        message: `저장소 "${b.name}"에 연결할 수 없습니다: ${b.lastError ?? '이유 모름'}`,
+        hint: `이 저장소의 파일 열기·새 파일 저장만 실패합니다 (다른 저장소와 앱의 나머지는 그대로). ${b.kind === 'nas' ? 'NAS 마운트·네트워크를 확인한 뒤' : b.kind === 's3' ? '엔드포인트·키·버킷을 확인한 뒤' : '데이터 폴더 권한·공간을 확인한 뒤'} 관리자 → 저장소에서 "시험"을 누르거나 작업을 다시 시도하세요.`,
+      });
+    } else if (b.kind === 's3' && b.credentials && !b.credentials.readable && b.credentials.set) {
+      problems.push({ level: 'warn', area: 'storage', message: `저장소 "${b.name}"의 저장된 접근 키를 읽지 못합니다.`, hint: 'secret.key 또는 FIELDSTACK_SECRET_KEY가 바뀌었을 수 있습니다. 관리자 → 저장소에서 키를 다시 넣으세요.' });
+    }
+  }
+
   // 터널·공유
   const tunnelStatus = tunnelManager.status;
   const tunnel = {
@@ -594,6 +624,11 @@ export async function buildSystemStatus(services: AppServices, info: RuntimeInfo
       keySource: services.integrations.keySource,
       items,
       note: '요청 수는 Fieldstack이 센 값(UTC 날짜 기준)이며 제공자의 청구 수치와 다를 수 있습니다. 한도에 닿으면 그 연동만 멈추고, 이미 받아 둔 값(예: 저장된 환율)은 계속 쓸 수 있습니다.',
+    },
+    storage: {
+      items: storageItems,
+      error: storageError,
+      note: '파일마다 저장한 저장소를 기억하므로 기본 저장소를 바꿔도 옛 파일은 원래 저장소에서 열립니다. 저장소에 연결하지 못하면 그 저장소를 쓰는 작업만 실패합니다. 관리·옮기기는 관리자 → 저장소.',
     },
     tunnel,
     sharing,

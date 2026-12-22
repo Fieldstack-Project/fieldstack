@@ -11,6 +11,7 @@ import { dropAllTables, PARTIAL_RESET_TABLES } from '../setup/reset-tables';
 import { tunnelManager } from '../tunnel/cloudflare-tunnel';
 import type { AppServices } from '../app';
 import type { RuntimeInfoSource } from '../system-status';
+import { createAdminStorageRouter } from './admin-storage';
 import { createAdminSystemRouter } from './admin-system';
 
 /** 관리자 API가 서버 모드를 바꿔야 할 때 부르는 곳 (runtime.ts가 넣어 줌) */
@@ -86,6 +87,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
 
   // ── 관리 상태 화면·외부 API 연동 (admin-system.ts) ─────────────
   router.use(createAdminSystemRouter(services, adminGuard, hooks.systemInfo));
+  // ── 저장소 (로컬·NAS·S3, 옮기기 작업 — admin-storage.ts) ─────────
+  router.use(createAdminStorageRouter(services, adminGuard));
 
   // ── 사용자 관리 ─────────────────────────────────────────────
 

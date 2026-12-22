@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import express, { Router } from 'express';
 
+import { isStorageUnavailable } from './file-store.js';
 import { LedgerService } from './service.js';
 import {
   CreateCategorySchema,
@@ -40,6 +41,23 @@ function createAuth(jwtManager: JwtManager) {
       res.status(401).json({ success: false, error: 'Invalid or expired token' });
     }
   };
+}
+
+// ── 저장소 연결 실패 → 503 (그 요청만 실패, 다시 시도 가능) ──────────
+//
+// 일반 사용자에게는 저장소 이름과 코드만 보인다 (NAS 경로·엔드포인트 같은 자세한 이유는 관리 상태 화면에).
+
+function sendStorageUnavailable(res: Response, err: unknown, what: string): boolean {
+  if (!isStorageUnavailable(err)) return false;
+  res.status(503).json({
+    success: false,
+    code: 'STORAGE_UNAVAILABLE',
+    storageCode: err.code,
+    storage: err.backendName || err.backendId,
+    retryable: true,
+    error: `${what}: 저장소 "${err.backendName || err.backendId}"에 연결할 수 없습니다. 잠시 뒤 다시 시도하세요. (관리자는 관리 → 상태에서 이유를 볼 수 있습니다)`,
+  });
+  return true;
 }
 
 // ── 라우터 팩토리 ─────────────────────────────────────────────
@@ -286,6 +304,7 @@ export function createLedgerRouter(
       }
       res.json({ success: true, data: { entry } });
     } catch (err) {
+      if (sendStorageUnavailable(res, err, '영수증을 저장하지 못했습니다')) return;
       res.status(500).json({ success: false, error: (err as Error).message });
     }
   });
@@ -293,15 +312,17 @@ export function createLedgerRouter(
   /** GET /api/ledger/entries/:id/receipt */
   router.get('/entries/:id/receipt', auth, async (req, res) => {
     try {
-      const filePath = await service.getReceiptFilePath(req.auth!.userId, req.params['id']!);
-      if (!filePath) {
+      const receipt = await service.getReceipt(req.auth!.userId, req.params['id']!);
+      if (!receipt) {
         res.status(404).json({ success: false, error: '영수증이 없습니다.' });
         return;
       }
-      // 기본 데이터 루트(~/.fieldstack)처럼 경로에 '.'으로 시작하는 폴더가 있어도 보내도록
-      // dotfiles: 'allow' (경로는 서버가 영수증 폴더 안으로 검증한 값).
-      res.sendFile(filePath, { dotfiles: 'allow' });
+      // 금융 자료 — 공용 캐시에 남기지 않는다
+      res.set('Cache-Control', 'private, no-store');
+      res.type(receipt.extension);
+      res.send(receipt.data);
     } catch (err) {
+      if (sendStorageUnavailable(res, err, '영수증을 열지 못했습니다')) return;
       res.status(500).json({ success: false, error: (err as Error).message });
     }
   });
@@ -316,6 +337,7 @@ export function createLedgerRouter(
       }
       res.json({ success: true, data: { entry } });
     } catch (err) {
+      if (sendStorageUnavailable(res, err, '영수증을 지우지 못했습니다')) return;
       res.status(500).json({ success: false, error: (err as Error).message });
     }
   });

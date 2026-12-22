@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FileMigrationRunner, SqliteProvider, type DbProvider } from '@fieldstack/core';
 
 import { LedgerService } from './service.js';
+import { SecretBox } from '../../../apps/api/src/integrations/secret-box';
+import { StorageService } from '../../../apps/api/src/storage/service';
 import { createTestPg, pgliteProvider } from '../../../apps/api/src/test-support/pglite-db';
 
 // ── 가계부이 SQLite에서도 PostgreSQL과 같은 결과를 내는지 (단계 5) ─────────
@@ -36,7 +38,11 @@ function strip<T>(value: T): T {
 }
 
 async function ledgerScenario(db: DbProvider, dataRoot: string) {
-  const svc = new LedgerService(db, { dataRoot, legacyBaseDir: dataRoot });
+  const storage = new StorageService(db, new SecretBox({ env: {}, keyFile: path.join(dataRoot, 'secret.key') }), {
+    localRoot: path.join(dataRoot, 'uploads'),
+  });
+  await storage.init();
+  const svc = new LedgerService(db, { dataRoot, legacyBaseDir: dataRoot }, storage);
   const food = await svc.createCategory(USER, { name: '식비', type: 'expense', budgetLimit: 300000 });
   const salary = await svc.createCategory(USER, { name: '월급', type: 'income' });
   const card = await svc.createPaymentMethod(USER, { name: '카드', type: 'credit_card' });
@@ -57,7 +63,7 @@ async function ledgerScenario(db: DbProvider, dataRoot: string) {
 
   const updated = await svc.updateEntry(USER, e1.id, { amount: 13000 });
   const withReceipt = await svc.uploadReceipt(USER, e1.id, Buffer.from('fake-receipt'), 'r.png');
-  const receiptFile = await svc.getReceiptFilePath(USER, e1.id);
+  const receiptFile = await svc.getReceipt(USER, e1.id);
   const summary = await svc.getSummary(USER, 2026, 12);
   const csv = await svc.exportEntriesCsv(USER, { year: 2026 });
 
@@ -78,7 +84,7 @@ async function ledgerScenario(db: DbProvider, dataRoot: string) {
     byCategory,
     year,
     updated,
-    receipt: { stored: withReceipt?.receiptPath?.startsWith('uploads/ledger/receipts/'), content: receiptFile ? fs.readFileSync(receiptFile, 'utf-8') : null },
+    receipt: { stored: withReceipt?.receiptPath?.startsWith('file:'), content: receiptFile ? receiptFile.data.toString('utf-8') : null },
     summary,
     csvLines: csv.split(/\r?\n/).length,
     preview: { total: preview.totalRows, dup: preview.duplicateCount, err: preview.errorCount },

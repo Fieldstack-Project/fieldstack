@@ -2,6 +2,7 @@ import type { Router } from 'express';
 
 import type { DbProvider } from '@fieldstack/core' with { "resolution-mode": "import" };
 
+import type { FileStore } from './file-store.js';
 import { LedgerService } from './service.js';
 import { createLedgerRouter } from './routes.js';
 
@@ -20,13 +21,24 @@ interface ModuleServices {
   db: DbProvider;
   // 영구 데이터 위치 (apps/api config/data-paths.ts의 DataPaths)
   dataPaths: { root: string; legacy: { workDir: string } };
+  // Core 파일 저장소 (로컬·NAS·S3 — 어느 저장소인지는 관리자 규칙)
+  storage: FileStore;
 }
 
 export function createRouter(services: ModuleServices): Router {
-  // 영수증: <데이터 루트>/uploads/ledger/receipts. 예전 영수증은 실행 폴더 기준으로 읽기만 한다.
-  const service = new LedgerService(services.db, {
-    dataRoot: services.dataPaths.root,
-    legacyBaseDir: services.dataPaths.legacy.workDir,
+  // 새 영수증은 Core 저장소에 쓴다 (기본: 로컬 = <데이터 루트>/uploads/ledger/receipts).
+  // 예전 위치(실행 폴더) 영수증은 실행 폴더 기준으로 읽기만 한다.
+  const service = new LedgerService(
+    services.db,
+    { dataRoot: services.dataPaths.root, legacyBaseDir: services.dataPaths.legacy.workDir },
+    services.storage,
+  );
+  services.storage.registerKind({
+    module: 'ledger',
+    kind: 'receipt',
+    label: '가계부 영수증',
+    folder: 'receipts',
+    listRefs: () => service.listReceiptRefs(),
   });
   return createLedgerRouter(service, services.jwtManager);
 }

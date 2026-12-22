@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import type { DbProvider } from '@fieldstack/core';
 
 import {
@@ -7,6 +10,7 @@ import {
   parseCsv,
 } from './csv-import.js';
 import { ReceiptFiles, type ReceiptStorageOptions } from './receipt-files.js';
+import type { FileStore } from './file-store.js';
 import type {
   CategoryStat,
   CreateCategoryDto,
@@ -140,16 +144,32 @@ function rowToPaymentMethod(row: PaymentMethodRow): LedgerPaymentMethod {
   };
 }
 
+function extensionOf(file: string): string {
+  const ext = path.extname(file.replace(/\\/g, '/')).toLowerCase();
+  return /^\.[a-z0-9]{1,10}$/.test(ext) ? ext : '.bin';
+}
+
 // ── 서비스 ────────────────────────────────────────────────────
 
 export class LedgerService {
+  /** 예전 위치(실행 폴더 data/ledger/receipts) 영수증 — 읽기만 */
   private readonly receipts: ReceiptFiles;
 
   constructor(
     private readonly db: DbProvider,
     storage: ReceiptStorageOptions,
+    /** Core 파일 저장소 (services.storage) — 새 영수증은 여기에 쓰고 ref만 receipt_path에 넣는다 */
+    private readonly files: FileStore,
   ) {
     this.receipts = new ReceiptFiles(storage);
+  }
+
+  /** 이 모듈이 쓰는 영수증 ref 목록 (저장소 옮기기 작업이 표에 아직 없는 예전 ref를 찾을 때) */
+  async listReceiptRefs(): Promise<string[]> {
+    const rows = await this.db.query<{ receipt_path: string }>(
+      `SELECT DISTINCT receipt_path FROM ledger_entries WHERE receipt_path IS NOT NULL`,
+    );
+    return rows.map((r) => r.receipt_path);
   }
 
   // ── 카테고리 ────────────────────────────────────────────────
@@ -657,6 +677,11 @@ export class LedgerService {
   }
 
   // ── 영수증 첨부 ──────────────────────────────────────────────
+  //
+  // 새 영수증은 Core 파일 저장소에 쓴다 — 어느 저장소(로컬·NAS·S3)인지는 관리자 규칙이 정하고,
+  // receipt_path에는 저장소가 돌려준 ref('file:<uuid>')만 넣는다. 6단계 키('uploads/ledger/receipts/<파일>')도
+  // 저장소가 'local' 파일로 읽는다. 예전 위치 키('data/ledger/receipts/…')는 이 모듈이 읽기만 한다.
+  // 저장소에 연결하지 못하면 그 요청만 실패하고(StorageUnavailableError — 라우터가 503), DB는 그대로다.
 
   async uploadReceipt(
     userId: string,
@@ -668,17 +693,21 @@ export class LedgerService {
     if (!entry) return null;
 
     // 새 파일을 먼저 저장하고 DB를 바꾼 뒤, 예전 파일을 정리한다.
-    // DB에는 데이터 루트 기준 키(uploads/ledger/receipts/<파일>)를 저장한다.
-    const key = this.receipts.save(entryId, originalName, fileBuffer);
+    const { ref } = await this.files.put('ledger', 'receipt', { data: fileBuffer, originalName });
     const now = new Date().toISOString();
-    await this.db.query(
-      `UPDATE ledger_entries SET receipt_path = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`,
-      [key, now, entryId, userId],
-    );
+    try {
+      await this.db.query(
+        `UPDATE ledger_entries SET receipt_path = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`,
+        [ref, now, entryId, userId],
+      );
+    } catch (err) {
+      await this.files.remove(ref).catch(() => undefined);
+      throw err;
+    }
 
-    // 이전 영수증 정리 — 데이터 루트 안의 파일만 지운다 (예전 위치 파일은 남김)
-    if (entry.receiptPath && entry.receiptPath !== key) {
-      this.receipts.remove(entry.receiptPath);
+    // 이전 영수증 정리 — 저장소 파일만 지운다 (예전 위치 파일은 남김). 저장소가 끊겨 못 지우면 남겨 둔다.
+    if (entry.receiptPath && entry.receiptPath !== ref && this.files.isManagedRef(entry.receiptPath)) {
+      await this.files.remove(entry.receiptPath).catch(() => undefined);
     }
 
     return this.getEntry(userId, entryId);
@@ -689,9 +718,11 @@ export class LedgerService {
     if (!entry) return null;
     if (!entry.receiptPath) return entry;
 
-    // 데이터 루트 안의 파일만 지운다. 예전 위치(실행 폴더/data/ledger/receipts) 파일은
-    // 원본 보존을 위해 남겨 두고 연결만 끊는다 (이전 도구 migrate-data로 옮길 수 있음).
-    this.receipts.remove(entry.receiptPath);
+    // 저장소 파일을 먼저 지운다 — 저장소에 연결하지 못하면 여기서 실패하고 연결은 그대로 남는다(다시 시도).
+    // 예전 위치(실행 폴더/data/ledger/receipts) 파일은 원본 보존을 위해 남겨 두고 연결만 끊는다.
+    if (this.files.isManagedRef(entry.receiptPath)) {
+      await this.files.remove(entry.receiptPath);
+    }
 
     const now = new Date().toISOString();
     await this.db.query(
@@ -702,11 +733,23 @@ export class LedgerService {
     return this.getEntry(userId, entryId);
   }
 
-  /** 영수증 파일의 절대 경로 반환 (없으면 null). 예전 위치 파일도 읽는다. */
-  async getReceiptFilePath(userId: string, entryId: string): Promise<string | null> {
+  /** 영수증 내용 (없으면 null). 저장소에 연결하지 못하면 StorageUnavailableError. */
+  async getReceipt(userId: string, entryId: string): Promise<{ data: Buffer; extension: string } | null> {
     const entry = await this.getEntry(userId, entryId);
     if (!entry?.receiptPath) return null;
-    return this.receipts.existingPath(entry.receiptPath);
+    const ref = entry.receiptPath;
+    if (this.files.isManagedRef(ref)) {
+      try {
+        const { data, location } = await this.files.read(ref);
+        return { data, extension: extensionOf(location.key) };
+      } catch (err) {
+        if ((err as Error).name === 'StorageNotFoundError') return null;
+        throw err;
+      }
+    }
+    const legacy = this.receipts.existingPath(ref);
+    if (!legacy) return null;
+    return { data: await fs.promises.readFile(legacy), extension: extensionOf(legacy) };
   }
 
   // ── 통계 ──────────────────────────────────────────────────────

@@ -95,7 +95,7 @@ describe('SQLite 설치', () => {
     expect(again.events.filter((e) => e.status === 'error')).toEqual([]);
     expect(await login(s2.url, 'fresh@example.test', ADMIN.password)).toBeTruthy();
     expect(await login(s2.url, ADMIN.email, ADMIN.password)).toBeNull();
-  });
+  }, 20_000); // 설치·재시작·완전 초기화·다시 설치를 한 번에 — 전체 시험을 함께 돌리면 5초를 넘길 때가 있음
 
   it('기존 데이터가 있는 SQLite 파일로는 새 관리자를 만들지 않는다', async () => {
     const s = await h.start(sqliteDeps());
