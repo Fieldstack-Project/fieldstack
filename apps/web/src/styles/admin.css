@@ -912,3 +912,230 @@
     justify-content: flex-start;
   }
 }
+
+/* ── 관리 상태 화면 (AdminStatusPanel) ───────────────────────── */
+.admin-status-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+
+.admin-status-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+
+.admin-status-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-status-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+details.admin-status-card > summary {
+  cursor: pointer;
+}
+
+.admin-status-section {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-status-rows {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.admin-status-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.admin-status-row dt {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.admin-status-row dd {
+  margin: 0;
+  color: var(--text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-status-muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.admin-status-err-text {
+  margin: 0;
+  font-size: 12px;
+  color: var(--err);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.admin-status-ok-text {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ok);
+}
+
+.admin-status-path {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.admin-status-pill {
+  display: inline-block;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.admin-status-pill-ok { color: var(--ok); background: var(--ok-subtle); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.admin-status-pill-warn { color: var(--warn); background: var(--warn-subtle); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.admin-status-pill-err { color: var(--err); background: var(--err-subtle); border-color: color-mix(in srgb, var(--err) 30%, transparent); }
+.admin-status-pill-info { color: var(--info); background: var(--info-subtle); border-color: color-mix(in srgb, var(--info) 30%, transparent); }
+.admin-status-pill-muted { color: var(--text-muted); background: var(--bg-hover); }
+
+.admin-status-problems {
+  display: grid;
+  gap: 8px;
+}
+
+.admin-status-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.admin-status-problem p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.admin-status-problem-error { border-left-color: var(--err); background: var(--err-subtle); }
+.admin-status-problem-warn { border-left-color: var(--warn); }
+.admin-status-problem-info { border-left-color: var(--info); }
+.admin-status-problem-ok { border-left-color: var(--ok); }
+
+.admin-status-bar {
+  margin-top: 4px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+
+.admin-status-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+
+.admin-status-bar span.is-warn { background: var(--warn); }
+.admin-status-bar span.is-err { background: var(--err); }
+
+.admin-status-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  display: grid;
+  gap: 2px;
+}
+
+.admin-status-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-status-link {
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.admin-status-integrations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+.admin-status-limit-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.admin-status-table td,
+.admin-status-table th {
+  font-size: 12px;
+  vertical-align: top;
+}
+
+/* 좁은 화면에서는 표를 줄이지 않고 옆으로 밀어 보게 한다 */
+.admin-status-table-wrap {
+  overflow-x: auto;
+}
+
+@media (max-width: 640px) {
+  .admin-status-table {
+    min-width: 600px;
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-status-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .admin-status-limit-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .admin-status-integrations,
+  .admin-status-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

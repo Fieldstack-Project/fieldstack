@@ -7,6 +7,7 @@ import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } fr
 import "../styles/admin.css";
 
 import { apiFetch } from "../lib/apiFetch";
+import { AdminStatusPanel } from "./AdminStatusPanel";
 
 
 // 초기화 플로우 단계
@@ -50,14 +51,8 @@ interface AdminViewProps {
   onRequestPin: () => void;
 }
 
-const MOCK_STATS = [
-  { label: "활성 사용자", value: "1", detail: "허용 목록 기준" },
-  { label: "권한 요청", value: "2", detail: "검토 필요" },
-  { label: "시스템 상태", value: "정상", detail: "마지막 체크 1m" },
-];
-
 const ADMIN_SECTIONS = [
-  { id: "overview", icon: "⊟",  name: "개요",           desc: "시스템 상태 및 통계" },
+  { id: "overview", icon: "⊟",  name: "상태",           desc: "설치 버전·DB·디스크·모듈·외부 API 상태" },
   { id: "users",    icon: "👥", name: "사용자 관리",      desc: "Whitelist 추가·제거, 역할 관리" },
   { id: "modules",  icon: "📦", name: "모듈 레지스트리",  desc: "모듈 활성화·비활성화, 버전 관리" },
   { id: "tunnel",   icon: "🌐", name: "터널",            desc: "Cloudflare Tunnel 외부 접근 설정" },
@@ -762,47 +757,8 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
       {/* ── 오른쪽 콘텐츠 ──────────────────────────────────── */}
       <div className="admin-content">
 
-        {/* 개요 */}
-        {activeSection === "overview" && (
-          <>
-            <div className="admin-content-header">
-              <div>
-                <p className="admin-kicker">Operations Console</p>
-                <h1 className="admin-content-title" id="admin-title">Admin</h1>
-              </div>
-              <span className="admin-badge">Verified Admin</span>
-            </div>
-
-            <div className="admin-stats-grid">
-              {MOCK_STATS.map((stat) => (
-                <div key={stat.label} className="admin-stat-card">
-                  <p className="admin-stat-label">{stat.label}</p>
-                  <p className="admin-stat-value">{stat.value}</p>
-                  <p className="admin-stat-detail">{stat.detail}</p>
-                </div>
-              ))}
-            </div>
-
-            <div>
-              <h2 className="admin-block-title" style={{ marginBottom: "10px" }}>최근 감사 로그</h2>
-              <ul className="admin-audit-list" aria-label="감사 로그">
-                {MOCK_AUDIT_LOG.slice(0, 4).map((item) => (
-                  <li key={item.id} className="admin-audit-item">
-                    <span className={`admin-audit-dot admin-audit-dot-${item.dot}`} aria-hidden="true" />
-                    <span>
-                      {item.text}
-                      <br />
-                      <span className="admin-audit-time">{item.time}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <Button size="sm" type="button" style={{ marginTop: "10px" }} onClick={() => handleSectionClick("audit")}>
-                전체 로그 보기 →
-              </Button>
-            </div>
-          </>
-        )}
+        {/* 상태 (관리 상태 화면 — 단계 10) */}
+        {activeSection === "overview" && <AdminStatusPanel />}
 
         {/* 사용자 관리 */}
         {activeSection === "users" && (
@@ -1423,7 +1379,7 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
         {activeSection === "audit" && (
           <>
             <div className="admin-content-header">
-              <h1 className="admin-content-title">감사 로그</h1>
+              <h1 className="admin-content-title">감사 로그 <span className="admin-status-pill admin-status-pill-muted">예시 — 실제 기록 아님</span></h1>
               <div className="admin-audit-filters" role="group" aria-label="로그 필터">
                 {(["all", "login", "settings", "pin"] as AuditFilter[]).map((f) => (
                   <button key={f} type="button" className="admin-audit-filter-btn"

@@ -99,10 +99,17 @@ export function SystemStatusView({ status, onChange }: Props) {
           {status.state === "error" && status.error && (
             <>
               <h2 className="setup-title">서버를 시작하지 못했습니다</h2>
-              <p className="setup-desc">
-                설치 정보와 데이터는 그대로 있습니다. 아래 문제를 해결하면 로그인 화면으로 넘어갑니다.
-                (설치 마법사는 열지 않습니다 — 기존 설치를 새 설치로 바꾸지 않도록.)
-              </p>
+              {status.installed ? (
+                <p className="setup-desc">
+                  설치 정보와 데이터는 그대로 있습니다. 아래 문제를 해결하면 로그인 화면으로 넘어갑니다.
+                  (설치 마법사는 열지 않습니다 — 기존 설치를 새 설치로 바꾸지 않도록.)
+                </p>
+              ) : (
+                <p className="setup-desc">
+                  아직 설치하지 않았지만, 아래 문제 때문에 설치를 시작하지 않았습니다.
+                  문제를 해결하면 설치 화면으로 넘어갑니다.
+                </p>
+              )}
               <div className="setup-alert error" style={{ marginBottom: 16 }}>
                 <strong>{status.error.message}</strong>
                 <div style={{ marginTop: 6 }}>{status.error.hint}</div>
