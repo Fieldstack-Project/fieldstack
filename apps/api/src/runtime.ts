@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -29,7 +30,14 @@ import { resolveModulesDir } from './modules-dir';
 import type { DbHealth, RuntimeError, RuntimeMode, SetupStatus, StatusSource } from './routes/health';
 import { openSetupDb } from './routes/setup';
 import { classifyDbError, sanitizeErrorMessage } from './setup/db-errors';
-import { findFileEvidence, recoveryGuide, type Evidence } from './setup/existing-data';
+import {
+  findFileEvidence,
+  inspectDatabase,
+  recoveryGuide,
+  sqliteDataMissing,
+  SQLITE_DATA_MISSING,
+  type Evidence,
+} from './setup/existing-data';
 import { Installer, type DbConfigInput, type InstallStep, type StartAppResult } from './setup/installer';
 import { getInstallState, readSetupState } from './setup/mode';
 import { SetupCode } from './setup/setup-code';
@@ -131,6 +139,16 @@ class StartFailure extends Error {
 
 const DB_PING_TIMEOUT_MS = 2_000;
 
+/** 파일이 있는지·크기·수정 시각 (되돌려 놓았는지 알아보는 데만 씀) */
+function sqliteFileFingerprint(file: string): string {
+  try {
+    const st = fs.statSync(file);
+    return `${st.size}:${st.mtimeMs}`;
+  } catch {
+    return 'missing';
+  }
+}
+
 export class ServerRuntime implements StatusSource {
   private mode: RuntimeMode = 'starting';
   private handler: express.Application;
@@ -143,6 +161,8 @@ export class ServerRuntime implements StatusSource {
   private installer: Installer | null = null;
   private setupCode: SetupCode | null = null;
   private stopped = false;
+  /** SQLite 데이터 없음으로 멈췄을 때 파일 상태 (바뀌면 바로 다시 시도) */
+  private sqliteFingerprint: string | null = null;
   /** 앱 모드를 끝까지 시작한 횟수 (테스트에서 "한 번만 시작"을 확인) */
   public startCount = 0;
 
@@ -286,11 +306,34 @@ export class ServerRuntime implements StatusSource {
         });
       }
 
+      // SQLite: 설치 표시는 있는데 DB 파일이 없으면, 연결하지 않는다 (연결하면 빈 DB 파일을 새로 만들어
+      // "설치됨·준비됨"인데 계정이 없는 상태가 된다). 파일이 되돌아오면 다시 시도해서 앱으로 간다.
+      const sqliteFile =
+        settings.dbProvider.value === 'sqlite' && settings.sqlitePath.value !== ':memory:'
+          ? settings.sqlitePath.value
+          : null;
+      if (sqliteFile && !fs.existsSync(sqliteFile)) {
+        throw new StartFailure(sqliteDataMissing('missing', sqliteFile, settings.paths));
+      }
+
       log.info('db', `connecting (${settings.dbProvider.value})…`);
       try {
         db = await this.deps.connectDb();
       } catch (err) {
         throw new StartFailure(classifyDbError(err));
+      }
+      if (sqliteFile) {
+        // 파일은 있지만 사용자·설치 기록이 전혀 없는 빈 DB면 (빈 파일로 바뀜·다른 파일) 마이그레이션 전에 멈춘다.
+        // 설치 마법사는 관리자를 만든 뒤에야 설치 표시를 쓰므로, 설치된 DB에는 계정이 있다.
+        let inspection: Awaited<ReturnType<typeof inspectDatabase>>;
+        try {
+          inspection = await inspectDatabase(db);
+        } catch (err) {
+          throw new StartFailure(classifyDbError(err));
+        }
+        if ((inspection.userCount ?? 0) === 0 && inspection.installId === null && inspection.modules.length === 0) {
+          throw new StartFailure(sqliteDataMissing('empty', sqliteFile, settings.paths));
+        }
       }
       log.info('db', `running migrations…`);
       try {
@@ -333,6 +376,9 @@ export class ServerRuntime implements StatusSource {
               detail: sanitizeErrorMessage(err instanceof Error ? err.message : String(err)),
               retryable: true,
             };
+      // 연결을 닫은 뒤의 파일 상태를 기억 (닫을 때 파일이 바뀔 수 있음) — 이것과 달라지면 바로 다시 본다
+      this.sqliteFingerprint =
+        info.code === SQLITE_DATA_MISSING ? sqliteFileFingerprint(getSettings().sqlitePath.value) : null;
       this.mode = 'error';
       this.lastError = { ...info };
       log.error('api', `앱 시작 실패 [${info.code}] ${info.message}${info.detail ? ` — ${info.detail}` : ''}`);
@@ -350,9 +396,25 @@ export class ServerRuntime implements StatusSource {
     log.info('api', `${Math.round(delay / 1000)}초 뒤 다시 시도합니다.`);
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      void this.startApp();
+      this.retryOrSetup();
     }, delay);
     this.retryTimer.unref?.();
+  }
+
+  /**
+   * 오류 모드에서 다시 시도. 그 사이 설치 표시를 치웠으면(의도한 새 설치) 앱을 시작하지 않고
+   * 설치 화면으로 간다 — 남은 흔적이 있으면 거기서 다시 "복구 필요"로 막는다.
+   */
+  private retryOrSetup(): void {
+    if (this.mode !== 'error' || this.startPromise) return;
+    if (!getInstallState().installed) {
+      this.clearRetry();
+      this.lastError = null;
+      this.retryIndex = 0;
+      this.enterSetup();
+      return;
+    }
+    void this.startApp();
   }
 
   private clearRetry(): void {
@@ -431,6 +493,18 @@ export class ServerRuntime implements StatusSource {
     }
 
     if (this.mode === 'error' && this.lastError) {
+      // "다시 확인"(상태 요청) 때: 설치 표시를 치웠거나 SQLite 파일이 바뀌었으면 기다리지 않고 바로 다시 본다
+      if (!installed) {
+        this.retryOrSetup();
+        if (this.mode !== 'error') return this.status();
+      }
+      if (this.lastError.code === SQLITE_DATA_MISSING && !this.startPromise) {
+        const file = getSettings().sqlitePath.value;
+        if (sqliteFileFingerprint(file) !== this.sqliteFingerprint) {
+          void this.startApp();
+          return { installed, ready: false, state: 'starting' };
+        }
+      }
       return { installed, ready: false, state: 'error', error: { ...this.lastError } };
     }
     return { installed, ready: this.mode === 'ready', state: this.mode };

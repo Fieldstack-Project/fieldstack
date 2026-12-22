@@ -110,3 +110,105 @@ describe('SQLite 설치', () => {
     expect(code).toBe('EXISTING_DATA');
   });
 });
+
+// 설치 표시는 있는데 SQLite 데이터가 없을 때: 빈 DB를 새로 만들지 않고 멈춘다.
+// 리눅스 설치·Docker는 DB_PROVIDER=sqlite 환경변수로 같은 runtime 경로를 탄다 → 두 방식 모두 확인.
+describe.each([
+  { label: '설정 파일로 SQLite', env: false },
+  { label: '환경변수 DB_PROVIDER=sqlite (리눅스·Docker)', env: true },
+])('설치 표시 있음 + SQLite 데이터 없음 — $label', ({ env }) => {
+  const dbFile = () => path.join(h.dataDir, 'db', 'fieldstack.db');
+  const aside = () => path.join(h.tmp, 'aside');
+  /** DB 파일(과 -wal·-shm)을 옆으로 치운다 */
+  const moveDbAway = () => {
+    fs.mkdirSync(aside(), { recursive: true });
+    for (const f of fs.readdirSync(path.dirname(dbFile()))) {
+      fs.renameSync(path.join(path.dirname(dbFile()), f), path.join(aside(), f));
+    }
+  };
+  const restoreDb = () => {
+    for (const f of fs.readdirSync(path.dirname(dbFile()))) fs.rmSync(path.join(path.dirname(dbFile()), f));
+    for (const f of fs.readdirSync(aside())) fs.renameSync(path.join(aside(), f), path.join(path.dirname(dbFile()), f));
+  };
+  // 자동 재시도는 길게 — "다시 확인"(상태 요청)으로 바로 넘어가는지 본다
+  const startSlowRetry = () => h.start({ ...sqliteDeps(), retryDelaysMs: [60_000] });
+
+  async function installThenStop(): Promise<void> {
+    if (env) h.setEnv('DB_PROVIDER', 'sqlite');
+    const s = await h.start(sqliteDeps());
+    const r = await postComplete(s.url, { admin: ADMIN, db: SQLITE_INPUT });
+    expect(r.events.filter((e) => e.status === 'error')).toEqual([]);
+    await s.close();
+  }
+
+  async function expectDataMissing(url: string): Promise<void> {
+    const status = await getJson(url, '/setup/status');
+    expect(status.body.data).toMatchObject({ installed: true, ready: false, state: 'error' });
+    const error = status.body.data?.['error'] as { code: string; hint: string; detail: string };
+    expect(error.code).toBe('SQLITE_DATA_MISSING');
+    expect(error.detail).toBe(dbFile());
+    expect(error.hint).toContain('migrate-data');
+    expect((await getJson(url, '/health/ready')).status).toBe(503);
+    // 새 관리자 등록은 막힘 (설치 마법사가 열리지 않음)
+    const again = await postComplete(url, { admin: { ...ADMIN, email: 'intruder@example.test' }, db: SQLITE_INPUT });
+    expect(again.status).toBe(409);
+    // 설치 표시·설정은 그대로
+    expect(fs.existsSync(path.join(h.dataDir, 'installed.lock'))).toBe(true);
+    expect(fs.existsSync(path.join(h.dataDir, 'fieldstack.config.json'))).toBe(true);
+  }
+
+  it('파일이 없으면 빈 DB를 만들지 않고 멈추고, 파일을 되돌리면 재시작 없이 로그인된다', async () => {
+    await installThenStop();
+    moveDbAway();
+
+    const s = await startSlowRetry();
+    await expectDataMissing(s.url);
+    expect(fs.existsSync(dbFile())).toBe(false); // 빈 DB 파일을 만들지 않음
+    expect(s.runtime.startCount).toBe(0);
+
+    restoreDb();
+    await getJson(s.url, '/setup/status'); // "다시 확인"
+    await waitFor(() => s.runtime.currentMode === 'ready');
+    expect(await login(s.url, ADMIN.email, ADMIN.password)).toBeTruthy();
+    expect(await login(s.url, 'intruder@example.test', ADMIN.password)).toBeNull();
+    expect(s.runtime.startCount).toBe(1);
+  });
+
+  it('계정·설치 기록이 없는 빈 DB 파일도 같은 처리, 되돌리면 재시작 없이 로그인된다', async () => {
+    await installThenStop();
+    moveDbAway();
+    fs.writeFileSync(dbFile(), ''); // 빈 파일
+
+    const s = await startSlowRetry();
+    await expectDataMissing(s.url);
+    expect((await getJson(s.url, '/setup/status')).body.data?.['state']).toBe('error'); // 그대로면 그대로
+    // 마이그레이션도 돌리지 않음 (빈 DB에 표를 만들지 않음)
+    const { SqliteProvider } = await import('@fieldstack/core');
+    const probe = new SqliteProvider({ connectionString: dbFile() });
+    await probe.connect();
+    expect(await probe.query("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([]);
+    await probe.disconnect();
+
+    restoreDb();
+    await getJson(s.url, '/setup/status');
+    await waitFor(() => s.runtime.currentMode === 'ready');
+    expect(await login(s.url, ADMIN.email, ADMIN.password)).toBeTruthy();
+  });
+
+  it('의도한 새 설치: 설치 표시와 설정 파일을 치우면 설치 화면이 열린다', async () => {
+    await installThenStop();
+    moveDbAway();
+    const s = await startSlowRetry();
+    await expectDataMissing(s.url);
+
+    // 설치 표시만 치우면 설정 파일의 설치 기록 때문에 "복구 필요"로 막힘
+    fs.renameSync(path.join(h.dataDir, 'installed.lock'), path.join(aside(), 'installed.lock'));
+    expect((await getJson(s.url, '/setup/status')).body.data?.['state']).toBe('recovery_needed');
+    fs.renameSync(path.join(h.dataDir, 'fieldstack.config.json'), path.join(aside(), 'fieldstack.config.json'));
+    expect((await getJson(s.url, '/setup/status')).body.data?.['state']).toBe('setup');
+
+    const r = await postComplete(s.url, { admin: { ...ADMIN, email: 'fresh@example.test' }, db: SQLITE_INPUT });
+    expect(r.events.filter((e) => e.status === 'error')).toEqual([]);
+    expect(await login(s.url, 'fresh@example.test', ADMIN.password)).toBeTruthy();
+  });
+});

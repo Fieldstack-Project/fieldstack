@@ -167,3 +167,35 @@ export function recoveryGuide(evidence: Evidence[], paths: DataPaths): string[] 
   );
   return steps;
 }
+
+// ── "설치 표시 있음 + SQLite 데이터 없음" ───────────────────────
+//
+// 설치 표시(installed.lock)는 있는데 SQLite 파일이 없거나, 파일은 있어도 사용자·설치 기록이 없는 빈 DB.
+// 그대로 열면 빈 DB로 "설치됨·준비됨"이 되어 아무도 로그인할 수 없고, 오너는 데이터가 사라진 줄 모른다.
+// 그래서 앱을 시작하지 않고 오류 화면(설치 마법사도 열지 않음)에 이유와 할 일을 보여 준다.
+
+export const SQLITE_DATA_MISSING = 'SQLITE_DATA_MISSING';
+
+export function sqliteDataMissing(
+  reason: 'missing' | 'empty',
+  file: string,
+  paths: DataPaths,
+): { code: string; message: string; hint: string; detail: string; retryable: boolean } {
+  const lockFile = path.join(paths.root, 'installed.lock');
+  return {
+    code: SQLITE_DATA_MISSING,
+    message:
+      reason === 'missing'
+        ? '설치 기록은 있는데 SQLite DB 파일이 없습니다. 빈 DB를 새로 만들지 않고 멈췄습니다.'
+        : '설치 기록은 있는데 SQLite DB에 계정·설치 기록이 없습니다(빈 DB). 앱을 시작하지 않고 멈췄습니다.',
+    hint: [
+      '아무것도 지우거나 바꾸지 않았습니다.',
+      `1) 백업에서 DB 파일을 ${file} 에 되돌려 놓으세요. 파일이 바뀌면 "다시 확인"을 누르거나 기다리면 재시작 없이 로그인 화면으로 갑니다.`,
+      `2) 데이터 폴더(${paths.root}, FIELDSTACK_DATA_DIR)와 SQLITE_PATH가 원래 쓰던 곳이 맞는지 확인하세요.`,
+      '3) 예전 버전에서 올라왔다면 서버를 멈추고 이전 도구로 옮기세요: `pnpm fieldstack migrate-data --dry-run` (리눅스 설치는 `sudo fieldstack migrate-data --dry-run --from <예전 폴더>`, Docker는 README의 "예전 버전에서 업데이트할 때").',
+      `4) 정말 처음부터 새로 설치하려면, 데이터 폴더를 백업한 뒤 설치 표시(${lockFile})와 설정 파일(${paths.configFile})을 다른 곳으로 옮기고 "다시 확인"을 누르세요. 설치 화면이 열립니다.`,
+    ].join(' '),
+    detail: file,
+    retryable: true,
+  };
+}
