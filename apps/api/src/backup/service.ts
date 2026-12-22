@@ -258,7 +258,9 @@ export function pruneBackups(backupDir: string, retention: BackupSettings['reten
   return removed;
 }
 
-/** 꺼진 서버·실패가 남긴 .partial 정리 (1시간 넘은 것만) */
+const TMP_PREFIX = '.backup-tmp-';
+
+/** 꺼진 서버·실패가 남긴 .partial·임시 폴더 정리 (1시간 넘은 것만) */
 function removeStalePartials(backupDir: string, now: Date): void {
   let names: string[] = [];
   try {
@@ -267,7 +269,7 @@ function removeStalePartials(backupDir: string, now: Date): void {
     return;
   }
   for (const name of names) {
-    if (!name.endsWith(PARTIAL_SUFFIX) && !name.startsWith('.tmp-')) continue;
+    if (!name.endsWith(PARTIAL_SUFFIX) && !name.startsWith('.tmp-') && !name.startsWith(TMP_PREFIX)) continue;
     const p = path.join(backupDir, name);
     try {
       if (now.getTime() - fs.statSync(p).mtimeMs > 3_600_000) fs.rmSync(p, { recursive: true, force: true });
@@ -436,16 +438,22 @@ export async function createBackup(ctx: BackupContext, trigger: BackupTrigger): 
   const name = `fieldstack-backup-${id}.tar.gz`;
   const finalFile = path.join(ctx.backupDir, name);
   const partial = `${finalFile}${PARTIAL_SUFFIX}`;
-  const tmpDir = path.join(ctx.backupDir, `.tmp-${id}`);
+  // DB 사본은 데이터 폴더(로컬 디스크)에 만든다 — 백업 폴더가 NAS·네트워크 경로면 SQLite 잠금이 되지 않음
+  const tmpDir = path.join(ctx.paths.root, `${TMP_PREFIX}${id}`);
   const warnings: string[] = [];
 
   try {
     fs.mkdirSync(ctx.backupDir, { recursive: true, mode: 0o700 });
-    fs.mkdirSync(tmpDir, { mode: 0o700 });
   } catch (err) {
     throw fsFailure(err, ctx.backupDir);
   }
+  try {
+    fs.mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+  } catch (err) {
+    throw fsFailure(err, ctx.paths.root);
+  }
   removeStalePartials(ctx.backupDir, started);
+  removeStalePartials(ctx.paths.root, started);
 
   let writer: TarGzWriter | null = null;
   let snapshotDb: DbProvider | null = null;
