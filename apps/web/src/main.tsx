@@ -139,10 +139,19 @@ function App() {
   const [loginLockedUntil, setLoginLockedUntil] = useState<number | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  const MAX_LOGIN_ATTEMPTS = 5;
-  const LOCKOUT_MS = 30 * 60 * 1000; // 30분
-
+  // 시도 횟수 제한은 서버가 한다 (연속 5번 틀리면 잠김). 잠기면 서버가 429와 남은 시간을 준다.
   const isLocked = loginLockedUntil !== null && Date.now() < loginLockedUntil;
+
+  // 서버가 알려 준 잠금 시간이 지나면 다시 입력할 수 있게
+  useEffect(() => {
+    if (loginLockedUntil === null) return;
+    const left = loginLockedUntil - Date.now();
+    const id = setTimeout(() => {
+      setLoginLockedUntil(null);
+      setLoginAttempts(0);
+    }, Math.max(0, left));
+    return () => clearTimeout(id);
+  }, [loginLockedUntil]);
   const [currentUser, setCurrentUser] = useState<{ email: string } | null>(
     () => {
       const email = sessionStorage.getItem(SS.email);
@@ -329,6 +338,7 @@ function App() {
           challengeId: string;
           userId: string;
         };
+        retryAfterSeconds?: number;
       };
 
       const res = await fetch("/auth/login", {
@@ -338,15 +348,14 @@ function App() {
       });
       const json = await res.json() as LoginResponse;
 
+      if (res.status === 429) {
+        setLoginLockedUntil(Date.now() + (json.retryAfterSeconds ?? 60) * 1000);
+        setLoginError(null);
+        return;
+      }
       if (!res.ok || !json.success) {
-        const next = loginAttempts + 1;
-        setLoginAttempts(next);
-        if (next >= MAX_LOGIN_ATTEMPTS) {
-          setLoginLockedUntil(Date.now() + LOCKOUT_MS);
-          setLoginError(null);
-        } else {
-          setLoginError(t('login.errors.invalidCredentials'));
-        }
+        setLoginAttempts(loginAttempts + 1);
+        setLoginError(t('login.errors.invalidCredentials'));
         return;
       }
 
@@ -395,6 +404,10 @@ function App() {
       });
       const json = await res.json() as TotpResponse;
 
+      if (res.status === 429) {
+        setOtpApiError(json.error ?? "시도가 너무 많습니다. 잠시 뒤에 다시 시도하세요.");
+        return;
+      }
       if (!res.ok || !json.success) {
         setOtpApiError("인증 코드가 올바르지 않습니다.");
         return;

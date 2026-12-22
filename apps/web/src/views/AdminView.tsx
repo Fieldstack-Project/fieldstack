@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, type ChangeEvent, type FormEvent } from "react";
 
 import { Button, Checkbox, FormField, Input, Modal, PinInput, Select } from "@fieldstack/controls";
+import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, isValidAdminPin } from "@fieldstack/core/browser";
 
 import "../styles/admin.css";
 
@@ -506,8 +507,8 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
   const handleDeleteSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!deleteTarget || deleteSubmitting) return;
-    if (deletePin.length < 4) {
-      setDeleteError("PIN 4자리 이상 입력하세요.");
+    if (deletePin.length < ADMIN_PIN_POLICY.minLength) {
+      setDeleteError(`PIN을 ${ADMIN_PIN_POLICY.minLength}자리 이상 입력하세요.`);
       return;
     }
     setDeleteSubmitting(true);
@@ -688,7 +689,7 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
   const handlePinChange = async (e: FormEvent) => {
     e.preventDefault();
     if (isPinChanging) return;
-    if (newPin.length < 4) { setPinError("새 PIN은 4자리 이상이어야 합니다."); return; }
+    if (!isValidAdminPin(newPin)) { setPinError("새 PIN은 숫자 4~6자리여야 합니다."); return; }
     if (newPin !== confirmPin) { setPinError("새 PIN이 일치하지 않습니다."); setConfirmPin(""); return; }
     setIsPinChanging(true);
     setPinError("");
@@ -1056,14 +1057,14 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                   이 작업은 되돌릴 수 없습니다.
                 </p>
                 <FormField label="관리자 PIN 확인">
-                  <PinInput length={4} value={deletePin}
+                  <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={deletePin}
                     onChange={(v: string) => { setDeletePin(v); setDeleteError(null); }} />
                 </FormField>
                 {deleteError && <p className="admin-pin-error" role="alert">{deleteError}</p>}
                 <div className="admin-modal-actions">
                   <Button size="sm" type="button" onClick={closeDelete}>취소</Button>
                   <Button size="sm" variant="danger" type="submit"
-                    disabled={deletePin.length < 4 || deleteSubmitting} loading={deleteSubmitting}>
+                    disabled={deletePin.length < ADMIN_PIN_POLICY.minLength || deleteSubmitting} loading={deleteSubmitting}>
                     삭제
                   </Button>
                 </div>
@@ -1233,8 +1234,8 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                 <div className="admin-reset-zone-info">
                   <p className="admin-reset-zone-title">부분 초기화</p>
                   <p className="admin-reset-zone-desc">
-                    공유 링크 등 데이터를 삭제합니다.<br />
-                    계정·설정·whitelist는 유지됩니다.
+                    공유 링크와 공유 링크 열람 기록만 지웁니다.<br />
+                    계정·설정·허용 목록·모듈 데이터(가계부·구독 등)는 그대로입니다.
                   </p>
                 </div>
                 {resetPhase === "idle" && (
@@ -1247,7 +1248,7 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
               {resetPhase === "p-confirm" && (
                 <div className="admin-reset-confirm">
                   <p className="admin-reset-confirm-text">
-                    공유 링크 데이터가 모두 삭제됩니다.<br />계속하시겠습니까?
+                    공유 링크와 열람 기록이 모두 삭제됩니다.<br />계속하시겠습니까?
                   </p>
                   <div className="admin-reset-actions">
                     <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
@@ -1263,13 +1264,13 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                 <div className="admin-reset-confirm">
                   <form onSubmit={handlePartialResetSubmit} noValidate style={{ display: "grid", gap: "10px" }}>
                     <FormField label="관리자 PIN 확인" htmlFor="reset-p-pin">
-                      <PinInput length={4} value={resetPin}
+                      <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={resetPin}
                         onChange={(v: string) => { setResetPin(v); setResetPinError(""); }} />
                     </FormField>
                     {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
                     <div className="admin-reset-actions">
                       <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
-                      <Button size="sm" variant="primary" type="submit" disabled={resetPin.length < 4}>
+                      <Button size="sm" variant="primary" type="submit" disabled={resetPin.length < ADMIN_PIN_POLICY.minLength}>
                         초기화 실행
                       </Button>
                     </div>
@@ -1298,8 +1299,8 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                   <div className="admin-reset-zone-info">
                     <p className="admin-reset-zone-title">완전 초기화</p>
                     <p className="admin-reset-zone-desc">
-                      모든 데이터·계정·설정이 삭제됩니다.<br />
-                      앱이 최초 설치 상태로 돌아갑니다.
+                      모든 계정·설정과 모듈 데이터(가계부·구독 등)가 DB에서 삭제됩니다.<br />
+                      앱이 최초 설치 상태로 돌아갑니다. 데이터 폴더의 파일(영수증 등 업로드)은 지우지 않습니다.
                     </p>
                   </div>
                   {resetPhase === "idle" && (
@@ -1328,7 +1329,7 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                   <div className="admin-reset-confirm">
                     <p className="admin-reset-confirm-text">
                       <strong>이 작업은 되돌릴 수 없습니다.</strong><br />
-                      서버는 Setup 모드로 재시작됩니다.<br />
+                      서버를 다시 켜지 않고 바로 설치 화면으로 돌아갑니다.<br />
                       정말 진행하시겠습니까?
                     </p>
                     <div className="admin-reset-actions">
@@ -1345,13 +1346,13 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
                   <div className="admin-reset-confirm">
                     <form onSubmit={handleFactoryResetSubmit} noValidate style={{ display: "grid", gap: "10px" }}>
                       <FormField label="관리자 PIN 입력" htmlFor="reset-f-pin">
-                        <PinInput length={4} value={resetPin}
+                        <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={resetPin}
                           onChange={(v: string) => { setResetPin(v); setResetPinError(""); }} />
                       </FormField>
                       {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
                       <div className="admin-reset-actions">
                         <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
-                        <Button size="sm" variant="danger" type="submit" disabled={resetPin.length < 4}>
+                        <Button size="sm" variant="danger" type="submit" disabled={resetPin.length < ADMIN_PIN_POLICY.minLength}>
                           완전 초기화 실행
                         </Button>
                       </div>
@@ -1383,26 +1384,27 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
               <div className="admin-pin-success">
                 <p className="admin-pin-success-icon" aria-hidden="true">✓</p>
                 <p className="admin-pin-success-title">PIN이 변경되었습니다</p>
-                <p className="admin-pin-success-desc">다음 로그인 시 새 PIN을 사용합니다.</p>
+                <p className="admin-pin-success-desc">다음 PIN 확인부터 새 PIN을 사용합니다.</p>
                 <Button size="sm" type="button" onClick={resetPinForm}>다시 변경</Button>
               </div>
             ) : (
               <form className="admin-pin-form" onSubmit={handlePinChange} noValidate>
                 <FormField label="현재 PIN" htmlFor="pin-current">
-                  <PinInput length={4} value={currentPin}
+                  <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={currentPin}
                     onChange={(val: string) => { setCurrentPin(val); setPinError(""); }} />
                 </FormField>
                 <FormField label="새 PIN" htmlFor="pin-new">
-                  <PinInput length={4} value={newPin}
+                  <PinInput length={ADMIN_PIN_POLICY.maxLength} value={newPin}
                     onChange={(val: string) => { setNewPin(val); setPinError(""); }} />
                 </FormField>
+                <p className="admin-pin-hint">{ADMIN_PIN_HINT}. 5번 연속 틀리면 잠시 잠깁니다.</p>
                 <FormField label="새 PIN 확인" htmlFor="pin-confirm">
-                  <PinInput length={4} value={confirmPin}
+                  <PinInput length={ADMIN_PIN_POLICY.maxLength} value={confirmPin}
                     onChange={(val: string) => { setConfirmPin(val); setPinError(""); }} />
                 </FormField>
                 {pinError && <p className="admin-pin-error" role="alert">{pinError}</p>}
                 <Button variant="primary" type="submit"
-                  disabled={currentPin.length < 4 || newPin.length < 4 || confirmPin.length < 4 || isPinChanging}
+                  disabled={currentPin.length < ADMIN_PIN_POLICY.minLength || newPin.length < ADMIN_PIN_POLICY.minLength || confirmPin.length < ADMIN_PIN_POLICY.minLength || isPinChanging}
                   loading={isPinChanging}>
                   PIN 변경
                 </Button>

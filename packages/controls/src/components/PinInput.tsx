@@ -1,7 +1,8 @@
 import { useRef } from 'react';
 
 export interface PinInputProps {
-  length?: 4 | 6;
+  /** 최대 자릿수 (숫자만 받음). 관리자 PIN은 새로 정할 때 6, 확인할 때 12 */
+  length?: number;
   value: string;
   onChange: (value: string) => void;
   error?: string;

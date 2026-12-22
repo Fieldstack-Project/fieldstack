@@ -1,5 +1,7 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 
+import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, isValidAdminPin } from "@fieldstack/core/browser";
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type DbProvider = "postgres" | "sqlite";
@@ -383,8 +385,8 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     if (form.password !== form.confirmPassword) {
       next.confirmPassword = "비밀번호가 일치하지 않습니다.";
     }
-    if (!form.pin || form.pin.length < 4 || form.pin.length > 12 || !/^\d+$/.test(form.pin)) {
-      next.pin = "PIN은 숫자 4~12자리여야 합니다.";
+    if (!isValidAdminPin(form.pin)) {
+      next.pin = "PIN은 숫자 4~6자리여야 합니다.";
     }
     if (form.dbProvider === "postgres" && !connOk) {
       if (!form.postgresUrl) {
@@ -467,13 +469,13 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
             className={`setup-input${errors.pin ? " error" : ""}`}
             value={form.pin}
             onChange={(e: ChangeEvent<HTMLInputElement>) => set("pin", e.target.value.replace(/\D/g, ""))}
-            placeholder="숫자 4~12자리"
-            maxLength={12}
+            placeholder="숫자 4~6자리"
+            maxLength={ADMIN_PIN_POLICY.maxLength}
             autoComplete="new-password"
           />
           {errors.pin
             ? <span className="setup-input-error">{errors.pin}</span>
-            : <span className="setup-input-hint">관리자 기능 접근 시 추가 인증에 사용됩니다.</span>}
+            : <span className="setup-input-hint">{ADMIN_PIN_HINT}. 관리자 기능을 쓸 때 한 번 더 확인하는 데 씁니다.</span>}
         </div>
       </div>
 

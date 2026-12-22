@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, Modal, PinInput } from "@fieldstack/controls";
+import { ADMIN_PIN_POLICY } from "@fieldstack/core/browser";
 
 import { apiFetch } from "../lib/apiFetch";
 
-const MAX_ATTEMPTS = 5;
-const LOCKOUT_SECONDS = 300; // 5분
+// 시도 횟수 제한은 서버가 한다 (연속 5번 틀리면 잠김, 잠금 시간은 점점 늘어남).
+// 잠기면 서버가 429와 남은 시간(retryAfterSeconds)을 알려 주고, 화면은 그 시간을 센다.
 
 interface AdminPinModalProps {
   onVerified: () => void;
@@ -15,7 +16,6 @@ interface AdminPinModalProps {
 export function AdminPinModal({ onVerified, onClose }: AdminPinModalProps) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
-  const [attempts, setAttempts] = useState(0);
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const [remaining, setRemaining] = useState(0);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -27,7 +27,6 @@ export function AdminPinModal({ onVerified, onClose }: AdminPinModalProps) {
       const left = Math.ceil((lockedUntil - Date.now()) / 1000);
       if (left <= 0) {
         setLockedUntil(null);
-        setAttempts(0);
         setError("");
         setRemaining(0);
       } else {
@@ -43,7 +42,7 @@ export function AdminPinModal({ onVerified, onClose }: AdminPinModalProps) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (isLocked || pin.length < 4 || isVerifying) return;
+    if (isLocked || pin.length < ADMIN_PIN_POLICY.minLength || isVerifying) return;
 
     setIsVerifying(true);
     try {
@@ -58,16 +57,15 @@ export function AdminPinModal({ onVerified, onClose }: AdminPinModalProps) {
         return;
       }
 
-      const next = attempts + 1;
-      setAttempts(next);
       setPin("");
-
-      if (next >= MAX_ATTEMPTS) {
-        const until = Date.now() + LOCKOUT_SECONDS * 1000;
-        setLockedUntil(until);
-        setError(`PIN ${MAX_ATTEMPTS}회 오류 — 5분간 잠금`);
+      const json = await res.json().catch(() => ({})) as { error?: string; retryAfterSeconds?: number };
+      if (res.status === 429 && json.retryAfterSeconds) {
+        setLockedUntil(Date.now() + json.retryAfterSeconds * 1000);
+        setError("PIN을 너무 많이 틀려 잠시 잠겼습니다");
+      } else if (res.status === 403) {
+        setError("PIN이 올바르지 않습니다.");
       } else {
-        setError(`PIN이 올바르지 않습니다. (${next}/${MAX_ATTEMPTS})`);
+        setError(json.error ?? "PIN을 확인하지 못했습니다.");
       }
     } catch {
       setError("서버 연결 오류. 다시 시도해주세요.");
@@ -90,7 +88,7 @@ export function AdminPinModal({ onVerified, onClose }: AdminPinModalProps) {
             variant="primary"
             type="submit"
             form="pin-form"
-            disabled={pin.length < 4 || isLocked || isVerifying}
+            disabled={pin.length < ADMIN_PIN_POLICY.minLength || isLocked || isVerifying}
             loading={isVerifying}
           >
             확인
@@ -105,16 +103,23 @@ export function AdminPinModal({ onVerified, onClose }: AdminPinModalProps) {
 
       <form id="pin-form" onSubmit={handleSubmit} noValidate>
         <PinInput
-          length={4}
+          length={ADMIN_PIN_POLICY.legacyMaxLength}
           value={pin}
           onChange={(val: string) => {
             setPin(val);
             if (!isLocked) setError("");
           }}
           disabled={isLocked || isVerifying}
-          error={error ? (isLocked ? `${error} — ${remaining}초 후 재시도 가능` : error) : undefined}
+          error={error ? (isLocked ? `${error} — ${formatRemaining(remaining)} 뒤에 다시 할 수 있습니다` : error) : undefined}
         />
       </form>
     </Modal>
   );
+}
+
+function formatRemaining(seconds: number): string {
+  if (seconds < 60) return `${seconds}초`;
+  const m = Math.floor(seconds / 60);
+  const sec = seconds % 60;
+  return sec > 0 ? `${m}분 ${sec}초` : `${m}분`;
 }
