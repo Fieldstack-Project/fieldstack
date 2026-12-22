@@ -5,6 +5,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 
 import { resolveSqlitePath } from '../config/data-paths';
 import { getSettings } from '../config/settings';
+import { NewPinSchema } from '../security/admin-pin';
 import { classifyDbError } from '../setup/db-errors';
 import {
   CONTAINER_NAME,
@@ -41,7 +42,7 @@ const SetupCompleteBody = z.object({
   admin: z.object({
     email: z.string().email(),
     password: z.string().min(8),
-    pin: z.string().min(4).max(12),
+    pin: NewPinSchema,
   }),
   db: DbTestBody,
   options: z

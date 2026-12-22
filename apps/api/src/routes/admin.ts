@@ -4,7 +4,10 @@ import { z } from 'zod';
 import { requireAdmin } from '../middleware/require-admin';
 import { getSettingSources } from '../config/settings';
 import { log } from '../middleware/logger';
+import { resolveModulesDir } from '../modules-dir';
+import { checkAdminPin, NewPinSchema, PinInputSchema } from '../security/admin-pin';
 import { clearConfig, clearInstalled, getInstallState } from '../setup/mode';
+import { dropAllTables, PARTIAL_RESET_TABLES } from '../setup/reset-tables';
 import { tunnelManager } from '../tunnel/cloudflare-tunnel';
 import type { AppServices } from '../app';
 
@@ -12,17 +15,21 @@ import type { AppServices } from '../app';
 export interface AdminHooks {
   /** 완전 초기화 뒤: 같은 프로세스에서 설치 모드로 돌아간다 */
   onFactoryReset?: () => void | Promise<void>;
+  /** 모듈 폴더 (완전 초기화 때 모듈 표 이름을 찾는 곳, 기본: resolveModulesDir()) */
+  modulesDir?: string;
 }
+
+const WRONG_PIN = { status: 403, error: 'PIN이 올바르지 않습니다.' };
 
 // ── 입력 스키마 ───────────────────────────────────────────────
 
 const ResetBody = z.object({
-  pin: z.string().min(4),
+  pin: PinInputSchema,
 });
 
 const ChangePinBody = z.object({
-  currentPin: z.string().min(4),
-  newPin: z.string().min(4),
+  currentPin: PinInputSchema,
+  newPin: NewPinSchema,
 });
 
 const CreateUserBody = z.object({
@@ -41,7 +48,7 @@ const PatchUserBody = z
   });
 
 const DeleteUserBody = z.object({
-  pin: z.string().min(4),
+  pin: PinInputSchema,
 });
 
 const WhitelistAddBody = z.object({
@@ -55,32 +62,6 @@ const WhitelistPatchBody = z.object({
 });
 
 const UuidParam = z.string().uuid();
-
-// ── 완전 초기화: 삭제할 테이블 목록 (FK 의존성 역순) ──────────
-
-// user_modules가 users를 참조하므로 users보다 먼저 지워야 한다 (빠뜨리면 PostgreSQL에서 users 삭제가
-// 조용히 실패해 예전 계정이 남고, 다시 설치할 때 관리자가 둘이 될 수 있었다).
-// 기능 모듈 테이블(ledger_* 등)은 지우지 않는다 (예전과 같음 — 단계 4 보고 참고).
-const ALL_TABLES = [
-  'user_modules',
-  'scheduler_logs',
-  'exchange_rates',
-  'shared_link_logs',
-  'shared_links',
-  'system_settings',
-  'password_recovery_tokens',
-  'totp_challenges',
-  'totp_credentials',
-  'sessions',
-  'whitelist_rules',
-  'admin_pin',
-  'users',
-  '_migrations',
-];
-
-// ── 부분 초기화: 데이터 테이블만 삭제 (계정·설정 유지) ──────────
-
-const DATA_TABLES = ['shared_link_logs', 'shared_links'];
 
 // ── 라우터 팩토리 ──────────────────────────────────────────────
 
@@ -238,11 +219,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     const requesterId = req.auth!.userId;
 
     try {
-      const pinOk = await services.adminPin.verifyPin(parsed.data.pin);
-      if (!pinOk) {
-        res.status(403).json({ success: false, error: 'PIN이 올바르지 않습니다.' });
-        return;
-      }
+      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
 
       if (targetId === requesterId) {
         res.status(400).json({ success: false, error: '본인 계정은 삭제할 수 없습니다.' });
@@ -337,8 +314,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   /**
    * POST /admin/change-pin — 관리자 PIN 변경
    *
-   * 현재 PIN 검증 후 새 PIN으로 교체한다.
-   * rotatePin()이 내부에서 현재 PIN 검증 + setPin을 원자적으로 처리한다.
+   * 현재 PIN 검증(시도 제한) 후 새 PIN(숫자 4~6자리)으로 교체한다.
    */
   router.post('/change-pin', adminGuard, async (req, res) => {
     const parsed = ChangePinBody.safeParse(req.body);
@@ -348,12 +324,12 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     }
 
     try {
-      await services.adminPin.rotatePin(parsed.data.currentPin, parsed.data.newPin);
+      if (!(await checkAdminPin(services, req, res, parsed.data.currentPin, { status: 403, error: '현재 PIN이 올바르지 않습니다.' }))) return;
+      await services.adminPin.setPin(parsed.data.newPin);
+      log.info('admin', 'admin PIN changed');
       res.json({ success: true });
     } catch (err) {
-      const msg = (err as Error).message;
-      const status = msg.includes('incorrect') ? 403 : 500;
-      res.status(status).json({ success: false, error: msg });
+      res.status(500).json({ success: false, error: (err as Error).message });
     }
   });
 
@@ -371,19 +347,18 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       return;
     }
 
-    const pinOk = await services.adminPin.verifyPin(parsed.data.pin);
-    if (!pinOk) {
-      res.status(403).json({ success: false, error: 'PIN이 올바르지 않습니다.' });
-      return;
+    try {
+      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
     }
-
-    res.json({ success: true });
   });
 
   /**
    * POST /admin/factory-reset — 완전 초기화
    *
-   * Core 테이블 삭제 → installed.lock + 설정 파일의 설치 값 제거
+   * 모듈 표(가계부·구독 등) → Core 표 삭제 → installed.lock + 설정 파일의 설치 값 제거
    * → 응답 뒤 같은 프로세스에서 설치 모드로 전환 (재시작 없음)
    *
    * 필수: 관리자 + 관리자 PIN
@@ -395,10 +370,11 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       return;
     }
 
-    // PIN 검증
-    const pinOk = await services.adminPin.verifyPin(parsed.data.pin);
-    if (!pinOk) {
-      res.status(403).json({ success: false, error: 'PIN이 올바르지 않습니다.' });
+    // PIN 검증 (시도 제한)
+    try {
+      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
       return;
     }
 
@@ -414,16 +390,11 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     }
 
     try {
-      const db = services.db;
-
-      // 모든 테이블 삭제 — 오류가 나도 나머지 계속 진행
-      for (const table of ALL_TABLES) {
-        try {
-          await db.query(`DROP TABLE IF EXISTS "${table}"`);
-        } catch {
-          // 테이블 부재 또는 권한 문제 → 무시하고 다음 테이블로
-        }
-      }
+      // 모듈 표 → Core 표 순서로 모두 삭제 — 하나가 실패해도 나머지는 계속 (실패한 표는 로그·응답에 남김)
+      const { dropped, failed } = await dropAllTables(services.db, hooks.modulesDir ?? resolveModulesDir());
+      log.warn('admin', `factory reset: ${dropped.length} table(s) dropped`, {
+        failed: failed.map((f) => f.table),
+      });
 
       // lock + config 삭제 → Setup 모드로 복귀
       clearInstalled();
@@ -431,7 +402,10 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
 
       res.json({
         success: true,
-        data: { message: '완전 초기화 완료. 설치 화면으로 돌아갑니다.' },
+        data: {
+          message: '완전 초기화 완료. 설치 화면으로 돌아갑니다.',
+          ...(failed.length > 0 ? { failedTables: failed.map((f) => f.table) } : {}),
+        },
       });
 
       // 응답을 보낸 뒤 설치 모드로 전환 (재시작 없음)
@@ -448,8 +422,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   /**
    * POST /admin/partial-reset — 부분 초기화
    *
-   * 공유 링크 등 데이터 테이블만 삭제.
-   * 사용자 계정·화이트리스트·관리자 PIN·시스템 설정은 유지.
+   * 공유 링크와 공유 링크 열람 기록만 비운다.
+   * 사용자 계정·허용 목록·관리자 PIN·시스템 설정·모듈 데이터(가계부·구독 등)는 유지.
    * installed.lock은 유지되므로 앱 모드가 그대로 계속된다.
    *
    * 필수: 관리자 + 관리자 PIN
@@ -461,10 +435,11 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       return;
     }
 
-    // PIN 검증
-    const pinOk = await services.adminPin.verifyPin(parsed.data.pin);
-    if (!pinOk) {
-      res.status(403).json({ success: false, error: 'PIN이 올바르지 않습니다.' });
+    // PIN 검증 (시도 제한)
+    try {
+      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
       return;
     }
 
@@ -472,7 +447,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       const db = services.db;
 
       // 데이터 테이블만 비움 — 계정·설정 테이블은 건드리지 않음
-      for (const table of DATA_TABLES) {
+      for (const table of PARTIAL_RESET_TABLES) {
         try {
           await db.query(`DELETE FROM "${table}"`);
         } catch {

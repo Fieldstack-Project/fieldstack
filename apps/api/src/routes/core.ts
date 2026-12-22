@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { AppServices } from '../app';
 import { convertAmount, getLatestRate, getRateForDate } from '../exchange-rate/service';
+import { requireAdmin } from '../middleware/require-admin';
 import { requireAuth } from '../middleware/require-auth';
 import { ModuleRegistry, reloadModules } from '../module-registry';
 import { resolveModulesDir } from '../modules-dir';
@@ -15,9 +16,11 @@ const MODULES_DIR = resolveModulesDir();
 export function createCoreRouter(services: AppServices): Router {
   const router = Router();
   const auth = requireAuth(services.jwtManager);
+  // 서버 전체에 영향을 주는 모듈 작업(다시 읽기·설치)은 관리자만. 자기 모듈 켜기/끄기는 로그인만.
+  const adminGuard = requireAdmin(services.jwtManager, services.userAuth);
 
   /**
-   * GET /core/modules — 현재 등록된 모듈 목록 반환 (어드민 전용)
+   * GET /core/modules — 현재 등록된 모듈 목록 반환 (읽기 전용, 로그인만 필요)
    *
    * 레지스트리에 실제로 로드된 모듈만 반환한다.
    * 설치는 됐지만 비활성화(enabled: false)된 모듈은 포함되지 않는다.
@@ -34,13 +37,13 @@ export function createCoreRouter(services: AppServices): Router {
   });
 
   /**
-   * POST /core/modules/reload — modules/ 디렉터리 재스캔 후 레지스트리 갱신 (어드민 전용)
+   * POST /core/modules/reload — modules/ 디렉터리 재스캔 후 레지스트리 갱신 (관리자만)
    *
    * - 새로 추가된 모듈(module.json enabled: true): 레지스트리에 등록
    * - 삭제되거나 disabled된 모듈: 레지스트리에서 해제
    * - 이미 등록된 모듈: 변경 없음 (라우터 코드 핫리로드는 서버 재시작 필요)
    */
-  router.post('/modules/reload', auth, async (_req, res) => {
+  router.post('/modules/reload', adminGuard, async (_req, res) => {
     try {
       const { added, removed } = await reloadModules(MODULES_DIR, services);
       res.json({
@@ -139,12 +142,12 @@ export function createCoreRouter(services: AppServices): Router {
   });
 
   /**
-   * POST /core/modules/:name/install — 모듈 설치
+   * POST /core/modules/:name/install — 모듈 설치 (관리자만 — 모든 사용자에게 모듈을 다시 읽어 등록함)
    *
    * 레지스트리에 모듈을 등록하고 설치한 유저의 user_modules 레코드를 생성한다.
    * 현재는 modules/ 디렉터리에 이미 파일이 있어야 한다 (마켓플레이스 다운로드 미구현).
    */
-  router.post('/modules/:name/install', auth, async (req, res) => {
+  router.post('/modules/:name/install', adminGuard, async (req, res) => {
     const { name } = z.object({ name: z.string().min(1) }).parse(req.params);
 
     try {

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { isEmail, isNonEmpty, isStrongPassword, validatePassword } from "./validation";
+import {
+  isAdminPinInput,
+  isEmail,
+  isNonEmpty,
+  isStrongPassword,
+  isValidAdminPin,
+  validatePassword,
+} from "./validation";
 
 describe("validation utils", () => {
   it("validates non-empty values", () => {
@@ -66,5 +73,26 @@ describe("validation utils", () => {
   it("isStrongPassword returns boolean based on validatePassword", () => {
     expect(isStrongPassword("Fieldstack@1234")).toBe(true);
     expect(isStrongPassword("weak")).toBe(false);
+  });
+});
+
+describe("admin PIN policy", () => {
+  it("새 PIN은 숫자 4·5·6자리만", () => {
+    expect(isValidAdminPin("1234")).toBe(true);
+    expect(isValidAdminPin("12345")).toBe(true);
+    expect(isValidAdminPin("123456")).toBe(true);
+    expect(isValidAdminPin("123")).toBe(false);
+    expect(isValidAdminPin("1234567")).toBe(false);
+    expect(isValidAdminPin("12a4")).toBe(false);
+    expect(isValidAdminPin(" 1234")).toBe(false);
+    expect(isValidAdminPin("")).toBe(false);
+  });
+
+  it("확인 입력은 예전 긴 PIN(최대 12자리)도 받지만 숫자만", () => {
+    expect(isAdminPinInput("1234")).toBe(true);
+    expect(isAdminPinInput("123456789012")).toBe(true);
+    expect(isAdminPinInput("123")).toBe(false);
+    expect(isAdminPinInput("1234567890123")).toBe(false);
+    expect(isAdminPinInput("abcd")).toBe(false);
   });
 });

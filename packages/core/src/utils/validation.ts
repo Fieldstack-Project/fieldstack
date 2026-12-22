@@ -53,3 +53,28 @@ export function validatePassword(value: string): PasswordValidationResult {
 export function isStrongPassword(value: string): boolean {
   return validatePassword(value).valid;
 }
+
+// ─── Admin PIN Policy ─────────────────────────────────────────
+/**
+ * 관리자 PIN 규칙.
+ * - 새로 정하거나 바꿀 때: 숫자 4~6자리 (길수록 안전)
+ * - 확인할 때: 숫자 4~12자리까지 받는다. 예전 설치 마법사가 4~12자리를 받았기 때문에,
+ *   그때 정한 PIN도 다시 정하지 않고 계속 쓸 수 있게 한다.
+ */
+export const ADMIN_PIN_POLICY = {
+  minLength: 4,
+  maxLength: 6,
+  legacyMaxLength: 12,
+} as const;
+
+export const ADMIN_PIN_HINT = '숫자 4~6자리 (길수록 안전합니다)';
+
+/** 새 PIN으로 쓸 수 있는지 (숫자 4~6자리) */
+export function isValidAdminPin(value: string): boolean {
+  return /^\d{4,6}$/.test(value);
+}
+
+/** PIN 확인 입력으로 받을 수 있는지 (숫자 4~12자리 — 예전에 정한 긴 PIN 호환) */
+export function isAdminPinInput(value: string): boolean {
+  return /^\d{4,12}$/.test(value);
+}

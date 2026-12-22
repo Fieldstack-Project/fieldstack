@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type {
   AdminPinServiceImpl,
+  DbProvider,
   JwtSessionManagerImpl,
   TotpServiceImpl,
   UserAuthService,
@@ -11,6 +12,8 @@ import type {
 
 import { log } from '../middleware/logger';
 import { requireAuth } from '../middleware/require-auth';
+import { checkAdminPin, PinInputSchema } from '../security/admin-pin';
+import { requestIp, sendLocked, type AttemptLimiter } from '../security/attempt-limiter';
 
 // ── Zod 입력 스키마 ────────────────────────────────────────────
 
@@ -25,7 +28,7 @@ const TotpVerifyBody = z.object({
 });
 
 const PinVerifyBody = z.object({
-  pin: z.string().min(4).max(12),
+  pin: PinInputSchema,
 });
 
 const PasswordChangeBody = z.object({
@@ -34,7 +37,7 @@ const PasswordChangeBody = z.object({
 
 const RecoveryIssueBody = z.object({
   userId: z.string().uuid(),
-  adminPin: z.string().min(1),
+  adminPin: PinInputSchema,
 });
 
 const RecoveryConfirmBody = z.object({
@@ -54,12 +57,18 @@ export interface AuthRouterDeps {
   whitelist: WhitelistServiceImpl;
   adminPin: AdminPinServiceImpl;
   totpService: TotpServiceImpl;
+  attempts: AttemptLimiter;
+  db: DbProvider;
 }
+
+// 로그인 실패로 세는 오류 (그 밖의 오류 — DB 장애 등 — 는 세지 않음)
+const LOGIN_FAILURES = new Set(['Email not allowed', 'Invalid credentials']);
+const TOTP_FAILURES = new Set(['Invalid or expired challenge', 'Invalid OTP code']);
 
 export function createAuthRouter(deps: AuthRouterDeps): Router {
   const router = Router();
   // whitelist는 userAuth 내부에서 사용되므로 여기서 직접 참조 불필요
-  const { userAuth, jwtManager, adminPin, totpService } = deps;
+  const { userAuth, jwtManager, totpService, attempts, db } = deps;
   const auth = requireAuth(jwtManager);
 
   // POST /auth/login
@@ -72,16 +81,41 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       return;
     }
 
+    const { email, password } = parsed.data;
     try {
-      const result = await userAuth.login(parsed.data.email, parsed.data.password);
+      // 시도 제한: 계정(이메일)과 IP 기준. 없는 계정도 똑같이 세서 계정이 있는지 드러나지 않게 한다.
+      const outcome = await attempts.run<Awaited<ReturnType<UserAuthService['login']>>>('login', requestIp(req), email, async () => {
+        try {
+          return { kind: 'success', value: await userAuth.login(email, password) };
+        } catch (err) {
+          const message = (err as Error).message;
+          if (LOGIN_FAILURES.has(message)) return { kind: 'failure' };
+          throw err;
+        }
+      });
+      if (outcome.status === 'locked') {
+        sendLocked(res, outcome.retryAfterSeconds);
+        return;
+      }
+      if (outcome.status !== 'success') {
+        log.warn('auth', `login failed`, { email });
+        if (outcome.status === 'failure' && outcome.lockedForSeconds) {
+          sendLocked(res, outcome.lockedForSeconds);
+          return;
+        }
+        // 허용 목록에 없는 이메일과 틀린 비밀번호를 같은 문구로 답한다
+        res.status(401).json({ success: false, error: 'Invalid credentials' });
+        return;
+      }
+      const result = outcome.value;
       if (result.type === 'session') {
-        log.success('auth', `login success`, { email: parsed.data.email });
+        log.success('auth', `login success`, { email });
       } else {
-        log.info('auth', `login → TOTP required`, { email: parsed.data.email });
+        log.info('auth', `login → TOTP required`, { email });
       }
       res.json({ success: true, data: result });
     } catch (err) {
-      log.warn('auth', `login failed`, { email: parsed.data.email, reason: (err as Error).message });
+      log.warn('auth', `login failed`, { email, reason: (err as Error).message });
       res.status(401).json({ success: false, error: (err as Error).message });
     }
   });
@@ -94,12 +128,40 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       return;
     }
 
+    const { challengeId, code } = parsed.data;
     try {
-      const result = await userAuth.completeTotpLogin(parsed.data.challengeId, parsed.data.code);
-      log.success('auth', `TOTP verified — session issued`, { challengeId: parsed.data.challengeId });
-      res.json({ success: true, data: result });
+      // 시도 제한: 챌린지의 사용자와 IP 기준 (로그인을 다시 해서 새 챌린지를 받아도 같은 사용자로 센다)
+      type ChallengeRow = { user_id: string };
+      const [challenge] = await db.query<ChallengeRow>(
+        'SELECT user_id FROM totp_challenges WHERE id = $1',
+        [challengeId],
+      );
+      const target = challenge ? `user:${challenge.user_id}` : `challenge:${challengeId}`;
+      const outcome = await attempts.run<Awaited<ReturnType<UserAuthService['completeTotpLogin']>>>('totp', requestIp(req), target, async () => {
+        try {
+          return { kind: 'success', value: await userAuth.completeTotpLogin(challengeId, code) };
+        } catch (err) {
+          if (TOTP_FAILURES.has((err as Error).message)) return { kind: 'failure' };
+          throw err;
+        }
+      });
+      if (outcome.status === 'locked') {
+        sendLocked(res, outcome.retryAfterSeconds);
+        return;
+      }
+      if (outcome.status !== 'success') {
+        log.warn('auth', `TOTP verify failed`, { challengeId });
+        if (outcome.status === 'failure' && outcome.lockedForSeconds) {
+          sendLocked(res, outcome.lockedForSeconds);
+          return;
+        }
+        res.status(401).json({ success: false, error: 'Invalid OTP code' });
+        return;
+      }
+      log.success('auth', `TOTP verified — session issued`, { challengeId });
+      res.json({ success: true, data: outcome.value });
     } catch (err) {
-      log.warn('auth', `TOTP verify failed`, { challengeId: parsed.data.challengeId, reason: (err as Error).message });
+      log.warn('auth', `TOTP verify failed`, { challengeId, reason: (err as Error).message });
       res.status(401).json({ success: false, error: (err as Error).message });
     }
   });
@@ -113,11 +175,8 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     }
 
     try {
-      const valid = await adminPin.verifyPin(parsed.data.pin);
-      if (!valid) {
-        res.status(401).json({ success: false, error: 'Invalid PIN' });
-        return;
-      }
+      // 시도 제한: 관리자 PIN을 확인하는 모든 경로가 같은 기록을 쓴다
+      if (!(await checkAdminPin(deps, req, res, parsed.data.pin, { status: 401, error: 'Invalid PIN' }))) return;
       res.json({ success: true, data: { verified: true } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -149,11 +208,11 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     }
 
     try {
-      const pinValid = await adminPin.verifyPin(parsed.data.adminPin);
-      if (!pinValid) {
-        res.status(401).json({ success: false, error: 'Invalid admin PIN' });
-        return;
-      }
+      const pinOk = await checkAdminPin(deps, req, res, parsed.data.adminPin, {
+        status: 401,
+        error: 'Invalid admin PIN',
+      });
+      if (!pinOk) return;
       const result = await userAuth.issueRecoveryToken(parsed.data.userId);
       res.json({ success: true, data: result });
     } catch (err) {

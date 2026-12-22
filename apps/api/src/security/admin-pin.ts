@@ -1,0 +1,55 @@
+import type { Request, Response } from 'express';
+import { z } from 'zod';
+
+import type { AdminPinServiceImpl } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+
+import { requestIp, sendLocked, type AttemptLimiter } from './attempt-limiter';
+
+// ── 관리자 PIN 규칙 (packages/core utils/validation의 ADMIN_PIN_POLICY와 같은 값) ──
+//
+// - 새로 정하거나 바꿀 때: 숫자 4~6자리
+// - 확인할 때: 숫자 4~12자리 (예전 설치 마법사가 4~12자리를 받았으므로 그때 정한 PIN도 통하게)
+
+export const NEW_PIN_MESSAGE = 'PIN은 숫자 4~6자리여야 합니다.';
+
+/** 새 PIN (설치·변경) */
+export const NewPinSchema = z.string().regex(/^\d{4,6}$/, NEW_PIN_MESSAGE);
+
+/** PIN 확인 입력 */
+export const PinInputSchema = z.string().regex(/^\d{4,12}$/, 'PIN은 숫자로 입력하세요.');
+
+/** 관리자 PIN 확인은 어느 경로로 하든 같은 대상으로 센다 */
+const ADMIN_PIN_TARGET = 'admin_pin';
+
+export interface AdminPinDeps {
+  adminPin: AdminPinServiceImpl;
+  attempts: AttemptLimiter;
+}
+
+/**
+ * 시도 제한을 걸고 관리자 PIN을 확인한다.
+ * 맞으면 true. 아니면 응답(틀림: wrongStatus, 잠금: 429)을 보내고 false.
+ * DB 오류 등은 그대로 던진다 (호출한 쪽이 500으로 답함).
+ */
+export async function checkAdminPin(
+  deps: AdminPinDeps,
+  req: Request,
+  res: Response,
+  pin: string,
+  wrong: { status: number; error: string },
+): Promise<boolean> {
+  const outcome = await deps.attempts.run('admin_pin', requestIp(req), ADMIN_PIN_TARGET, async () =>
+    (await deps.adminPin.verifyPin(pin)) ? { kind: 'success', value: true } : { kind: 'failure' },
+  );
+  if (outcome.status === 'success') return true;
+  if (outcome.status === 'locked') {
+    sendLocked(res, outcome.retryAfterSeconds);
+    return false;
+  }
+  if (outcome.status === 'failure' && outcome.lockedForSeconds) {
+    sendLocked(res, outcome.lockedForSeconds);
+    return false;
+  }
+  res.status(wrong.status).json({ success: false, error: wrong.error });
+  return false;
+}

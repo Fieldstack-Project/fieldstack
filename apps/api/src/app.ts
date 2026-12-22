@@ -37,6 +37,7 @@ import {
 import { createPublicRouter } from './routes/public';
 import { createSetupRouter, type SetupRouterDeps } from './routes/setup';
 import { createShareRouter } from './routes/share';
+import { AttemptLimiter } from './security/attempt-limiter';
 
 // ── App 팩토리 ────────────────────────────────────────────────
 //
@@ -61,6 +62,8 @@ export interface AppServices {
   scheduler: Scheduler;
   // 영구 데이터 위치 (데이터 루트·업로드·모듈 데이터). 모듈은 파일을 여기 아래에만 쓴다.
   dataPaths: DataPaths;
+  // 로그인·TOTP·관리자 PIN 시도 횟수 제한 (기록은 DB auth_attempts)
+  attempts: AttemptLimiter;
 }
 
 /** 상태 정보가 없을 때(테스트 등에서 앱만 만들 때) 쓰는 "준비됨" 상태 */
@@ -260,6 +263,7 @@ export async function initServices(db: DbProvider): Promise<AppServices> {
   scheduler.setDb(db);
 
   const dataPaths = getSettings().paths;
+  const attempts = new AttemptLimiter(db);
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths };
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts };
 }
