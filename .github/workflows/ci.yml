@@ -59,4 +59,8 @@ jobs:
       - name: Test
         run: pnpm test
 
+      # Proxmox 도우미의 미리보기·멈춤 조건 (가짜 pct·qm 명령, 실제 Proxmox 없음)
+      - name: Proxmox helper (fake commands)
+        run: bash deploy/proxmox/test-preview.sh
+
       # 린트는 기존 오류가 남아 있어 아직 CI에 넣지 않았습니다 (Current_Plan.md 참고).
