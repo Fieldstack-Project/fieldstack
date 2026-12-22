@@ -397,7 +397,8 @@ describe('앱 시작은 한 번만, 끝낼 때 정리', () => {
     await Promise.all([s2.runtime.startApp(), s2.runtime.startApp(), getJson(s2.url, '/setup/status')]);
     expect(loads).toBe(1);
     expect(s2.runtime.startCount).toBe(1);
-    expect(s2.runtime.appServices!.scheduler.list().map((t) => t.name)).toEqual(['test-task']);
+    // core-backup = 예약 백업 (단계 12, 기본 켜짐)
+    expect(s2.runtime.appServices!.scheduler.list().map((t) => t.name).sort()).toEqual(['core-backup', 'test-task']);
 
     const scheduler = s2.runtime.appServices!.scheduler;
     await s2.close();

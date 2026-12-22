@@ -109,9 +109,20 @@ export interface SystemStatusReport {
     migrations: { scope: string; applied: number; total: number; pending: string[]; lastAppliedAt: string | null }[];
   };
   backups: {
-    feature: 'not_available';
+    feature: 'available';
     folder: string;
-    recent: { name: string; modifiedAt: string; sizeBytes: number }[];
+    folderSource: string;
+    sameDiskAsData: boolean | null;
+    disk: { totalBytes: number; freeBytes: number; availableBytes: number } | null;
+    schedule: { enabled: boolean; cron: string; timezone: string; nextRun: string | null };
+    retention: { keepLast: number; maxAgeDays: number | null };
+    includeSecretKey: boolean;
+    running: { kind: string; trigger: string; startedAt: string; step: string } | null;
+    lastSuccess: { finishedAt: string; file: string | null; sizeBytes: number | null; files: number | null } | null;
+    lastFailure: { finishedAt: string; code: string; message: string; hint: string } | null;
+    recent: { name: string; modifiedAt: string; sizeBytes: number; verified: boolean; trigger: string | null }[];
+    /** 이전 도구(migrate-data)의 백업 폴더 (<데이터 루트>/backups) */
+    otherFolder: string;
     note: string;
   };
   modules: ModuleStatusRow[];
@@ -128,7 +139,7 @@ const SOURCE_LABEL: Record<string, string> = { env: '환경변수', file: '설�
 
 // ── 버전 ───────────────────────────────────────────────────────
 
-function readAppVersion(): string {
+export function readAppVersion(): string {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf-8')) as { version?: string };
     return pkg.version ?? '0.0.0';
@@ -138,7 +149,7 @@ function readAppVersion(): string {
 }
 
 /** 리눅스 배포 묶음(deploy/linux/build-release.sh)의 RELEASE 파일 */
-function readRelease(): Record<string, string> | null {
+export function readRelease(): Record<string, string> | null {
   try {
     const text = fs.readFileSync(path.join(__dirname, '..', 'RELEASE'), 'utf-8');
     const out: Record<string, string> = {};
@@ -154,7 +165,7 @@ function readRelease(): Record<string, string> | null {
 
 // ── 디스크 ─────────────────────────────────────────────────────
 
-function diskOf(dir: string): SystemStatusReport['dataDir']['disk'] {
+export function diskOf(dir: string): SystemStatusReport['dataDir']['disk'] {
   try {
     const s = fs.statfsSync(dir);
     return { totalBytes: s.blocks * s.bsize, freeBytes: s.bfree * s.bsize, availableBytes: s.bavail * s.bsize };
@@ -278,24 +289,12 @@ const DB_HINTS: Record<string, string> = {
 
 // ── 백업 ───────────────────────────────────────────────────────
 
-async function recentBackups(folder: string): Promise<SystemStatusReport['backups']['recent']> {
-  let names: string[] = [];
+function sameDevice(a: string, b: string): boolean | null {
   try {
-    names = await fs.promises.readdir(folder);
+    return fs.statSync(a).dev === fs.statSync(b).dev;
   } catch {
-    return [];
+    return null;
   }
-  const rows: SystemStatusReport['backups']['recent'] = [];
-  for (const name of names) {
-    try {
-      const st = await fs.promises.stat(path.join(folder, name));
-      const size = await sizeOf(path.join(folder, name), { entries: 20_000, until: Date.now() + 500, partial: false });
-      rows.push({ name, modifiedAt: st.mtime.toISOString(), sizeBytes: size.bytes });
-    } catch {
-      // 읽지 못하면 건너뜀
-    }
-  }
-  return rows.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 5);
 }
 
 // ── 모듈 ───────────────────────────────────────────────────────
@@ -498,15 +497,27 @@ export async function buildSystemStatus(services: AppServices, info: RuntimeInfo
     }
   }
 
-  // 백업
-  const backupFolder = path.join(settings.paths.root, 'backups');
-  const backups = await recentBackups(backupFolder);
-  problems.push({
-    level: 'info',
-    area: 'backup',
-    message: '앱 안 백업 기능은 아직 없습니다 (이후 단계).',
-    hint: '지금은 데이터 폴더 전체(와 PostgreSQL이면 pg_dump)를 직접 백업하세요. 아래 "최근 백업"은 데이터 폴더 backups/에서 찾은 것(이전 도구 migrate-data의 백업 등)입니다.',
-  });
+  // 백업 (단계 12 — 앱 안 백업의 실제 기록)
+  const bm = services.backups;
+  const bset = bm.settings();
+  const lastOk = bm.lastSuccess();
+  const lastTry = bm.lastAttempt();
+  const backupFolder = bm.backupDir;
+  const recent = bm.list().slice(0, 5).map((b) => ({ name: b.name, modifiedAt: b.sidecar?.finishedAt ?? b.modifiedAt, sizeBytes: b.sizeBytes, verified: b.sidecar !== null, trigger: b.sidecar?.trigger ?? null }));
+  const lastFailure = lastTry && lastTry.status === 'failed' && lastTry.error ? { finishedAt: lastTry.finishedAt, ...lastTry.error } : null;
+  if (lastFailure) {
+    problems.push({ level: 'error', area: 'backup', message: `마지막 백업이 실패했습니다: ${lastFailure.message}`, hint: `${lastFailure.hint} 관리자 → 백업에서 다시 시도하세요.` });
+  }
+  if (!bset.schedule.enabled) {
+    problems.push({ level: 'warn', area: 'backup', message: '예약 백업이 꺼져 있습니다.', hint: '관리자 → 백업에서 예약을 켜세요.' });
+  } else if (!lastOk || Date.now() - new Date(lastOk.finishedAt).getTime() > 2 * 86_400_000) {
+    problems.push({ level: lastOk ? 'warn' : 'info', area: 'backup', message: lastOk ? '최근 2일 동안 성공한 백업이 없습니다.' : '아직 성공한 백업이 없습니다.', hint: '관리자 → 백업에서 "지금 백업"을 눌러 확인하세요.' });
+  }
+  fs.mkdirSync(backupFolder, { recursive: true, mode: 0o700 });
+  const sameDisk = sameDevice(backupFolder, settings.paths.root);
+  if (sameDisk) {
+    problems.push({ level: 'info', area: 'backup', message: '백업이 데이터와 같은 디스크에 있습니다.', hint: '디스크가 고장 나면 백업도 함께 잃습니다. FIELDSTACK_BACKUP_DIR을 다른 디스크(외장·NAS 마운트)로 정하거나 백업 파일을 다른 곳에 복사해 두세요.' });
+  }
 
   // 외부 API
   const items = await services.integrations.list().catch(() => [] as IntegrationStatus[]);
@@ -612,10 +623,20 @@ export async function buildSystemStatus(services: AppServices, info: RuntimeInfo
       migrations,
     },
     backups: {
-      feature: 'not_available',
+      feature: 'available',
       folder: backupFolder,
-      recent: backups,
-      note: '정식 백업·예약 백업·복원은 이후 단계에서 만듭니다. 리눅스 설치 스크립트의 업데이트 전 백업(/var/backups/fieldstack)은 서비스 사용자가 읽을 수 없어 여기 나오지 않습니다.',
+      folderSource: SOURCE_LABEL[settings.backupDir.source] ?? settings.backupDir.source,
+      sameDiskAsData: sameDisk,
+      disk: diskOf(backupFolder),
+      schedule: { ...bset.schedule, nextRun: bm.nextRun() },
+      retention: bset.retention,
+      includeSecretKey: bset.includeSecretKey,
+      running: bm.running,
+      lastSuccess: lastOk ? { finishedAt: lastOk.finishedAt, file: lastOk.file, sizeBytes: lastOk.sizeBytes, files: lastOk.files } : null,
+      lastFailure,
+      recent,
+      otherFolder: path.join(settings.paths.root, 'backups'),
+      note: '백업에는 DB 전체와 모든 저장소(로컬·NAS·S3)의 첨부 내용이 들어갑니다. JWT 키·DB 비밀번호·secret.key(기본)는 들어가지 않으니 따로 보관하세요. 관리는 관리자 → 백업.',
     },
     modules,
     moduleNote:

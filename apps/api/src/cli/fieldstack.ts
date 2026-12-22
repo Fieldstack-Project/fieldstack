@@ -4,6 +4,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import type { AttachmentMode } from '../backup/restore';
 import { loadSettings, SettingsError } from '../config/settings';
 import {
   applyMigration,
@@ -14,16 +15,33 @@ import {
   type MigrationOptions,
   type MigrationPlan,
 } from '../migrate/legacy-data';
+import { runBackupCommand, runRestoreCommand, runVerifyCommand } from './backup-commands';
 
 // ── 관리 명령 ────────────────────────────────────────────────
 //
 //   pnpm fieldstack migrate-data --dry-run     미리보기 (아무것도 바꾸지 않음)
 //   pnpm fieldstack migrate-data               실제로 옮기기 (백업 → 복사 → 확인 → 전환)
+//   pnpm fieldstack backup [--list]            백업 하나 만들기 (서버가 돌아도 됨) / 목록
+//   pnpm fieldstack verify <파일>              백업 묶음의 SHA-256 확인
+//   pnpm fieldstack restore <파일> --dry-run   복원 미리보기 / --yes로 실제 복원 (서버를 멈춘 뒤)
 //   빌드본·Docker:  node dist/cli/fieldstack.js migrate-data ...
 //
-// 종료 코드: 0 성공(또는 옮길 것 없음), 1 오류, 2 충돌·서버 실행 중이라 멈춤
+// 종료 코드: 0 성공(또는 옮길 것 없음), 1 오류, 2 충돌·막힘·서버 실행 중이라 멈춤
 
-const USAGE = `사용법: fieldstack migrate-data [옵션]
+const USAGE = `사용법: fieldstack <명령> [옵션]
+
+명령:
+  backup [--list]          백업 하나 만들기 (DB 전체 + 모든 저장소의 첨부 + 설정, 비밀값 뺌). --list는 목록만
+  verify <파일>            백업 묶음을 끝까지 읽어 SHA-256이 manifest와 같은지 확인
+  restore <파일> [옵션]    백업에서 복원. 먼저 --dry-run으로 미리보기, 서버를 멈춘 뒤 --yes로 실행
+      --dry-run                 미리보기만 (버전·DB 종류·빠진 파일·해시·저장소 연결) — 아무것도 바꾸지 않음
+      --yes                     실제로 복원
+      --attachments <방식>      auto(기본: 닿지 않는 NAS·S3는 로컬로) | original | local(모두 로컬로)
+      --no-pre-backup           복원 전 자동 백업을 건너뜀 (권장하지 않음)
+      --force                   서버가 응답해도 진행
+  migrate-data [옵션]      예전 위치의 데이터를 데이터 폴더로 옮기기 (아래)
+
+migrate-data:
 
 예전 버전이 프로그램 폴더 안에 둔 데이터(installed.lock, fieldstack.config.json,
 tunnel.config.json, data/ledger/receipts, data/database.db)를 데이터 폴더(FIELDSTACK_DATA_DIR)로 옮깁니다.
@@ -38,7 +56,12 @@ tunnel.config.json, data/ledger/receipts, data/database.db)를 데이터 폴더(
 
 interface Args {
   command: string | null;
+  target?: string;
   dryRun: boolean;
+  yes: boolean;
+  list: boolean;
+  preBackup: boolean;
+  attachments: AttachmentMode;
   from?: string;
   fromWorkdir?: string;
   force: boolean;
@@ -46,12 +69,20 @@ interface Args {
 }
 
 export function parseArgs(argv: string[]): Args {
-  const args: Args = { command: null, dryRun: false, force: false, help: false };
+  const args: Args = { command: null, dryRun: false, yes: false, list: false, preBackup: true, attachments: 'auto', force: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') continue;
     if (a === '--dry-run') args.dryRun = true;
     else if (a === '--force') args.force = true;
+    else if (a === '--yes') args.yes = true;
+    else if (a === '--list') args.list = true;
+    else if (a === '--no-pre-backup') args.preBackup = false;
+    else if (a === '--attachments') {
+      const v = argv[++i];
+      if (v !== 'auto' && v !== 'original' && v !== 'local') throw new Error('--attachments 뒤에 auto, original, local 중 하나를 적어 주세요');
+      args.attachments = v;
+    }
     else if (a === '-h' || a === '--help') args.help = true;
     else if (a === '--from' || a === '--from-workdir') {
       const v = argv[++i];
@@ -60,6 +91,7 @@ export function parseArgs(argv: string[]): Args {
       else args.fromWorkdir = v;
     } else if (a?.startsWith('--')) throw new Error(`모르는 옵션: ${a}`);
     else if (a && !args.command) args.command = a;
+    else if (a && args.target === undefined && (args.command === 'restore' || args.command === 'verify')) args.target = a;
     else if (a) throw new Error(`모르는 인자: ${a}`);
   }
   return args;
@@ -188,11 +220,16 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     console.log(USAGE);
     return args.help ? 0 : 1;
   }
-  if (args.command !== 'migrate-data') {
+  if (!['migrate-data', 'backup', 'restore', 'verify'].includes(args.command)) {
     console.error(`모르는 명령: ${args.command}`);
     console.error(USAGE);
     return 1;
   }
+  if ((args.command === 'restore' || args.command === 'verify') && !args.target) {
+    console.error(`${args.command} 뒤에 백업 파일을 적어 주세요.`);
+    return 1;
+  }
+  if (args.command === 'verify') return runVerifyCommand(path.resolve(cwd, args.target ?? ''));
 
   let settings: ReturnType<typeof loadSettings>;
   try {
@@ -203,6 +240,22 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
       return 1;
     }
     throw err;
+  }
+
+  if (args.command === 'backup') return runBackupCommand({ settings, env, list: args.list });
+  if (args.command === 'restore') {
+    return runRestoreCommand({
+      settings,
+      env,
+      cwd,
+      file: args.target ?? '',
+      dryRun: args.dryRun,
+      yes: args.yes,
+      preBackup: args.preBackup,
+      attachments: args.attachments,
+      serverRunning: await serverResponds(settings.host.value, settings.port.value),
+      force: args.force,
+    });
   }
 
   for (const [flag, dir] of [['--from', args.from], ['--from-workdir', args.fromWorkdir]] as const) {

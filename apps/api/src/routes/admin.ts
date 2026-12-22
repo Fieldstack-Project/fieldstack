@@ -11,6 +11,7 @@ import { dropAllTables, PARTIAL_RESET_TABLES } from '../setup/reset-tables';
 import { tunnelManager } from '../tunnel/cloudflare-tunnel';
 import type { AppServices } from '../app';
 import type { RuntimeInfoSource } from '../system-status';
+import { createAdminBackupRouter } from './admin-backup';
 import { createAdminStorageRouter } from './admin-storage';
 import { createAdminSystemRouter } from './admin-system';
 
@@ -89,6 +90,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   router.use(createAdminSystemRouter(services, adminGuard, hooks.systemInfo));
   // ── 저장소 (로컬·NAS·S3, 옮기기 작업 — admin-storage.ts) ─────────
   router.use(createAdminStorageRouter(services, adminGuard));
+  // ── 백업·복원 (admin-backup.ts) ───────────────────────────────
+  router.use(createAdminBackupRouter(services, adminGuard));
 
   // ── 사용자 관리 ─────────────────────────────────────────────
 

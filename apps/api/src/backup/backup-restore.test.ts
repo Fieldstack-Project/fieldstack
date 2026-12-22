@@ -1,0 +1,604 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+import type { PGlite } from '@electric-sql/pglite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+
+import { resolveDataPaths, type DataPaths } from '../config/data-paths';
+import { SecretBox } from '../integrations/secret-box';
+import { Scheduler } from '../plugins/scheduler/index';
+import { MARKER_FILE } from '../storage/drivers';
+import { StorageService } from '../storage/service';
+import { createTestPg, pgliteProvider } from '../test-support/pglite-db';
+import { BackupManager } from './manager';
+import { applyRestore, inspectArchive, planRestore, RestoreError, type AttachmentMode, type RestoreTarget } from './restore';
+import { BackupError, createBackup, listBackups, readHistory, writeBackupSettings, defaultBackupSettings, type BackupContext } from './service';
+
+// ── 백업·복원 (단계 12) ──────────────────────────────────────────
+// 같은 시나리오를 SQLite와 PostgreSQL(PGlite)에서 돌린다.
+//   - 백업 → 새 데이터 폴더·새 DB에 복원 → 거래 금액·구독·첨부(로컬·NAS·S3) 내용이 원본과 같다.
+//       (가) NAS·S3가 없는 새 환경: 자동으로 로컬에 되살리고 기록을 로컬로 바꿈
+//       (나) NAS·S3 내용이 사라진 환경: secret.key를 따로 옮겨 원래 저장소에 다시 씀
+//   - 미리보기는 아무것도 바꾸지 않고, DB 종류가 다르거나·프로그램이 오래됐거나·내용 다른 파일이 있거나·묶음이 깨지면 막는다.
+//   - 복원이 중간에 실패하면 기존 DB·파일은 그대로, 이번에 쓴 첨부는 지운다.
+//   - 백업 실패(공간 없음·쓰기 금지·저장소 끊김): 반쪽 파일을 남기지 않고, 이전 정상 백업을 지우지 않는다. 보관 정리는 성공한 백업만 센다.
+
+const REPO = path.resolve(__dirname, '..', '..', '..', '..');
+const DIRS = { coreDir: path.join(__dirname, '..', 'migrations', 'core'), modulesDir: path.join(REPO, 'modules') };
+const MODULES = ['ledger', 'subscription'] as const;
+const FAKE_ACCESS = 'FAKEACCESSKEY0055667788';
+const FAKE_SECRET = 'fake-s3-secret-for-backup-test-000111';
+
+type Provider = 'sqlite' | 'postgres';
+
+let tmp: string;
+
+beforeAll(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-backup-'));
+});
+
+afterAll(() => {
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+// ── 가짜 S3 (127.0.0.1 HTTP — 복원은 저장된 설정으로 드라이버를 새로 만들어서 진짜 HTTP가 필요) ──
+
+interface FakeS3 {
+  endpoint: string;
+  objects: Map<string, Buffer>;
+  state: { down: boolean };
+  close(): Promise<void>;
+}
+
+async function startFakeS3(): Promise<FakeS3> {
+  const objects = new Map<string, Buffer>();
+  const state = { down: false };
+  const server = http.createServer((req, res) => {
+    if (state.down) {
+      req.socket.destroy();
+      return;
+    }
+    const key = decodeURIComponent((req.url ?? '/').split('?')[0]!);
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      const obj = objects.get(key);
+      if (req.method === 'PUT') {
+        objects.set(key, Buffer.concat(chunks));
+        res.writeHead(200).end();
+      } else if (req.method === 'GET') {
+        if (!obj) res.writeHead(404, { 'Content-Type': 'application/xml' }).end('<Error><Code>NoSuchKey</Code></Error>');
+        else res.writeHead(200, { 'Content-Length': String(obj.length) }).end(obj);
+      } else if (req.method === 'HEAD') {
+        if (!obj) res.writeHead(404).end();
+        else res.writeHead(200, { 'Content-Length': String(obj.length) }).end();
+      } else if (req.method === 'DELETE') {
+        objects.delete(key);
+        res.writeHead(204).end();
+      } else {
+        res.writeHead(405).end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  return {
+    endpoint: `http://127.0.0.1:${port}`,
+    objects,
+    state,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+// ── 환경 (데이터 폴더 + DB) ─────────────────────────────────────
+
+interface Env {
+  name: string;
+  provider: Provider;
+  paths: DataPaths;
+  pg: PGlite | null;
+  open(): Promise<DbProvider>;
+  target(opts?: { dirs?: typeof DIRS; providerSource?: 'env' | 'default' | 'file' }): RestoreTarget;
+  close(): Promise<void>;
+}
+
+let envCount = 0;
+
+async function makeEnv(provider: Provider): Promise<Env> {
+  const name = `${provider}-${++envCount}`;
+  const root = path.join(tmp, name, 'data');
+  fs.mkdirSync(root, { recursive: true });
+  const paths = resolveDataPaths({ env: { FIELDSTACK_DATA_DIR: root }, cwd: root, projectRoot: path.join(tmp, name, 'app') });
+  const pg = provider === 'postgres' ? await createTestPg() : null;
+  const open = async (): Promise<DbProvider> => {
+    if (pg) {
+      const p = pgliteProvider(pg);
+      await p.connect();
+      return p;
+    }
+    const { SqliteProvider } = await import('@fieldstack/core');
+    fs.mkdirSync(path.dirname(paths.defaultSqliteFile), { recursive: true });
+    const db = new SqliteProvider({ connectionString: paths.defaultSqliteFile });
+    await db.connect();
+    return db;
+  };
+  return {
+    name,
+    provider,
+    paths,
+    pg,
+    open,
+    target: (opts = {}) => ({
+      paths,
+      provider,
+      providerSource: opts.providerSource ?? 'env',
+      sqlitePath: paths.defaultSqliteFile,
+      databaseUrlSet: provider === 'postgres',
+      env: {},
+      dirs: opts.dirs ?? DIRS,
+      installed: fs.existsSync(paths.lockFile),
+      timeoutMs: 2000,
+      connect: async () => open(),
+    }),
+    close: async () => {
+      if (pg) await pg.close().catch(() => undefined);
+    },
+  };
+}
+
+async function migrate(db: DbProvider): Promise<void> {
+  const { FileMigrationRunner } = await import('@fieldstack/core');
+  await new FileMigrationRunner(db, 'core', DIRS.coreDir).run();
+  for (const m of MODULES) await new FileMigrationRunner(db, m, path.join(DIRS.modulesDir, m, 'backend', 'migrations')).run();
+}
+
+interface Source {
+  env: Env;
+  db: DbProvider;
+  box: SecretBox;
+  storage: StorageService;
+  nasDir: string;
+  s3: FakeS3;
+  /** ref → 원래 내용 */
+  files: Map<string, Buffer>;
+  backupDir: string;
+}
+
+const LEDGER = [
+  { amount: '12500.00', type: 'expense', description: '점심', receipt: 'local' },
+  { amount: '3200000.00', type: 'income', description: '월급', receipt: null },
+  { amount: '45000.50', type: 'expense', description: '주유', receipt: 'nas' },
+  { amount: '89000.00', type: 'expense', description: '장보기', receipt: 's3' },
+  { amount: '7700.25', type: 'expense', description: '커피 영수증 (로컬 두 번째)', receipt: 'local' },
+] as const;
+
+const SUBS = [
+  { name: '스트리밍', amount: '13900.00', cycle: 'monthly', day: 5, active: true },
+  { name: '클라우드 저장', amount: '119000.00', cycle: 'yearly', day: 20, active: true },
+  { name: '해지한 잡지', amount: '9900.00', cycle: 'monthly', day: 1, active: false },
+] as const;
+
+async function makeSource(provider: Provider): Promise<Source> {
+  const env = await makeEnv(provider);
+  const db = await env.open();
+  await migrate(db);
+  fs.writeFileSync(env.paths.lockFile, JSON.stringify({ installedAt: new Date().toISOString() }));
+  fs.writeFileSync(env.paths.configFile, JSON.stringify({ db: { provider, url: provider === 'postgres' ? 'postgres://fs:fake-db-password@127.0.0.1:5432/fs' : undefined } }));
+  const box = new SecretBox({ env: {}, keyFile: env.paths.secretKeyFile });
+  const storage = new StorageService(db, box, { localRoot: env.paths.uploadsDir, timeoutMs: 2000 });
+  await storage.init();
+
+  const nasDir = path.join(tmp, env.name, 'nas');
+  fs.mkdirSync(nasDir, { recursive: true });
+  const nasId = await storage.createBackend('nas', { name: '집 NAS', nas: { path: nasDir } });
+  expect((await storage.testBackend(nasId, { initialize: true })).ok).toBe(true);
+  const s3 = await startFakeS3();
+  const s3Id = await storage.createBackend('s3', {
+    name: '오브젝트 저장소',
+    s3: { endpoint: s3.endpoint, region: 'us-east-1', bucket: 'fs-backup', pathStyle: true, prefix: 'fs/' },
+    credentials: { accessKeyId: FAKE_ACCESS, secretAccessKey: FAKE_SECRET },
+  });
+  expect(fs.existsSync(env.paths.secretKeyFile)).toBe(true); // S3 키를 저장하면서 secret.key가 생김
+
+  const userId = crypto.randomUUID();
+  await db.query('INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)', [userId, 'owner@example.test', 'fake-hash']);
+
+  const files = new Map<string, Buffer>();
+  const putOn = async (where: 'local' | 'nas' | 's3', i: number): Promise<string> => {
+    const backend = where === 'local' ? 'local' : where === 'nas' ? nasId : s3Id;
+    await storage.setRule('ledger:receipt', backend);
+    const data = crypto.randomBytes(2000 + i * 1500);
+    const { ref } = await storage.put('ledger', 'receipt', { data, originalName: `receipt-${i}.jpg`, contentType: 'image/jpeg' });
+    files.set(ref, data);
+    return ref;
+  };
+  for (const [i, e] of LEDGER.entries()) {
+    const ref = e.receipt ? await putOn(e.receipt, i) : null;
+    await db.query(
+      'INSERT INTO ledger_entries (id, user_id, date, amount, type, description, receipt_path) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [crypto.randomUUID(), userId, `2026-12-${String(i + 1).padStart(2, '0')}`, e.amount, e.type, e.description, ref],
+    );
+  }
+  await storage.setRule('ledger:receipt', null);
+  for (const s of SUBS) {
+    await db.query(
+      'INSERT INTO subscription_services (id, user_id, service_name, current_amount, billing_cycle, billing_day, next_payment_date, is_active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [crypto.randomUUID(), userId, s.name, s.amount, s.cycle, s.day, '2027-01-05', s.active],
+    );
+  }
+  // 예전(6단계) 키 'uploads/…' — 표에 기록이 없는 로컬 파일도 백업에 들어가야 한다
+  const legacy = Buffer.from('legacy receipt bytes');
+  fs.mkdirSync(path.join(env.paths.uploadsDir, 'ledger', 'receipts'), { recursive: true });
+  fs.writeFileSync(path.join(env.paths.uploadsDir, 'ledger', 'receipts', 'legacy-1.png'), legacy);
+  files.set('uploads/ledger/receipts/legacy-1.png', legacy);
+
+  return { env, db, box, storage, nasDir, s3, files, backupDir: path.join(env.paths.root, 'backups', 'app') };
+}
+
+function ctxOf(src: Source, over: Partial<BackupContext> = {}): BackupContext {
+  return {
+    db: src.db,
+    provider: src.env.provider,
+    paths: src.env.paths,
+    backupDir: src.backupDir,
+    secretBox: src.box,
+    storage: src.storage,
+    coreMigrationsDir: DIRS.coreDir,
+    modulesDir: DIRS.modulesDir,
+    env: { JWT_SECRET: 'fake-jwt-secret-not-in-backup' },
+    includeSecretKey: false,
+    ...over,
+  };
+}
+
+/** 비교할 내용: 거래(날짜·금액·종류·설명·영수증 ref), 구독, 사용자 */
+async function snapshot(db: DbProvider) {
+  const ledger = await db.query<{ date: unknown; amount: unknown; type: string; description: string; receipt_path: string | null }>(
+    'SELECT date, amount, type, description, receipt_path FROM ledger_entries ORDER BY description',
+  );
+  const subs = await db.query<{ service_name: string; current_amount: unknown; billing_cycle: string; billing_day: unknown; is_active: unknown }>(
+    'SELECT service_name, current_amount, billing_cycle, billing_day, is_active FROM subscription_services ORDER BY service_name',
+  );
+  const users = await db.query<{ email: string }>('SELECT email FROM users ORDER BY email');
+  const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+  return {
+    ledger: ledger.map((r) => ({ date: day(r.date), amount: Number(r.amount).toFixed(2), type: r.type, description: r.description, receipt: r.receipt_path })),
+    total: ledger.reduce((n, r) => n + Math.round(Number(r.amount) * 100), 0),
+    subs: subs.map((r) => ({ name: r.service_name, amount: Number(r.current_amount).toFixed(2), cycle: r.billing_cycle, day: Number(r.billing_day), active: Boolean(r.is_active) })),
+    users: users.map((u) => u.email),
+  };
+}
+
+/** 복원한 환경에서 모든 첨부를 저장소 서비스로 읽어 원본과 비교 */
+async function readAll(db: DbProvider, env: Env, refs: Iterable<string>): Promise<Map<string, Buffer>> {
+  const box = new SecretBox({ env: {}, keyFile: env.paths.secretKeyFile });
+  const storage = new StorageService(db, box, { localRoot: env.paths.uploadsDir, timeoutMs: 2000 });
+  const out = new Map<string, Buffer>();
+  for (const ref of refs) out.set(ref, (await storage.read(ref)).data);
+  return out;
+}
+
+async function backendOf(db: DbProvider, ref: string): Promise<string> {
+  const rows = await db.query<{ backend_id: string }>('SELECT backend_id FROM storage_files WHERE ref = $1', [ref]);
+  return rows[0]?.backend_id ?? 'local(legacy)';
+}
+
+const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
+
+describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider) => {
+  let src: Source;
+  let original: Awaited<ReturnType<typeof snapshot>>;
+  let backupFile: string;
+
+  beforeAll(async () => {
+    src = await makeSource(provider);
+    original = await snapshot(src.db);
+    const r = await createBackup(ctxOf(src), 'manual');
+    backupFile = r.file;
+  }, 60_000);
+
+  afterAll(async () => {
+    await src.s3.close();
+    await src.db.disconnect().catch(() => undefined);
+    await src.env.close();
+  });
+
+  it('묶음: manifest·해시가 맞고, 모든 저장소의 첨부 내용이 들어 있고, 비밀값은 없다', async () => {
+    const inspected = await inspectArchive(backupFile, { keep: () => true });
+    expect(inspected.problems).toEqual([]);
+    const m = inspected.manifest!;
+    expect(m.db.provider).toBe(provider);
+    expect(m.app.version).toBeTruthy();
+    expect(m.modules.map((x) => x.name)).toEqual(expect.arrayContaining(['ledger', 'subscription']));
+    expect(m.db.migrations.some((x) => x.module === 'ledger')).toBe(true);
+    expect(m.files).toHaveLength(src.files.size);
+    expect(new Set(m.files.map((f) => f.backendKind))).toEqual(new Set(['local', 'nas', 's3']));
+    for (const f of m.files) {
+      const want = f.ref ? src.files.get(f.ref) : src.files.get(`uploads/${f.key}`);
+      expect(want, f.key).toBeDefined();
+      expect(f.sha256).toBe(sha(want!));
+      expect(sha(inspected.kept.get(f.entry)!)).toBe(f.sha256);
+    }
+    // 키는 기본으로 넣지 않고, 따로 보관할 키 목록과 지문만 남긴다
+    expect(m.keys.find((k) => k.name.startsWith('secret.key'))).toMatchObject({ included: false, source: 'file' });
+    expect(m.keys.find((k) => k.name === 'JWT_SECRET')).toMatchObject({ included: false, source: 'env' });
+    expect([...inspected.kept.keys()].some((k) => k.startsWith('keys/'))).toBe(false);
+    const all = Buffer.concat([...inspected.kept.values()]).toString('latin1');
+    for (const secret of [FAKE_SECRET, 'fake-db-password', 'fake-jwt-secret-not-in-backup', fs.readFileSync(src.env.paths.secretKeyFile, 'utf8').trim()]) {
+      expect(all.includes(secret), secret.slice(0, 6)).toBe(false);
+    }
+    const sidecar = listBackups(src.backupDir)[0]!.sidecar!;
+    expect(sidecar).toMatchObject({ dbProvider: provider, files: src.files.size, missingFiles: 0 });
+  });
+
+  it('(가) NAS·S3가 없는 새 환경 — 미리보기 후 자동으로 로컬에 되살리고, 거래·구독·첨부가 원본과 같다', async () => {
+    const dst = await makeEnv(provider);
+    // NAS 끊김(폴더 이름 바꿈), S3 꺼짐
+    const moved = `${src.nasDir}-away`;
+    fs.renameSync(src.nasDir, moved);
+    src.s3.state.down = true;
+    try {
+      const plan = await planRestore(backupFile, dst.target(), { attachments: 'auto' });
+      expect(plan.checks.filter((c) => c.level === 'block')).toEqual([]);
+      expect(plan.backends.filter((b) => b.id !== 'local').map((b) => [b.kind, b.reachable, b.restoreTo]).sort()).toEqual([
+        ['nas', false, 'local'],
+        ['s3', false, 'local'],
+      ]);
+      expect(plan.keyMatches).toBe(false); // 새 환경에는 secret.key가 없음
+      expect(fs.existsSync(dst.paths.uploadsDir)).toBe(false); // 미리보기는 아무것도 쓰지 않음
+      expect(fs.existsSync(dst.paths.lockFile)).toBe(false);
+
+      // 'original'이면 막힘
+      const strict = await planRestore(backupFile, dst.target(), { attachments: 'original' });
+      expect(strict.blocked).toBe(true);
+
+      const result = await applyRestore(plan, dst.target());
+      expect(result.remappedBackends).toHaveLength(2);
+      expect(fs.existsSync(dst.paths.lockFile)).toBe(true);
+
+      const db = await dst.open();
+      try {
+        expect(await snapshot(db)).toEqual(original);
+        const got = await readAll(db, dst, src.files.keys());
+        for (const [ref, data] of src.files) {
+          expect(sha(got.get(ref)!), ref).toBe(sha(data));
+          if (ref.startsWith('file:')) expect(await backendOf(db, ref)).toBe('local');
+        }
+      } finally {
+        await db.disconnect();
+      }
+    } finally {
+      fs.renameSync(moved, src.nasDir);
+      src.s3.state.down = false;
+      await dst.close();
+    }
+  }, 60_000);
+
+  it('(나) NAS·S3 내용이 사라진 환경 — secret.key를 따로 옮기면 원래 저장소에 다시 쓴다', async () => {
+    const dst = await makeEnv(provider);
+    const nasBefore = new Map<string, Buffer>();
+    const s3Before = new Map(src.s3.objects);
+    const walk = (d: string) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (e.name !== MARKER_FILE) nasBefore.set(p, fs.readFileSync(p));
+      }
+    };
+    walk(src.nasDir);
+    try {
+      for (const p of nasBefore.keys()) fs.rmSync(p);
+      src.s3.objects.clear();
+      fs.mkdirSync(dst.paths.root, { recursive: true });
+      fs.copyFileSync(src.env.paths.secretKeyFile, dst.paths.secretKeyFile);
+
+      const plan = await planRestore(backupFile, dst.target(), { attachments: 'original' });
+      expect(plan.checks.filter((c) => c.level === 'block')).toEqual([]);
+      expect(plan.keyMatches).toBe(true);
+      expect(plan.backends.filter((b) => b.id !== 'local').every((b) => b.reachable && b.restoreTo === 'original' && b.write === b.files)).toBe(true);
+      await applyRestore(plan, dst.target());
+
+      expect(src.s3.objects.size).toBe(s3Before.size);
+      for (const [k, v] of s3Before) expect(sha(src.s3.objects.get(k)!)).toBe(sha(v));
+      for (const [p, v] of nasBefore) expect(sha(fs.readFileSync(p))).toBe(sha(v));
+      const db = await dst.open();
+      try {
+        expect(await snapshot(db)).toEqual(original);
+        const got = await readAll(db, dst, src.files.keys());
+        for (const [ref, data] of src.files) expect(sha(got.get(ref)!), ref).toBe(sha(data));
+      } finally {
+        await db.disconnect();
+      }
+    } finally {
+      // 원래 상태로 (다음 시험이 같은 NAS·S3를 씀)
+      for (const [p, v] of nasBefore) if (!fs.existsSync(p)) fs.writeFileSync(p, v);
+      for (const [k, v] of s3Before) src.s3.objects.set(k, v);
+      await dst.close();
+    }
+  }, 60_000);
+
+  it('미리보기가 막는 경우: DB 종류가 다름 · 프로그램이 오래됨 · 내용 다른 파일 · 깨진 묶음', async () => {
+    const other = await makeEnv(provider === 'sqlite' ? 'postgres' : 'sqlite');
+    try {
+      const plan = await planRestore(backupFile, other.target({ providerSource: 'env' }), { attachments: 'local' });
+      expect(plan.blocked).toBe(true);
+      expect(plan.checks.find((c) => c.level === 'block')!.title).toBe('DB 종류가 다름');
+    } finally {
+      await other.close();
+    }
+
+    const dst = await makeEnv(provider);
+    try {
+      // 프로그램에 백업의 마이그레이션이 없음 (더 오래된 프로그램)
+      const oldCore = path.join(tmp, `${dst.name}-oldcore`);
+      fs.mkdirSync(oldCore);
+      const coreFiles = fs.readdirSync(DIRS.coreDir).filter((n) => n.endsWith('.sql')).sort();
+      for (const n of coreFiles.slice(0, -1)) fs.copyFileSync(path.join(DIRS.coreDir, n), path.join(oldCore, n));
+      const old = await planRestore(backupFile, dst.target({ dirs: { ...DIRS, coreDir: oldCore } }), { attachments: 'local' });
+      expect(old.checks.some((c) => c.level === 'block' && c.title === '프로그램이 백업보다 오래됨')).toBe(true);
+
+      // 같은 위치에 내용 다른 파일 → 덮어쓰지 않음
+      const m = (await inspectArchive(backupFile)).manifest!;
+      const localFile = m.files.find((f) => f.backendId === 'local')!;
+      const clash = path.join(dst.paths.uploadsDir, ...localFile.key.split('/'));
+      fs.mkdirSync(path.dirname(clash), { recursive: true });
+      fs.writeFileSync(clash, 'different content');
+      const conflict = await planRestore(backupFile, dst.target(), { attachments: 'local' });
+      expect(conflict.blocked).toBe(true);
+      expect(conflict.backends.find((b) => b.id === 'local')!.conflict).toBe(1);
+      await expect(applyRestore(conflict, dst.target())).rejects.toMatchObject({ code: 'RESTORE_BLOCKED' });
+      expect(fs.readFileSync(clash, 'utf8')).toBe('different content');
+      fs.rmSync(clash);
+
+      // 깨진 묶음 (가운데 바이트 바꿈)
+      const broken = path.join(tmp, `${dst.name}-broken.tar.gz`);
+      const bytes = fs.readFileSync(backupFile);
+      bytes[Math.floor(bytes.length / 2)] = bytes[Math.floor(bytes.length / 2)]! ^ 0xff;
+      fs.writeFileSync(broken, bytes);
+      const bad = await planRestore(broken, dst.target(), { attachments: 'local' });
+      expect(bad.blocked).toBe(true);
+      expect(bad.checks.some((c) => c.level === 'block' && c.title === '백업 파일 확인')).toBe(true);
+      expect(fs.existsSync(dst.paths.lockFile)).toBe(false);
+    } finally {
+      await dst.close();
+    }
+  }, 60_000);
+
+  it.each([
+    ['첨부를 쓴 뒤', 'files-done'],
+    ['DB를 준비한 뒤 (바꾸기 전)', provider === 'sqlite' ? 'db-prepared' : 'pg-data'],
+  ])('복원이 %s 실패하면 기존 데이터는 그대로이고 이번에 쓴 첨부는 지운다', async (_label, failAt) => {
+    const dst = await makeEnv(provider);
+    try {
+      // 이미 쓰던 환경 (사용자 1명)
+      const db0 = await dst.open();
+      await migrate(db0);
+      await db0.query('INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)', [crypto.randomUUID(), 'keep@example.test', 'x']);
+      await db0.disconnect();
+      fs.writeFileSync(dst.paths.lockFile, '{}');
+      const plan = await planRestore(backupFile, dst.target(), { attachments: 'local' as AttachmentMode });
+      expect(plan.blocked).toBe(false);
+      expect(plan.needsPreBackup).toBe(true);
+      expect(plan.checks.some((c) => c.title === '지금 데이터를 바꿈')).toBe(true);
+
+      const err = await applyRestore(plan, dst.target(), {
+        onStep: (s) => {
+          if (s === failAt) throw new Error(`시험: ${s}에서 실패`);
+        },
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(RestoreError);
+      expect((err as RestoreError).hint).toContain('기존 데이터는 그대로');
+      expect((err as RestoreError).rolledBack.length).toBe(plan.backends.reduce((n, b) => n + b.write, 0));
+
+      const db = await dst.open();
+      try {
+        expect((await db.query<{ email: string }>('SELECT email FROM users')).map((u) => u.email)).toEqual(['keep@example.test']);
+        expect(Number((await db.query<{ n: unknown }>('SELECT COUNT(*) AS n FROM ledger_entries'))[0]!.n)).toBe(0);
+      } finally {
+        await db.disconnect();
+      }
+      const left = fs.existsSync(dst.paths.uploadsDir) ? fs.readdirSync(dst.paths.uploadsDir, { recursive: true }).filter((n) => fs.statSync(path.join(dst.paths.uploadsDir, String(n))).isFile()) : [];
+      expect(left).toEqual([]);
+      expect(fs.readdirSync(dst.paths.root).filter((n) => n.startsWith('.restore') || n.includes('.restore-'))).toEqual([]);
+      if (provider === 'sqlite') expect(fs.readdirSync(dst.paths.dbDir).filter((n) => n.includes('restore'))).toEqual([]);
+    } finally {
+      await dst.close();
+    }
+  }, 60_000);
+});
+
+// ── 백업 실패·보관 규칙 ─────────────────────────────────────────
+
+describe('백업 실패와 보관 규칙 (SQLite)', () => {
+  let src: Source;
+  let manager: BackupManager;
+  let failAt: { step: string; code: string } | null = null;
+
+  beforeAll(async () => {
+    src = await makeSource('sqlite');
+    writeBackupSettings(src.env.paths, { ...defaultBackupSettings(), schedule: { enabled: false, cron: '30 3 * * *', timezone: 'UTC' }, retention: { keepLast: 2, maxAgeDays: null } });
+    manager = new BackupManager({
+      db: src.db,
+      provider: 'sqlite',
+      paths: src.env.paths,
+      backupDir: () => src.backupDir,
+      backupDirSource: () => 'default',
+      secretBox: src.box,
+      storage: src.storage,
+      scheduler: Scheduler.getInstance(),
+      coreMigrationsDir: DIRS.coreDir,
+      modulesDir: DIRS.modulesDir,
+      env: {},
+      restoreTarget: () => src.env.target(),
+      onBackupStep: (step) => {
+        if (failAt && failAt.step === step) throw Object.assign(new Error(`시험: ${failAt.code}`), { code: failAt.code });
+      },
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await src.s3.close();
+    await src.db.disconnect().catch(() => undefined);
+  });
+
+  const files = () => fs.readdirSync(src.backupDir).sort();
+
+  it('실패한 백업은 반쪽 파일을 남기지 않고, 이전 정상 백업을 지우지 않으며, 기록에 이유가 남는다', async () => {
+    const good = await manager.runBackup('manual');
+    expect(good.status).toBe('ok');
+    const before = files();
+    expect(before).toEqual([good.file, `${good.file}.json`]);
+
+    const cases: [string, () => void | Promise<void>, () => void | Promise<void>, string][] = [
+      ['디스크 공간 없음', () => { failAt = { step: 'files', code: 'ENOSPC' }; }, () => { failAt = null; }, 'BACKUP_NO_SPACE'],
+      ['쓰기 금지', () => { failAt = { step: 'write', code: 'EACCES' }; }, () => { failAt = null; }, 'BACKUP_DIR_NOT_WRITABLE'],
+      ['NAS 끊김', () => fs.renameSync(src.nasDir, `${src.nasDir}-off`), () => fs.renameSync(`${src.nasDir}-off`, src.nasDir), 'BACKUP_STORAGE_UNAVAILABLE'],
+      ['S3 꺼짐', () => { src.s3.state.down = true; }, () => { src.s3.state.down = false; }, 'BACKUP_STORAGE_UNAVAILABLE'],
+    ];
+    for (const [label, breakIt, fixIt, code] of cases) {
+      await breakIt();
+      try {
+        const r = await manager.runBackup('scheduled');
+        expect({ label, status: r.status, code: r.error?.code }).toEqual({ label, status: 'failed', code });
+        expect(r.error!.hint).toBeTruthy();
+        expect(files()).toEqual(before);
+      } finally {
+        await fixIt();
+      }
+    }
+    const hist = readHistory(src.env.paths);
+    expect(hist.slice(0, 4).map((h) => h.status)).toEqual(['failed', 'failed', 'failed', 'failed']);
+    expect(manager.lastSuccess()!.file).toBe(good.file);
+    expect(manager.lastAttempt()!.status).toBe('failed');
+  }, 60_000);
+
+  it('보관 정리는 성공한 백업만 센다 — 기록(.json) 없는 묶음은 세지도 지우지도 않고, 가장 새 정상 백업은 남긴다', async () => {
+    const stray = path.join(src.backupDir, 'fieldstack-backup-20200101-000000-abcd.tar.gz');
+    fs.writeFileSync(stray, 'not a real backup');
+    const made: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await manager.runBackup('manual');
+      expect(r.status).toBe('ok');
+      made.push(r.file!);
+    }
+    const ok = listBackups(src.backupDir).filter((b) => b.sidecar).map((b) => b.name);
+    expect(ok).toEqual([made[2], made[1]]); // keepLast 2
+    expect(fs.existsSync(stray)).toBe(true);
+    expect(readHistory(src.env.paths)[0]!.pruned.length).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('백업 폴더 경로를 만들 수 없으면 실패로 기록한다', async () => {
+    const blocker = path.join(tmp, 'not-a-dir');
+    fs.writeFileSync(blocker, 'x');
+    await expect(createBackup(ctxOf(src, { backupDir: path.join(blocker, 'backups') }), 'cli')).rejects.toBeInstanceOf(BackupError);
+  });
+});

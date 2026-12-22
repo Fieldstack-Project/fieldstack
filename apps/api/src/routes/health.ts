@@ -16,7 +16,8 @@ export type RuntimeMode =
   | 'starting' // 앱 모드로 시작하는 중 (DB 연결·마이그레이션·모듈)
   | 'ready' // 앱 모드 — 로그인 가능
   | 'error' // 설치는 됐지만 앱을 시작하지 못함 (DB 장애·권한·설정 누락 등)
-  | 'stopping'; // 끄는 중 / 모드 전환 중
+  | 'stopping' // 끄는 중 / 모드 전환 중
+  | 'restoring'; // 백업에서 복원하는 중 (앱을 잠깐 멈춤)
 
 export interface RuntimeError {
   code: string;

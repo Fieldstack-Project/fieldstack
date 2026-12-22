@@ -179,7 +179,7 @@ describe('관리 상태 화면', () => {
       runtime: { kind: { kind: string }; user: { name: string | null; isRoot: boolean | null }; listen: { address: string; port: number } | null; trustProxy: { value: string } };
       dataDir: { path: string; writable: boolean; disk: unknown; usage: { totalBytes: number } };
       db: { provider: string; health: { status: string }; location: Record<string, unknown>; migrations: { scope: string; applied: number; total: number; pending: string[] }[]; serverVersion: string | null };
-      backups: { feature: string; recent: unknown[] };
+      backups: { feature: string; recent: unknown[]; lastSuccess: unknown; schedule: { enabled: boolean; nextRun: string | null } };
       modules: { name: string; state: string; failure: { stage: string; message: string } | null; missingDependencies: string[]; migrations: { applied: number; total: number } }[];
       integrations: { items: { id: string; state: string; key: { hint: string | null } }[] };
       tunnel: { hasToken: boolean };
@@ -202,7 +202,10 @@ describe('관리 상태 화면', () => {
     expect(core.pending).toEqual([]);
     expect(core.applied).toBe(core.total);
     expect(core.total).toBeGreaterThanOrEqual(10);
-    expect(d.backups.feature).toBe('not_available');
+    expect(d.backups.feature).toBe('available');
+    expect(d.backups.lastSuccess).toBeNull();
+    expect(d.backups.schedule.enabled).toBe(true);
+    expect(d.backups.schedule.nextRun).toBeTruthy();
 
     const mod = (n: string) => d.modules.find((m) => m.name === n)!;
     expect(mod('good')).toMatchObject({ state: 'loaded', migrations: { applied: 1, total: 1 } });

@@ -163,6 +163,53 @@ export function validScope(scope: string): boolean {
   return extra === undefined && NAME_RE.test(m ?? '') && (k === undefined || NAME_RE.test(k));
 }
 
+/** 저장소 설정 한 줄 (storage_backends 행 — 백업 복원 때는 백업 안의 행) */
+export interface BackendRowLike {
+  id: string;
+  kind: string;
+  name: string;
+  config: string;
+  secret_ciphertext: string | null;
+}
+
+/**
+ * 저장소 행으로 드라이버를 만든다. S3 키를 이 환경의 암호화 키로 풀지 못하면 StorageUnavailableError.
+ * (StorageService와 백업 복원 미리보기가 함께 씀 — 복원할 때는 백업 안 저장소 설정이 새 환경에서 닿는지 본다)
+ */
+export function buildDriver(
+  row: BackendRowLike,
+  box: SecretBox,
+  opts: Pick<StorageServiceOptions, 'localRoot' | 'timeoutMs' | 'fetchImpl'>,
+): { driver: StorageDriver; secrets: string[] } {
+  const id = row.id;
+  const timeout = opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {};
+  if (row.kind === 'local') {
+    return { driver: new FolderDriver({ root: opts.localRoot, mounted: false, backendId: id, ...timeout }), secrets: [] };
+  }
+  if (row.kind === 'nas') {
+    return { driver: new FolderDriver({ root: parseJson<NasConfig>(row.config, { path: '' }).path, mounted: true, backendId: id, ...timeout }), secrets: [] };
+  }
+  if (row.kind === 's3') {
+    const plain = row.secret_ciphertext ? box.decrypt(row.secret_ciphertext) : null;
+    const creds = plain ? parseJson<{ accessKeyId?: string; secretAccessKey?: string }>(plain, {}) : {};
+    if (!creds.accessKeyId || !creds.secretAccessKey) {
+      const e = new StorageUnavailableError(
+        row.secret_ciphertext ? 'STORAGE_KEY_UNREADABLE' : 'STORAGE_KEY_MISSING',
+        row.secret_ciphertext
+          ? '저장된 S3 접근 키를 읽지 못합니다 (secret.key 또는 FIELDSTACK_SECRET_KEY가 바뀜) — 저장소 설정에서 키를 다시 넣으세요'
+          : 'S3 접근 키가 없습니다 — 저장소 설정에서 넣으세요',
+      );
+      throw Object.assign(e, { backendId: id, backendName: row.name });
+    }
+    const driver = new S3Driver(parseJson<S3Config>(row.config, {} as S3Config), { accessKeyId: creds.accessKeyId, secretAccessKey: creds.secretAccessKey }, {
+      ...timeout,
+      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+    });
+    return { driver, secrets: [creds.accessKeyId, creds.secretAccessKey] };
+  }
+  throw Object.assign(new StorageUnavailableError('STORAGE_IO', `알 수 없는 저장소 종류: ${row.kind}`), { backendId: id, backendName: row.name });
+}
+
 export interface StorageServiceOptions {
   /** 'local' 저장소 폴더 (<데이터 루트>/uploads) */
   localRoot: string;
@@ -470,33 +517,7 @@ export class StorageService {
     const stamp = `${row.updated_at}|${row.config}|${row.secret_ciphertext ?? ''}`;
     const cached = this.drivers.get(id);
     if (cached && cached.stamp === stamp) return { driver: cached.driver, row, secrets: cached.secrets };
-    let driver: StorageDriver;
-    let secrets: string[] = [];
-    const timeout = this.opts.timeoutMs !== undefined ? { timeoutMs: this.opts.timeoutMs } : {};
-    if (row.kind === 'local') {
-      driver = new FolderDriver({ root: this.opts.localRoot, mounted: false, backendId: id, ...timeout });
-    } else if (row.kind === 'nas') {
-      driver = new FolderDriver({ root: parseJson<NasConfig>(row.config, { path: '' }).path, mounted: true, backendId: id, ...timeout });
-    } else if (row.kind === 's3') {
-      const plain = row.secret_ciphertext ? this.box.decrypt(row.secret_ciphertext) : null;
-      const creds = plain ? parseJson<{ accessKeyId?: string; secretAccessKey?: string }>(plain, {}) : {};
-      if (!creds.accessKeyId || !creds.secretAccessKey) {
-        const e = new StorageUnavailableError(
-          row.secret_ciphertext ? 'STORAGE_KEY_UNREADABLE' : 'STORAGE_KEY_MISSING',
-          row.secret_ciphertext
-            ? '저장된 S3 접근 키를 읽지 못합니다 (secret.key 또는 FIELDSTACK_SECRET_KEY가 바뀜) — 저장소 설정에서 키를 다시 넣으세요'
-            : 'S3 접근 키가 없습니다 — 저장소 설정에서 넣으세요',
-        );
-        throw Object.assign(e, { backendId: id, backendName: row.name });
-      }
-      secrets = [creds.accessKeyId, creds.secretAccessKey];
-      driver = new S3Driver(parseJson<S3Config>(row.config, {} as S3Config), { accessKeyId: creds.accessKeyId, secretAccessKey: creds.secretAccessKey }, {
-        ...timeout,
-        ...(this.opts.fetchImpl ? { fetchImpl: this.opts.fetchImpl } : {}),
-      });
-    } else {
-      throw Object.assign(new StorageUnavailableError('STORAGE_IO', `알 수 없는 저장소 종류: ${row.kind}`), { backendId: id, backendName: row.name });
-    }
+    const { driver, secrets } = buildDriver(row, this.box, this.opts);
     this.drivers.set(id, { stamp, driver, secrets });
     return { driver, row, secrets };
   }

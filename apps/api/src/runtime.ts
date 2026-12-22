@@ -15,7 +15,9 @@ import {
   initServices,
   runMigrations,
   type AppServices,
+  type InitServicesOptions,
 } from './app';
+import type { MaintenanceRunner } from './backup/manager';
 import {
   checkCurrentDataDir,
   dataDirFailure,
@@ -70,7 +72,7 @@ export interface RuntimeDeps {
   /** 앱 모드 DB 연결 해제 (기본: disconnect + 싱글턴 비우기) */
   releaseDb(db: DbProvider): Promise<void>;
   runCoreMigrations(db: DbProvider): Promise<void>;
-  initServices(db: DbProvider): Promise<AppServices>;
+  initServices(db: DbProvider, opts?: InitServicesOptions): Promise<AppServices>;
   /** 모듈 스캔·마이그레이션·라우터 등록 (모듈이 스케줄 작업도 등록) */
   loadModules(services: AppServices): Promise<void>;
   /** 앱 모드 Express 앱 만들기 */
@@ -172,7 +174,7 @@ function sqliteFileFingerprint(file: string): string {
   }
 }
 
-export class ServerRuntime implements StatusSource, RuntimeInfoSource {
+export class ServerRuntime implements StatusSource, RuntimeInfoSource, MaintenanceRunner {
   private mode: RuntimeMode = 'starting';
   private handler: express.Application;
   private services: AppServices | null = null;
@@ -431,7 +433,12 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource {
         const info = classifyDbError(err);
         throw new StartFailure({ ...info, message: `마이그레이션 실패: ${info.message}` });
       }
-      services = await this.deps.initServices(db);
+      services = await this.deps.initServices(db, {
+        coreMigrationsDir: this.deps.coreMigrationsDir,
+        modulesDir: this.deps.modulesDir,
+        env: this.deps.env,
+      });
+      services.backups.setMaintenanceRunner(this);
       log.success('db', `${settings.dbProvider.value} ready`);
 
       await this.deps.loadModules(services);
@@ -528,6 +535,29 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource {
     if (services) await this.teardownServices(services);
   }
 
+  /**
+   * 앱을 잠깐 멈추고 fn을 실행한 뒤 다시 시작한다 (백업 복원). 그동안 화면·API는 "복원 중"(503)으로 답한다.
+   * fn이 실패해도(복원이 되돌려짐) 앱은 다시 시작한다.
+   */
+  public async runMaintenance<T>(label: string, fn: (connect: () => Promise<DbProvider>) => Promise<T>): Promise<T> {
+    if (this.mode !== 'ready') throw new Error('앱이 준비된 상태에서만 할 수 있습니다.');
+    this.mode = 'restoring';
+    this.handler = createNotReadyApp(this);
+    log.warn('api', `앱을 잠깐 멈춥니다 (${label})`);
+    await this.stopApp();
+    try {
+      return await fn(() => this.deps.connectDb());
+    } finally {
+      try {
+        reloadSettings();
+      } catch {
+        // 설정 오류면 startApp이 오류 모드로 알림
+      }
+      this.mode = 'starting';
+      await this.startApp();
+    }
+  }
+
   /** 완전 초기화 뒤: 같은 프로세스에서 설치 모드로 돌아간다 */
   public async resetToSetup(): Promise<void> {
     if (this.startPromise) await this.startPromise.catch(() => undefined);
@@ -543,6 +573,8 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource {
   public async shutdown(): Promise<void> {
     this.stopped = true;
     this.clearRetry();
+    // 진행 중인 설치가 있으면 끝날 때까지 기다린다 (설치가 설정·설치 표시를 쓰는 도중에 정리하지 않게)
+    await this.installer?.whenIdle();
     if (this.startPromise) await this.startPromise.catch(() => undefined);
     this.mode = 'stopping';
     await this.stopApp();

@@ -17,6 +17,8 @@ import type {
 
 import type { SharedLinkRenderer } from '@fieldstack/core' with { "resolution-mode": "import" };
 
+import { BackupManager } from './backup/manager';
+import { restoreTargetFromSettings } from './backup/target';
 import type { DataPaths } from './config/data-paths';
 import { parseEnv } from './config/env';
 import { getSettings } from './config/settings';
@@ -27,6 +29,7 @@ import { FRANKFURTER_INTEGRATION } from './exchange-rate/frankfurter';
 import { SecretBox } from './integrations/secret-box';
 import { IntegrationService } from './integrations/service';
 import { ModuleRegistry } from './module-registry';
+import { resolveModulesDir } from './modules-dir';
 import { Scheduler } from './plugins/scheduler/index';
 import { ServiceRegistry } from './service-registry';
 import { createAdminRouter, type AdminHooks } from './routes/admin';
@@ -75,6 +78,18 @@ export interface AppServices {
   storage: StorageService;
   // 저장소 사이 파일 옮기기 작업 (관리자 화면)
   storageMoves: StorageMoveService;
+  // 외부 API 키·S3 키 암호화 (secret.key / FIELDSTACK_SECRET_KEY)
+  secretBox: SecretBox;
+  // 앱 안 백업·예약·복원 (단계 12)
+  backups: BackupManager;
+}
+
+export interface InitServicesOptions {
+  /** Core 마이그레이션 폴더 (기본: 이 프로그램의 migrations/core) */
+  coreMigrationsDir?: string;
+  /** 모듈 폴더 */
+  modulesDir?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 /** 상태 정보가 없을 때(테스트 등에서 앱만 만들 때) 쓰는 "준비됨" 상태 */
@@ -260,7 +275,7 @@ export async function runMigrations(db: DbProvider): Promise<void> {
 
 // ── 서비스 초기화 ─────────────────────────────────────────────
 
-export async function initServices(db: DbProvider): Promise<AppServices> {
+export async function initServices(db: DbProvider, opts: InitServicesOptions = {}): Promise<AppServices> {
   // 실행 중 모드 전환에서도 불리므로 프로세스를 끄지 않는 parseEnv를 쓴다.
   const env = parseEnv(process.env);
 
@@ -304,5 +319,27 @@ export async function initServices(db: DbProvider): Promise<AppServices> {
   await storage.init();
   const storageMoves = new StorageMoveService(db, storage);
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves };
+  const appSettings = getSettings();
+  const dirs = {
+    coreDir: opts.coreMigrationsDir ?? path.join(__dirname, 'migrations', 'core'),
+    modulesDir: opts.modulesDir ?? resolveModulesDir(),
+  };
+  const procEnv = opts.env ?? process.env;
+  const backups = new BackupManager({
+    db,
+    provider: appSettings.dbProvider.value,
+    paths: dataPaths,
+    backupDir: () => getSettings().backupDir.value,
+    backupDirSource: () => getSettings().backupDir.source,
+    secretBox,
+    storage,
+    scheduler,
+    coreMigrationsDir: dirs.coreDir,
+    modulesDir: dirs.modulesDir,
+    env: procEnv,
+    restoreTarget: () => restoreTargetFromSettings(getSettings(), procEnv, dirs),
+  });
+  backups.applySchedule();
+
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups };
 }

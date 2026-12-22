@@ -156,11 +156,32 @@ const INSTALL_LOCK_KEY = 4_215_000_401;
 export class Installer {
   private running = false;
   private step: InstallStep | null = null;
+  /** 진행 중인 설치 (끝나면 풀림) — 서버를 끌 때 기다린다 */
+  private current: Promise<unknown> | null = null;
 
   public constructor(private readonly deps: InstallerDeps) {}
 
   public get inProgress(): boolean {
     return this.running;
+  }
+
+  /**
+   * 진행 중인 설치가 끝날 때까지 기다린다 (없으면 바로). 서버를 끌 때(시험 정리 포함) 부른다 —
+   * 설치가 아직 돌면서 설정·설치 표시를 쓰는 동안 데이터 폴더를 지우거나 설정을 비우지 않게.
+   * 설치가 멈춰 버린 경우를 위해 기다리는 시간에는 끝이 있다.
+   */
+  public async whenIdle(maxWaitMs = 30_000): Promise<void> {
+    const current = this.current;
+    if (!current) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      current.catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, maxWaitMs);
+        timer.unref?.();
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
   }
 
   public get currentStep(): InstallStep | null {
@@ -212,11 +233,20 @@ export class Installer {
    * 설치를 실행한다. preflight를 통과하지 못하면 InstallBlockedError를 바로 던진다(이벤트 없음).
    * 단계 오류는 error 이벤트로 알리고 'failed'를 돌려준다.
    */
-  public async run(input: InstallInput, emit: (event: InstallEvent) => void): Promise<'done' | 'failed'> {
+  public run(input: InstallInput, emit: (event: InstallEvent) => void): Promise<'done' | 'failed'> {
     this.preflight();
     // preflight와 같은 동기 구간에서 표시 → 동시에 들어온 두 번째 요청은 preflight에서 409
     this.running = true;
     this.step = 'db_connect';
+    const job = this.execute(input, emit);
+    this.current = job;
+    void job.finally(() => {
+      if (this.current === job) this.current = null;
+    });
+    return job;
+  }
+
+  private async execute(input: InstallInput, emit: (event: InstallEvent) => void): Promise<'done' | 'failed'> {
 
     let db: DbProvider | null = null;
     const send = (event: InstallEvent) => {

@@ -53,6 +53,21 @@ export class SecretBox {
     return [FORMAT, iv.toString('base64'), tag.toString('base64'), ct.toString('base64')].join(':');
   }
 
+  /**
+   * 키가 같은지 비교하는 지문 (키 자체가 아님 — HMAC 앞 16글자). 키가 없거나 못 읽으면 null.
+   * 백업 목록에 적어 두었다가, 복원할 환경의 키가 같은지(저장한 S3·API 키를 풀 수 있는지) 미리 알려 준다.
+   */
+  public fingerprint(): string | null {
+    const key = this.key(false);
+    if (!key) return null;
+    return crypto.createHmac('sha256', key).update('fieldstack-secret-key-check-v1').digest('hex').slice(0, 16);
+  }
+
+  /** 암호화 키 파일 위치 */
+  public get keyFile(): string {
+    return this.opts.keyFile;
+  }
+
   /** 못 풀면(암호화 키가 바뀜·손상) null */
   public decrypt(text: string): string | null {
     const [format, ivB64, tagB64, ctB64] = text.split(':');

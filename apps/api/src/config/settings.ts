@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 
 import { z } from 'zod';
 
@@ -35,6 +36,7 @@ export const DEFAULT_PORT = 3000;
 export const HOST_ENV = 'FIELDSTACK_HOST';
 export const TRUST_PROXY_ENV = 'FIELDSTACK_TRUST_PROXY';
 export const DB_AUTO_SETUP_ENV = 'FIELDSTACK_DB_AUTO_SETUP';
+export const BACKUP_DIR_ENV = 'FIELDSTACK_BACKUP_DIR';
 
 /** FIELDSTACK_TRUST_PROXY=on 일 때 믿는 프록시 주소: 같은 컴퓨터·사설망 (Tailscale Serve·Docker 게시 포트·LAN 리버스 프록시) */
 export const TRUST_PROXY_ON_PRESET = ['loopback', 'linklocal', 'uniquelocal'] as const;
@@ -54,6 +56,11 @@ const FileConfigSchema = z.looseObject({
       host: z.string().trim().min(1).optional(),
       port: z.number().int().min(1).max(65535).optional(),
       trustProxy: z.union([z.boolean(), z.string()]).optional(),
+    })
+    .optional(),
+  backup: z
+    .looseObject({
+      dir: z.string().trim().min(1).optional(),
     })
     .optional(),
   installedAt: z.string().optional(),
@@ -95,6 +102,8 @@ export interface Settings {
   trustProxy: Setting<false | string[]>;
   /** 설치 마법사가 DB를 직접 띄우는 기능(docker run·systemctl·sudo). 컨테이너 이미지에서는 끔. */
   dbAutoSetup: Setting<boolean>;
+  /** 앱 안 백업(단계 12)을 둘 폴더 (기본: <데이터 루트>/backups/app). 다른 디스크를 가리키는 것이 좋다. */
+  backupDir: Setting<string>;
 }
 
 export class SettingsError extends Error {
@@ -287,6 +296,25 @@ export function loadSettings(opts: LoadSettingsOptions): Settings {
     dbAutoSetup = { value: true, source: 'default', envName: DB_AUTO_SETUP_ENV, fileKey: null };
   }
 
+  // 백업 폴더
+  const backupEnv = envValue(env, BACKUP_DIR_ENV);
+  const backupFile = config?.backup?.dir;
+  const backupRaw = backupEnv ?? backupFile;
+  let backupDir: Setting<string>;
+  if (backupRaw !== undefined) {
+    if (!path.isAbsolute(backupRaw.trim())) {
+      issues.push(`${BACKUP_DIR_ENV}: "${backupRaw}" — 절대 경로여야 합니다`);
+    }
+    backupDir = {
+      value: path.resolve(backupRaw.trim()),
+      source: backupEnv !== undefined ? 'env' : 'file',
+      envName: BACKUP_DIR_ENV,
+      fileKey: 'backup.dir',
+    };
+  } else {
+    backupDir = { value: path.join(paths.root, 'backups', 'app'), source: 'default', envName: BACKUP_DIR_ENV, fileKey: 'backup.dir' };
+  }
+
   if (issues.length > 0) throw new SettingsError(issues);
 
   return {
@@ -301,6 +329,7 @@ export function loadSettings(opts: LoadSettingsOptions): Settings {
     sqliteLocation: sqliteResolved.location,
     trustProxy,
     dbAutoSetup,
+    backupDir,
   };
 }
 
@@ -376,6 +405,7 @@ export function describeSettings(settings: Settings, originalEnv: NodeJS.Process
   rows.push(
     row('trustProxy', settings.trustProxy, settings.trustProxy.value === false ? 'off' : settings.trustProxy.value.join(', ')),
     row('dbAutoSetup', settings.dbAutoSetup, settings.dbAutoSetup.value ? 'on' : 'off'),
+    row('backupDir', settings.backupDir, settings.backupDir.value),
   );
   rows.push(
     envOnly(originalEnv, 'NODE_ENV', 'development'),
