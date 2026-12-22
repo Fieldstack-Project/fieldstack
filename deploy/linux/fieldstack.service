@@ -1,0 +1,53 @@
+# Fieldstack — systemd 서비스 (install.sh가 @NODE@를 node 실행 파일 경로로 바꿔서
+# /etc/systemd/system/fieldstack.service 로 설치합니다)
+#
+#   상태:      systemctl status fieldstack
+#   로그:      journalctl -u fieldstack -f
+#   재시작:    sudo systemctl restart fieldstack
+#
+# 프로그램(/opt/fieldstack/current)은 root 소유·읽기 전용이고,
+# 서비스가 쓸 수 있는 곳은 데이터 폴더(/var/lib/fieldstack)뿐입니다.
+
+[Unit]
+Description=Fieldstack
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fieldstack
+Group=fieldstack
+# 비밀값(JWT 키, DB 주소)과 설정. root:fieldstack 0640
+EnvironmentFile=/etc/fieldstack/fieldstack.env
+WorkingDirectory=/opt/fieldstack/current
+ExecStart=@NODE@ dist/index.js
+# 앱은 SIGTERM을 받으면 스케줄러·모듈·DB 연결을 정리하고 끝납니다
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+UMask=0027
+
+# ── 보호 설정 ─────────────────────────────────────────────
+# 데이터 폴더를 바꾸면(FIELDSTACK_DATA_DIR) 아래 ReadWritePaths도 같이 바꾸세요
+# (sudo systemctl edit fieldstack 로 덮어쓰기)
+ReadWritePaths=/var/lib/fieldstack
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

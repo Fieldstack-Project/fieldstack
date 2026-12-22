@@ -2,3 +2,6 @@
 modules/*/backend/__fixtures__/*.csv -text
 modules/*/backend/__fixtures__/*.xlsx binary
 modules/*/backend/__fixtures__/*.xls binary
+# 리눅스 설치 파일은 Windows에서 받아도 LF 그대로 (bash·systemd가 CRLF를 못 읽음)
+*.sh text eol=lf
+deploy/linux/* text eol=lf

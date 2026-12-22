@@ -8,6 +8,7 @@ apps/api/public
 **/.vite
 **/coverage
 storybook-static
+releases
 
 # 비밀값·로컬 설정 (예시 파일만 허용)
 **/.env

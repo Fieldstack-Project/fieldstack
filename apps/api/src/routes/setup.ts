@@ -116,7 +116,7 @@ const AUTO_SETUP_DISABLED = {
   success: false,
   code: 'DB_AUTO_SETUP_DISABLED',
   error: '이 설치에서는 DB 자동 준비를 쓰지 않습니다.',
-  hint: `DB 연결 주소(URL)를 직접 입력하세요. (${DB_AUTO_SETUP_ENV}=off — 컨테이너 이미지 기본값)`,
+  hint: `DB 연결 주소(URL)를 직접 입력하세요. (${DB_AUTO_SETUP_ENV}=off — 컨테이너 이미지·리눅스 직접 설치 기본값)`,
 } as const;
 
 export interface SetupRouterDeps {
