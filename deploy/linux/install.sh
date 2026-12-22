@@ -41,7 +41,9 @@ find_node() {
 }
 
 release_field() { sed -n "s/^$2=//p" "$1/RELEASE"; }
-current_id() { basename "$(readlink -f "$PREFIX/current" 2>/dev/null || echo none)"; }
+# releases/<id>를 가리키는 링크($PREFIX/current·previous)의 id, 없으면 none
+link_id() { if [ -L "$PREFIX/$1" ]; then basename "$(readlink "$PREFIX/$1")"; else echo none; fi; }
+current_id() { link_id current; }
 env_value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; }
 
 # current → $1 로 바꾸고 previous는 그 전 current로
@@ -105,12 +107,11 @@ cmd_install() {
 
   # 1) 묶음 풀기 (이미 같은 릴리스가 있으면 그대로 씀)
   install -d -m 0755 "$PREFIX/releases"
-  local tmp id
-  tmp=$(mktemp -d "$PREFIX/releases/.unpack-XXXXXX")
-  trap 'rm -rf "$tmp"' EXIT
-  tar -C "$tmp" --no-same-owner -xzf "$tarball"
-  local dir
-  dir=$(find "$tmp" -mindepth 1 -maxdepth 1 -type d -name 'fieldstack-*' | head -n 1)
+  local id dir
+  UNPACK=$(mktemp -d "$PREFIX/releases/.unpack-XXXXXX")
+  trap 'rm -rf "${UNPACK:-}"' EXIT
+  tar -C "$UNPACK" --no-same-owner -xzf "$tarball"
+  dir=$(find "$UNPACK" -mindepth 1 -maxdepth 1 -type d -name 'fieldstack-*' | head -n 1)
   [ -n "$dir" ] && [ -f "$dir/RELEASE" ] || die "Fieldstack 릴리스 묶음이 아닙니다: $tarball"
   id=$(release_field "$dir" id)
   [ "$(release_field "$dir" node_abi)" = "$("$NODE" -p process.versions.modules)" ] \
@@ -175,7 +176,7 @@ cmd_rollback() {
   find_node
   local target=${1:-} cur
   cur=$(current_id)
-  [ -n "$target" ] || target=$(basename "$(readlink -f "$PREFIX/previous" 2>/dev/null || echo none)")
+  [ -n "$target" ] || target=$(link_id previous)
   [ "$target" != none ] || die "되돌릴 릴리스가 없습니다 (sudo $0 list)"
   [ -d "$PREFIX/releases/$target" ] || die "릴리스가 없습니다: $target (sudo $0 list)"
   [ "$target" != "$cur" ] || die "이미 $target 를 쓰고 있습니다"
@@ -190,7 +191,7 @@ cmd_rollback() {
 cmd_list() {
   local cur prev
   cur=$(current_id)
-  prev=$(basename "$(readlink -f "$PREFIX/previous" 2>/dev/null || echo none)")
+  prev=$(link_id previous)
   [ -d "$PREFIX/releases" ] || die "설치된 릴리스가 없습니다"
   for d in "$PREFIX"/releases/*/; do
     local id mark=""
@@ -210,6 +211,8 @@ cmd_uninstall() {
       *) die "모르는 옵션: $a" ;;
     esac
   done
+  [ "$purge" = no ] || [ "$yes" = yes ] \
+    || die "--purge는 데이터를 되살릴 수 없게 지웁니다. 정말이면 --purge --yes 로 실행하세요. (아무것도 지우지 않았습니다)"
   systemctl disable --now fieldstack 2>/dev/null || true
   rm -f "$UNIT" "$CLI"
   systemctl daemon-reload
@@ -220,7 +223,6 @@ cmd_uninstall() {
     echo "  다시 설치하면 이 데이터로 그대로 이어집니다. 모두 지우려면: sudo $0 uninstall --purge --yes"
     return
   fi
-  [ "$yes" = yes ] || die "--purge는 데이터를 되살릴 수 없게 지웁니다. 정말이면 --purge --yes 로 실행하세요."
   rm -rf "$DATA_DIR" "$CONF_DIR" "$BACKUP_DIR"
   id "$APP_USER" >/dev/null 2>&1 && userdel "$APP_USER"
   say "데이터·설정·백업·사용자도 지웠습니다. PostgreSQL을 썼다면 DB와 역할은 따로 지우세요 (README)."
