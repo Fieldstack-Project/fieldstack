@@ -229,6 +229,25 @@ JWT keys, API keys, tunnel token, setup code) are never shown — only "set" / "
   again. Refreshing exchange rates by hand (`/core/exchange-rates/refresh`) is admin-only.
 - If the database is down the admin page can't check your login and shows the public `/health` state instead.
 
+### File storage (local, NAS, S3-compatible)
+
+Admin → **Storage** (admin only) decides where attachments such as ledger receipts go.
+
+- Kinds: **local** (`<data folder>/uploads`, the default, can't be removed), **NAS** (a folder the OS has already
+  mounted — SMB/NFS; Fieldstack never creates it and leaves a marker file `.fieldstack-storage.json` there on the
+  first test, so it won't write into an empty folder left by a dropped mount) and **S3-compatible** (endpoint, bucket,
+  region, path-style, optional prefix — MinIO, RustFS, R2, B2 and the like). Only S3 servers you add are contacted.
+- One default plus overrides per module or file kind (e.g. `ledger:receipt`); the narrowest rule wins and applies to
+  new files only. Each file remembers which storage it is on, so files saved before a change still open from where
+  they are. Receipts saved by older versions count as local.
+- If a storage can't be reached, only work that needs it fails (HTTP 503, "try again"); the rest of the app keeps
+  working, and Status shows that storage's reason. Local and NAS are checked when Status opens; S3 shows the last result.
+- **Move files**: preview → copy → verify (SHA-256, size) → switch. If anything fails before the switch, nothing
+  changes and files keep opening from the old storage; running it again creates no duplicates. Originals stay until
+  you press "Delete originals" (it re-checks both copies first).
+- S3 keys are encrypted with the same key as API keys (`FIELDSTACK_SECRET_KEY` or `<data folder>/secret.key`) and
+  never shown again (only the last 4 characters of the access key ID). Back up `secret.key` with the data folder.
+
 ### Data location
 
 Everything the app saves lives under one **data folder**, separate from the program folder.
@@ -239,7 +258,7 @@ You can delete and redeploy the program folder; the data stays.
 - Contents: `installed.lock` (install state), `fieldstack.config.json` (settings — may contain the DB password, so it
   is written owner-readable only), `setup-state.json` (only while installing),
   `db/fieldstack.db` (SQLite, if used), `uploads/` (e.g. ledger receipts), `modules/<name>/` (module data),
-  `tunnel.config.json` (only if you save tunnel settings), `secret.key` (only after an API key is saved — see above).
+  `tunnel.config.json` (only if you save tunnel settings), `secret.key` (only after an API key or S3 key is saved — see above).
 - At startup the server checks it can write to the data folder. If it can't (wrong owner, read-only disk, full disk),
   it does not start the app or the setup wizard; the log and the page say why and what to do
   (`DATA_DIR_NOT_WRITABLE`), and it checks again by itself after you fix it.
