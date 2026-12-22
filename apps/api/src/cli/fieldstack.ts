@@ -1,6 +1,7 @@
 /* eslint-disable no-console -- 명령줄 도구라 결과를 콘솔에 쓴다 */
 import 'dotenv/config';
 
+import fs from 'node:fs';
 import path from 'node:path';
 
 import { loadSettings, SettingsError } from '../config/settings';
@@ -62,6 +63,25 @@ export function parseArgs(argv: string[]): Args {
     else if (a) throw new Error(`모르는 인자: ${a}`);
   }
   return args;
+}
+
+/**
+ * 지정한 예전 폴더를 읽을 수 있는지. 읽지 못하면 "옮길 것 없음"으로 보이지 않게 이유를 돌려준다.
+ * (리눅스 직접 설치에서는 이 명령이 fieldstack 사용자로 돌아서, 다른 사용자의 홈 폴더는 보통 못 읽는다)
+ */
+export function unreadableDirReason(dir: string): string | null {
+  try {
+    fs.readdirSync(dir);
+    return null;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return '폴더가 없습니다';
+    if (code === 'ENOTDIR') return '폴더가 아닙니다';
+    if (code === 'EACCES' || code === 'EPERM') {
+      return '읽을 권한이 없습니다 (리눅스 직접 설치는 fieldstack 사용자로 실행합니다 — 그 사용자가 읽을 수 있는 곳에 사본을 두세요)';
+    }
+    return `읽지 못했습니다 (${code ?? (err as Error).message})`;
+  }
 }
 
 function size(n: number): string {
@@ -183,6 +203,15 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
       return 1;
     }
     throw err;
+  }
+
+  for (const [flag, dir] of [['--from', args.from], ['--from-workdir', args.fromWorkdir]] as const) {
+    if (!dir) continue;
+    const reason = unreadableDirReason(path.resolve(cwd, dir));
+    if (reason) {
+      console.error(`${flag} ${dir}: ${reason}. 아무것도 바꾸지 않았습니다.`);
+      return 1;
+    }
   }
 
   const opts: MigrationOptions = {

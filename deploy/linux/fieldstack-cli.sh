@@ -18,5 +18,7 @@ set -a
 . /etc/fieldstack/fieldstack.env
 set +a
 
+# 서비스(UMask=0027)와 같은 권한으로 파일을 만듦
+umask 027
 cd /opt/fieldstack/current
 exec runuser -u fieldstack -- @NODE@ dist/cli/fieldstack.js "$@"

@@ -14,7 +14,7 @@
 #   /var/backups/fieldstack         업데이트·되돌리기 직전 데이터 폴더 백업 (root, 0700)
 #   /etc/systemd/system/fieldstack.service, /usr/local/bin/fieldstack (관리 명령)
 #
-# node는 PATH의 node를 씁니다. 다른 것을 쓰려면 FIELDSTACK_NODE=/경로/node 로 지정하세요.
+# node: FIELDSTACK_NODE=/경로/node > 이미 설치된 서비스가 쓰는 node > PATH의 node (22 이상)
 set -euo pipefail
 
 APP_USER=fieldstack
@@ -32,12 +32,21 @@ say() { echo "▶ $*"; }
 
 need_root() { [ "$(id -u)" = 0 ] || die "root로 실행하세요 (sudo $0 $*)"; }
 
+# FIELDSTACK_NODE > 지금 서비스가 쓰는 node(업데이트·되돌리기) > PATH의 node
 find_node() {
-  NODE=${FIELDSTACK_NODE:-$(command -v node || true)}
+  NODE=${FIELDSTACK_NODE:-}
+  [ -n "$NODE" ] || NODE=$(sed -n 's/^ExecStart=\([^ ]*\) .*/\1/p' "$UNIT" 2>/dev/null || true)
+  [ -n "$NODE" ] || NODE=$(command -v node || true)
   [ -n "$NODE" ] && [ -x "$NODE" ] || die "node를 찾지 못했습니다 (Node.js 22 이상 설치, 또는 FIELDSTACK_NODE=/경로/node)"
-  NODE=$(readlink -f "$NODE")
+  case $NODE in /*) ;; *) die "node는 절대 경로로 지정하세요: $NODE" ;; esac
   [ "$("$NODE" -p 'process.versions.node.split(".")[0]')" -ge 22 ] \
     || die "Node.js 22 이상이 필요합니다 ($NODE 는 $("$NODE" -v))"
+}
+
+# 묶음 안 네이티브 모듈(better-sqlite3)이 이 node와 맞는지
+check_abi() {
+  [ "$(release_field "$1" node_abi)" = "$("$NODE" -p process.versions.modules)" ] \
+    || die "이 릴리스는 Node $(release_field "$1" node)로 만들었습니다. 같은 주 버전의 node로 실행하거나($NODE: $("$NODE" -v)) 이 서버에서 다시 만드세요."
 }
 
 release_field() { sed -n "s/^$2=//p" "$1/RELEASE"; }
@@ -114,8 +123,7 @@ cmd_install() {
   dir=$(find "$UNPACK" -mindepth 1 -maxdepth 1 -type d -name 'fieldstack-*' | head -n 1)
   [ -n "$dir" ] && [ -f "$dir/RELEASE" ] || die "Fieldstack 릴리스 묶음이 아닙니다: $tarball"
   id=$(release_field "$dir" id)
-  [ "$(release_field "$dir" node_abi)" = "$("$NODE" -p process.versions.modules)" ] \
-    || die "이 묶음은 Node $(release_field "$dir" node)로 만들었습니다. 같은 주 버전의 node로 실행하거나($NODE: $("$NODE" -v)) 이 서버에서 다시 만드세요."
+  check_abi "$dir"
   if [ -d "$PREFIX/releases/$id" ]; then
     say "릴리스 $id 는 이미 있습니다 — 그대로 씁니다"
   else
@@ -180,6 +188,7 @@ cmd_rollback() {
   [ "$target" != none ] || die "되돌릴 릴리스가 없습니다 (sudo $0 list)"
   [ -d "$PREFIX/releases/$target" ] || die "릴리스가 없습니다: $target (sudo $0 list)"
   [ "$target" != "$cur" ] || die "이미 $target 를 쓰고 있습니다"
+  check_abi "$PREFIX/releases/$target"
   systemctl stop fieldstack
   backup_data "rollback-to-$target"
   switch_to "$target"

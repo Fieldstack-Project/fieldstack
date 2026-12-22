@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
-import { main as cliMain, parseArgs } from '../cli/fieldstack';
+import { main as cliMain, parseArgs, unreadableDirReason } from '../cli/fieldstack';
 import { pickReadable, resolveDataPaths } from '../config/data-paths';
 import { loadSettings } from '../config/settings';
 import { findFileEvidence, recoveryGuide } from '../setup/existing-data';
@@ -349,6 +349,17 @@ describe('SQLite 예전 설치 이전', () => {
     await moved.disconnect();
   });
 
+  it('CLI: 지정한 예전 폴더를 읽지 못하면 "옮길 것 없음"이 아니라 오류', async () => {
+    const env = { FIELDSTACK_DATA_DIR: dataDir, PORT: '1' };
+    expect(await cliMain(['migrate-data', '--dry-run', '--from', path.join(tmp, 'no-such-dir')], env, tmp)).toBe(1);
+    const notDir = path.join(tmp, 'a-file');
+    fs.writeFileSync(notDir, 'x');
+    expect(await cliMain(['migrate-data', '--from', notDir], env, tmp)).toBe(1);
+    expect(await cliMain(['migrate-data', '--from', oldRoot, '--from-workdir', path.join(tmp, 'nope')], env, tmp)).toBe(1);
+    expect(fs.existsSync(dataDir)).toBe(false);
+    expect(unreadableDirReason(oldRoot)).toBeNull();
+  });
+
   it('CLI 실제 실행 → 다시 실행은 "옮길 것 없음"', async () => {
     const env = { FIELDSTACK_DATA_DIR: dataDir, PORT: '1' };
     expect(await cliMain(['migrate-data', '--from', oldRoot], env, tmp)).toBe(0);
@@ -472,6 +483,7 @@ describe('CLI 인자', () => {
   });
 
   it('예전 데이터가 없으면 "옮길 것 없음"이고 아무것도 만들지 않는다', async () => {
+    fs.mkdirSync(oldRoot, { recursive: true }); // 폴더는 있지만 예전 파일이 없음 (폴더가 없으면 오류 — 위 테스트)
     const code = await cliMain(['migrate-data', '--from', oldRoot], { FIELDSTACK_DATA_DIR: dataDir, PORT: '1', DB_PROVIDER: 'sqlite' }, tmp);
     expect(code).toBe(0);
     expect(fs.existsSync(dataDir)).toBe(false);
