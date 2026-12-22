@@ -55,8 +55,43 @@ Fieldstack is being **refactored** so that a single person can install it on the
 
 ## Getting Started
 
-> **A production deployment guide will be published after the deployment refactoring (Docker / install cleanup).**<br>
-> Until then, you can run the project locally in development mode.
+### Install with Docker
+
+The host only needs Docker with Compose v2 — no Node.js or pnpm. Two examples are included:
+
+| | `compose.sqlite.yml` (simple) | `compose.postgres.yml` |
+| --- | --- | --- |
+| Containers | app only | app + PostgreSQL |
+| Database | one file in the data volume (`/data/db/fieldstack.db`) | separate volume; the DB port is not published |
+| Volumes (keep these) | `fieldstack-sqlite_data` | `fieldstack-pg_app-data`, `fieldstack-pg_db-data` |
+
+```bash
+git clone https://github.com/fieldstack-project/fieldstack.git
+cd fieldstack
+cp .env.example .env
+# Put a new random value into JWT_SECRET and JWT_REFRESH_SECRET
+# (and POSTGRES_PASSWORD for the PostgreSQL example). One value per run of:
+openssl rand -hex 32
+# (no openssl? docker run --rm node:22-bookworm-slim node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
+
+docker compose -f compose.sqlite.yml up -d --build      # or: -f compose.postgres.yml
+docker compose -f compose.sqlite.yml logs app            # shows the setup code
+```
+
+Open `http://127.0.0.1:3000`, enter the setup code, create the admin, and press "connection test" — the database
+is already chosen by the Compose file. After installing, the same address shows the login screen.
+
+- By default the port is published on `127.0.0.1` only. For other devices use Tailscale Serve on the same host
+  (`tailscale serve --bg 3000`, and set `FIELDSTACK_TRUST_PROXY=on` — see below). For direct LAN access, swap the
+  `ports` line as the comment in the Compose file shows.
+- Update: `git pull`, then `docker compose -f <file> up -d --build`. Data stays in the volumes.
+  **Do not use `down -v`** (it deletes the volumes) and do not change `name:` in the Compose file.
+- Back up the volumes **and** `.env` (the JWT keys and the DB password are only there).
+- The container health check uses `/health/ready`; it reports unhealthy until installation is finished.
+- Inside the container the install wizard does not start databases itself (`FIELDSTACK_DB_AUTO_SETUP=off`).
+- SQLite notes: run one app container per data volume, keep the volume on a local disk (not a network share), and
+  there is no tool yet to move data between SQLite and PostgreSQL.
+- Cloudflare Tunnel: the image has no `cloudflared` binary, so starting a tunnel from the admin screen fails for now.
 
 ### Local Development
 
@@ -66,8 +101,8 @@ git clone https://github.com/fieldstack-project/fieldstack.git
 cd fieldstack
 pnpm install
 
-# Start PostgreSQL (Docker required)
-docker-compose up -d
+# Start a development PostgreSQL (Docker required, 127.0.0.1:5432 only — not for production)
+docker compose up -d
 
 # Run dev server (web + api in parallel)
 pnpm dev              # web + api (includes install wizard)
@@ -145,8 +180,12 @@ The startup log lists each value and where it came from; admins can also call `G
 | Listen address | `FIELDSTACK_HOST` | `server.host` | `127.0.0.1` |
 | Port | `PORT` | `server.port` | `3000` |
 | Database | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (the install wizard saves your choice) |
+| Trust proxy | `FIELDSTACK_TRUST_PROXY` | `server.trustProxy` | `off` |
+| Install wizard starts a DB itself | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (`off` in the Docker image) |
 
-Relative SQLite paths are resolved against the data folder.
+Relative SQLite paths are resolved against the data folder. If `DB_PROVIDER` (and `DATABASE_URL` for PostgreSQL)
+come from environment variables, the install wizard uses that database, shows the URL with the password masked,
+and does not write the URL into the settings file.
 
 ### Network access (default: this computer only)
 
@@ -157,6 +196,11 @@ The API server and the web dev server listen on `127.0.0.1` by default, so other
   Or listen on the Tailscale address only: `FIELDSTACK_HOST=<your Tailscale IP, 100.x.y.z>`.
 - **LAN:** `FIELDSTACK_HOST=0.0.0.0` accepts connections on every network interface. Check your firewall first,
   especially if the computer has a public IP.
+- **Behind Tailscale Serve or a reverse proxy:** set `FIELDSTACK_TRUST_PROXY=on`. Otherwise the sign-in limits see
+  every visitor as the proxy's address (in Docker: the 172.x gateway) and count them together. `on` trusts
+  `X-Forwarded-For` only from loopback and private-network addresses; to narrow it, list addresses or CIDRs
+  (`127.0.0.1,172.16.0.0/12`). Leave it off when clients can reach the app without the proxy (for example direct LAN
+  publishing), because they could fake the header.
 - **Web dev server (`pnpm dev`):** uses the same `FIELDSTACK_HOST`. To open it by a host name
   (e.g. Tailscale MagicDNS), also set `FIELDSTACK_ALLOWED_HOSTS=<name>[,<name>...]`.
 

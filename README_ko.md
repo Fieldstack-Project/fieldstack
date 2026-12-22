@@ -55,8 +55,43 @@ Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데�
 
 ## 시작하기
 
-> **운영 배포 가이드는 배포 리팩토링(Docker·설치 정리) 후 공개됩니다.**<br>
-> 그 전까지는 아래 방법으로 로컬 개발 환경에서 실행할 수 있습니다.
+### Docker로 설치
+
+호스트에는 Docker(Compose v2)만 있으면 됩니다. Node.js·pnpm은 필요 없습니다. 예제는 두 가지입니다.
+
+| | `compose.sqlite.yml` (간편형) | `compose.postgres.yml` |
+| --- | --- | --- |
+| 컨테이너 | 앱 하나 | 앱 + PostgreSQL |
+| DB | 데이터 볼륨 안 파일 하나 (`/data/db/fieldstack.db`) | 따로 된 볼륨, DB 포트는 호스트에 공개하지 않음 |
+| 남겨야 할 볼륨 | `fieldstack-sqlite_data` | `fieldstack-pg_app-data`, `fieldstack-pg_db-data` |
+
+```bash
+git clone https://github.com/fieldstack-project/fieldstack.git
+cd fieldstack
+cp .env.example .env
+# .env의 JWT_SECRET·JWT_REFRESH_SECRET(PostgreSQL형은 POSTGRES_PASSWORD도)에 각각 새 무작위 값을 넣습니다.
+# 값 하나마다 한 번씩:
+openssl rand -hex 32
+# (openssl이 없으면) docker run --rm node:22-bookworm-slim node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+
+docker compose -f compose.sqlite.yml up -d --build      # PostgreSQL형: -f compose.postgres.yml
+docker compose -f compose.sqlite.yml logs app            # 설치 코드 확인
+```
+
+`http://127.0.0.1:3000`을 열고 설치 코드 → 관리자 → "연결 테스트"(DB는 Compose 파일이 정해 둠) → 설치.
+끝나면 같은 주소에서 로그인 화면이 열립니다.
+
+- 기본은 이 컴퓨터(`127.0.0.1`)에만 게시합니다. 다른 기기에서는 같은 컴퓨터의 Tailscale Serve로
+  (`tailscale serve --bg 3000`, 그리고 `FIELDSTACK_TRUST_PROXY=on` — 아래 참고). 내부망에서 바로 열려면 Compose 파일의
+  `ports` 주석대로 바꾸세요.
+- 업데이트: `git pull` → `docker compose -f <파일> up -d --build`. 데이터는 볼륨에 남습니다.
+  **`down -v`는 볼륨까지 지우니 쓰지 마세요.** Compose 파일의 `name:`도 바꾸지 마세요(볼륨 이름이 바뀜).
+- 백업할 것: 볼륨 **그리고** `.env`(JWT 키·DB 비밀번호는 여기에만 있음).
+- 컨테이너 상태 확인은 `/health/ready`를 봅니다. 설치를 마치기 전에는 unhealthy로 보이는 것이 정상입니다.
+- 컨테이너 안에서는 설치 마법사가 DB를 직접 띄우지 않습니다(`FIELDSTACK_DB_AUTO_SETUP=off`).
+- SQLite형 주의: 데이터 볼륨 하나에 앱 컨테이너 하나만, 볼륨은 로컬 디스크에(네트워크 공유 폴더 X).
+  SQLite와 PostgreSQL 사이에 데이터를 옮기는 도구는 아직 없습니다.
+- Cloudflare Tunnel: 이미지에 `cloudflared` 실행 파일이 없어서, 지금은 관리 화면에서 터널을 시작하면 실패합니다.
 
 ### 로컬 개발 환경
 
@@ -66,8 +101,8 @@ git clone https://github.com/fieldstack-project/fieldstack.git
 cd fieldstack
 pnpm install
 
-# PostgreSQL 실행 (Docker 필요)
-docker-compose up -d
+# 개발용 PostgreSQL 실행 (Docker 필요, 127.0.0.1:5432에만 — 운영용 아님)
+docker compose up -d
 
 # 개발 서버 실행 (web + api 병렬)
 pnpm dev              # web + api 병렬 (설치 마법사 포함)
@@ -139,8 +174,11 @@ pnpm test
 | 듣는 주소 | `FIELDSTACK_HOST` | `server.host` | `127.0.0.1` |
 | 포트 | `PORT` | `server.port` | `3000` |
 | DB | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (설치 마법사가 고른 값을 저장) |
+| 프록시 믿기 | `FIELDSTACK_TRUST_PROXY` | `server.trustProxy` | `off` |
+| 설치 마법사의 DB 자동 준비 | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (Docker 이미지는 `off`) |
 
-SQLite 상대 경로는 데이터 폴더 기준입니다.
+SQLite 상대 경로는 데이터 폴더 기준입니다. `DB_PROVIDER`(PostgreSQL이면 `DATABASE_URL`도)를 환경변수로 주면 설치 마법사는
+그 DB를 쓰고, 주소는 비밀번호를 가려서 보여 주며, 설정 파일에 주소를 쓰지 않습니다.
 
 ### 다른 기기에서 접속 (기본: 이 컴퓨터에서만)
 
@@ -151,6 +189,10 @@ API 서버와 웹 개발 서버는 기본으로 `127.0.0.1`에서만 받으므�
   또는 Tailscale 주소에서만 받기: `FIELDSTACK_HOST=<내 Tailscale IP, 100.x.y.z>`.
 - **내부망(LAN):** `FIELDSTACK_HOST=0.0.0.0`이면 모든 네트워크에서 받습니다. 공인 IP에 바로 연결된 컴퓨터라면
   먼저 방화벽을 확인하세요.
+- **Tailscale Serve·리버스 프록시 뒤라면** `FIELDSTACK_TRUST_PROXY=on`을 켜세요. 켜지 않으면 시도 제한이 모든 접속을
+  프록시 주소 하나(Docker에서는 172.x 게이트웨이)로 묶어서 셉니다. `on`은 같은 컴퓨터·사설망 주소에서 온 연결의
+  `X-Forwarded-For`만 믿습니다. 좁히려면 주소·CIDR 목록(`127.0.0.1,172.16.0.0/12`)으로 적으세요. 프록시를 거치지 않고
+  바로 접속할 수 있는 구성(LAN 직접 게시 등)에서는 켜지 마세요 — 헤더로 주소를 꾸밀 수 있습니다.
 - **웹 개발 서버(`pnpm dev`):** 같은 `FIELDSTACK_HOST`를 씁니다. 이름(예: Tailscale MagicDNS)으로 열려면
   `FIELDSTACK_ALLOWED_HOSTS=<이름>[,<이름>...]`도 지정하세요.
 
