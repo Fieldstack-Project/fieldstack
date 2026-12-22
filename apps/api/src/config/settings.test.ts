@@ -225,3 +225,37 @@ describe('설정 다시 읽기 (재시작 없는 모드 전환)', () => {
     expect(s.databaseUrl).toMatchObject({ value: 'postgres://e:fake@h/db', source: 'env' });
   });
 });
+
+describe('trust proxy·DB 자동 준비 (단계 5)', () => {
+  it('기본값: trust proxy 꺼짐, DB 자동 준비 켜짐', () => {
+    const s = load();
+    expect(s.trustProxy).toMatchObject({ value: false, source: 'default' });
+    expect(s.dbAutoSetup).toMatchObject({ value: true, source: 'default' });
+  });
+
+  it('on·off·주소 목록을 읽고, 숫자 단계나 이상한 값은 시작하지 않는다', () => {
+    expect(load({ FIELDSTACK_TRUST_PROXY: 'on' }).trustProxy).toMatchObject({
+      value: ['loopback', 'linklocal', 'uniquelocal'],
+      source: 'env',
+    });
+    expect(load({ FIELDSTACK_TRUST_PROXY: 'off' }).trustProxy.value).toBe(false);
+    expect(load({ FIELDSTACK_TRUST_PROXY: '127.0.0.1, 172.16.0.0/12, Loopback, ::1' }).trustProxy.value).toEqual([
+      '127.0.0.1',
+      '172.16.0.0/12',
+      'loopback',
+      '::1',
+    ]);
+    expect(() => load({ FIELDSTACK_TRUST_PROXY: '1' })).not.toThrow(); // 1 = on
+    expect(() => load({ FIELDSTACK_TRUST_PROXY: '2' })).toThrow(SettingsError);
+    expect(() => load({ FIELDSTACK_TRUST_PROXY: 'example.com' })).toThrow(SettingsError);
+    expect(() => load({ FIELDSTACK_TRUST_PROXY: '10.0.0.0/99' })).toThrow(SettingsError);
+    expect(load({ FIELDSTACK_DB_AUTO_SETUP: 'off' }).dbAutoSetup).toMatchObject({ value: false, source: 'env' });
+    expect(() => load({ FIELDSTACK_DB_AUTO_SETUP: 'maybe' })).toThrow(SettingsError);
+  });
+
+  it('설정 파일의 server.trustProxy도 읽는다 (환경변수가 앞섬)', () => {
+    writeJson(path.join(dataDir, 'fieldstack.config.json'), { server: { trustProxy: true } });
+    expect(load().trustProxy).toMatchObject({ value: ['loopback', 'linklocal', 'uniquelocal'], source: 'file' });
+    expect(load({ FIELDSTACK_TRUST_PROXY: 'off' }).trustProxy).toMatchObject({ value: false, source: 'env' });
+  });
+});

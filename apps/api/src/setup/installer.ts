@@ -71,6 +71,8 @@ export interface DbConfigInput {
   provider: 'postgres' | 'sqlite';
   url?: string;
   sqlitePath?: string;
+  /** 환경변수로 정해진 DB — 설정 파일에는 종류만 쓰고 주소(비밀번호 포함)는 쓰지 않는다 */
+  fromEnv?: boolean;
 }
 
 export interface InstallInput {
@@ -301,7 +303,9 @@ export class Installer {
       // 5. 설정 저장
       begin('config_save');
       writeConfig({
-        db: { provider: input.db.provider, url: input.db.url, sqlitePath: input.db.sqlitePath },
+        db: input.db.fromEnv
+          ? { provider: input.db.provider }
+          : { provider: input.db.provider, url: input.db.url, sqlitePath: input.db.sqlitePath },
         installedAt: new Date().toISOString(),
         installId: attemptId,
       });

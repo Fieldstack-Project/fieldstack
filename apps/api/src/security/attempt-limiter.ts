@@ -202,7 +202,10 @@ function hashTarget(target: string): string {
   return crypto.createHash('sha256').update(target.trim().toLowerCase()).digest('hex').slice(0, 32);
 }
 
-/** 요청 IP (프록시 헤더는 믿지 않는다 — 'trust proxy'를 켜지 않았으므로 연결한 쪽 주소) */
+/**
+ * 요청 IP. 기본은 연결한 쪽 주소(프록시 헤더를 믿지 않음).
+ * FIELDSTACK_TRUST_PROXY를 켜면 믿는 프록시에서 온 연결에 한해 X-Forwarded-For의 실제 접속 주소(Express req.ip).
+ */
 export function requestIp(req: Request): string {
   const raw = req.ip ?? req.socket.remoteAddress ?? 'unknown';
   return raw.startsWith('::ffff:') ? raw.slice(7) : raw;

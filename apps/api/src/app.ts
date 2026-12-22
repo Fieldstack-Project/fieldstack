@@ -75,6 +75,11 @@ const READY_STATUS: StatusSource = {
 function createBaseApp(status: StatusSource): express.Application {
   const app = express();
 
+  // 리버스 프록시(Tailscale Serve 등) 뒤: 설정에서 켠 경우에만, 믿는 프록시 주소에서 온 연결의
+  // X-Forwarded-For로 실제 접속 주소(req.ip)를 정한다. 기본은 꺼짐 — 아무나 헤더로 주소를 꾸밀 수 없게.
+  const trustProxy = getSettings().trustProxy.value;
+  app.set('trust proxy', trustProxy === false ? false : trustProxy);
+
   if (process.env['NODE_ENV'] !== 'production') {
     app.use(cors());
   }

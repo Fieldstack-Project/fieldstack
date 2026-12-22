@@ -2,6 +2,8 @@ import { Router } from 'express';
 
 import type { SharedLinkService, SharedLinkRenderer } from '@fieldstack/core' with { "resolution-mode": "import" };
 
+import { requestIp } from '../security/attempt-limiter';
+
 // ── 공개 링크 라우터 ──────────────────────────────────────────
 // 비인증 접근 — GET /s/:token
 
@@ -14,7 +16,8 @@ export function createPublicRouter(
   router.get('/:token', async (req, res) => {
     const token = req.params['token']!;
     const password = typeof req.query['password'] === 'string' ? req.query['password'] : undefined;
-    const ip = (req.headers['x-forwarded-for'] as string) ?? req.socket.remoteAddress ?? 'unknown';
+    // X-Forwarded-For를 그대로 믿지 않는다 (trust proxy 설정을 따르는 req.ip)
+    const ip = requestIp(req);
     const userAgent = req.headers['user-agent'] ?? 'unknown';
 
     const result = await sharedLink.access(token, password, ip, userAgent);

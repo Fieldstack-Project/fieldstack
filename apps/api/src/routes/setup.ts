@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import { resolveSqlitePath } from '../config/data-paths';
-import { getSettings } from '../config/settings';
+import { DB_AUTO_SETUP_ENV, getSettings, maskSecret } from '../config/settings';
 import { NewPinSchema } from '../security/admin-pin';
 import { classifyDbError } from '../setup/db-errors';
 import {
@@ -77,6 +77,48 @@ export async function openSetupDb(config: DbConfigInput): Promise<DbProvider> {
   }
 }
 
+// ── 환경변수로 정해 둔 DB (Docker Compose 등) ──────────────────
+//
+// DB_PROVIDER(그리고 postgres면 DATABASE_URL)를 환경변수로 줬다면 설치 마법사는 그 DB를 쓴다.
+// 화면에서 다른 DB를 골라도 무시한다 — 앱은 늘 환경변수 쪽에 연결하므로, 다른 DB에 설치하면 어긋난다.
+// 비밀번호가 든 URL은 화면에 보내지 않고(가린 값만) 설정 파일에도 쓰지 않는다.
+
+export interface EnvDbConfig extends DbConfigInput {
+  fromEnv: true;
+}
+
+export function envDbConfig(): EnvDbConfig | null {
+  const s = getSettings();
+  if (s.dbProvider.source !== 'env') return null;
+  if (s.dbProvider.value === 'postgres') {
+    if (s.databaseUrl.source !== 'env' || !s.databaseUrl.value) return null;
+    return { provider: 'postgres', url: s.databaseUrl.value, fromEnv: true };
+  }
+  return {
+    provider: 'sqlite',
+    sqlitePath: s.sqlitePath.source === 'env' ? s.sqlitePath.value : undefined,
+    fromEnv: true,
+  };
+}
+
+/** 화면에 보여 줄 DB 설명 (비밀번호 가림) */
+function describeEnvDb(db: EnvDbConfig): string {
+  if (db.provider === 'postgres') return maskSecret(db.url ?? '');
+  return resolveSqlitePath(db.sqlitePath, getSettings().paths, { allowLegacy: false }).path;
+}
+
+/** 이번 설치에 쓸 DB: 환경변수로 정했으면 그것, 아니면 화면 입력 */
+export function resolveSetupDb(input: DbConfigInput): DbConfigInput {
+  return envDbConfig() ?? input;
+}
+
+const AUTO_SETUP_DISABLED = {
+  success: false,
+  code: 'DB_AUTO_SETUP_DISABLED',
+  error: '이 설치에서는 DB 자동 준비를 쓰지 않습니다.',
+  hint: `DB 연결 주소(URL)를 직접 입력하세요. (${DB_AUTO_SETUP_ENV}=off — 컨테이너 이미지 기본값)`,
+} as const;
+
 export interface SetupRouterDeps {
   setupCode: SetupCode;
   installer: Installer;
@@ -98,19 +140,42 @@ export function createSetupRouter(deps: SetupRouterDeps): Router {
     res.json({ success: true, data: { verified: true } });
   });
 
+  // GET /setup/db/options — 이 서버에서 고를 수 있는 DB 설정 방식
+  //   autoSetup: 설치 마법사가 DB를 직접 띄울 수 있는지 (컨테이너 안에서는 꺼 둠)
+  //   fromEnv:   환경변수로 DB가 정해져 있으면 그 종류와 가린 주소 (화면에서는 고를 수 없음)
+  router.get('/db/options', (_req, res) => {
+    const env = envDbConfig();
+    res.json({
+      success: true,
+      data: {
+        autoSetup: getSettings().dbAutoSetup.value,
+        fromEnv: env ? { provider: env.provider, display: describeEnvDb(env) } : null,
+      },
+    });
+  });
+
   // GET /setup/db/detect — 사용 가능한 DB 런타임 전체 감지 (Docker/systemd/native 병렬)
   router.get('/db/detect', async (_req, res) => {
+    if (!getSettings().dbAutoSetup.value) {
+      // 자동 준비를 끈 설치(컨테이너)에서는 docker·systemctl·pg_isready를 부르지 않는다
+      res.json({ success: true, data: { runtimes: [], dockerContainer: 'unknown', autoSetup: false } });
+      return;
+    }
     const runtimes = await detectAllRuntimes();
     // Docker 컨테이너 상태는 docker 런타임이 ready일 때만 조회
     const dockerRuntime = runtimes.find((r) => r.id === 'docker');
     const containerStatus =
       dockerRuntime?.status === 'ready' ? await getContainerStatus() : 'unknown';
-    res.json({ success: true, data: { runtimes, dockerContainer: containerStatus } });
+    res.json({ success: true, data: { runtimes, dockerContainer: containerStatus, autoSetup: true } });
   });
 
   // POST /setup/db/provision — 런타임별 PostgreSQL 자동 프로비저닝 (SSE 스트리밍)
   // body: { runtime: 'docker' | 'systemd' | 'native' }
   router.post('/db/provision', async (req, res) => {
+    if (!getSettings().dbAutoSetup.value) {
+      res.status(403).json(AUTO_SETUP_DISABLED);
+      return;
+    }
     const { runtime = 'docker' } = req.body as { runtime?: string };
 
     res.setHeader('Content-Type', 'text/event-stream');
@@ -202,7 +267,7 @@ export function createSetupRouter(deps: SetupRouterDeps): Router {
 
     let db: DbProvider | null = null;
     try {
-      db = await openDb(parsed.data);
+      db = await openDb(resolveSetupDb(parsed.data));
     } catch (err) {
       const info = classifyDbError(err);
       res.status(400).json({
@@ -275,7 +340,7 @@ export function createSetupRouter(deps: SetupRouterDeps): Router {
 
     try {
       // 응답이 끊겨도(브라우저를 닫아도) 설치는 끝까지 진행한다.
-      await installer.run({ admin: parsed.data.admin, db: parsed.data.db }, emit);
+      await installer.run({ admin: parsed.data.admin, db: resolveSetupDb(parsed.data.db) }, emit);
     } catch (err) {
       // preflight를 통과한 직후라 거의 없지만, 같은 순간 다른 요청이 먼저 시작한 경우
       if (err instanceof InstallBlockedError) {

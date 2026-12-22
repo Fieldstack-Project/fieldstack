@@ -67,6 +67,10 @@ function isWildcardHost(host: string): boolean {
   return host === '0.0.0.0' || host === '::' || host === '[::]';
 }
 
+/** 운영용 Docker 이미지 안에서 도는지 (Dockerfile이 FIELDSTACK_RUNTIME=container를 정함) */
+const inContainer = process.env['FIELDSTACK_RUNTIME'] === 'container';
+const CONTAINER_HINT = '호스트에서 여는 주소는 Docker 포트 게시(Compose의 ports)가 정합니다 — 기본 예제는 http://127.0.0.1:3000 (이 컴퓨터에서만)';
+
 function isLoopbackHost(host: string): boolean {
   return host === 'localhost' || host === '::1' || host.startsWith('127.');
 }
@@ -82,7 +86,9 @@ function logListening(server: http.Server, configuredHost: string): void {
     addr && typeof addr === 'object' ? `${urlHost(addr.address)}:${addr.port}` : String(addr);
   const source = settings.host.source;
   log.success('api', `listening on http://${actual}  (주소 출처: ${SOURCE_LABEL[source]})`);
-  if (isLoopbackHost(configuredHost)) {
+  if (inContainer) {
+    log.info('api', `컨테이너 안에서 실행 중입니다. ${CONTAINER_HINT}.`);
+  } else if (isLoopbackHost(configuredHost)) {
     log.info('api', `이 컴퓨터에서만 접속할 수 있습니다. LAN·Tailscale로 열려면 FIELDSTACK_HOST를 설정하세요 (README 참고).`);
   } else if (isWildcardHost(configuredHost)) {
     log.warn('api', `모든 네트워크 주소에서 접속을 받습니다. 공인 IP에 바로 연결된 컴퓨터라면 방화벽을 확인하세요.`);
@@ -105,13 +111,18 @@ function printSetupBanner(apiPort: number, isDev: boolean, host: string, setupCo
     '  ║  진행해 주세요.                                      ║',
     '  ╠══════════════════════════════════════════════════════╣',
   ];
-  if (isWildcardHost(host) || isLoopbackHost(host)) {
+  if (inContainer) {
+    // 컨테이너 안 주소(172.x 등)는 호스트에서 쓸 수 없으므로 보여 주지 않는다
+    lines.push('  ║  호스트에서 → Compose의 ports에 적은 주소'.padEnd(56) + '║');
+    lines.push('  ║  (기본 예제: http://127.0.0.1:3000)'.padEnd(56) + '║');
+    ips.length = 0;
+  } else if (isWildcardHost(host) || isLoopbackHost(host)) {
     lines.push(`  ║  로컬    →  http://127.0.0.1:${frontendPort}`.padEnd(56) + '║');
   }
   for (const ip of ips) {
     lines.push(`  ║  네트워크 →  http://${ip}:${frontendPort}`.padEnd(56) + '║');
   }
-  if (ips.length === 0 && isWildcardHost(host)) {
+  if (!inContainer && ips.length === 0 && isWildcardHost(host)) {
     lines.push('  ║  (네트워크 인터페이스를 감지하지 못했습니다)'.padEnd(56) + '║');
   }
   if (isDev) {

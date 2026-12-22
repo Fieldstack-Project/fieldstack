@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import net from 'node:net';
 
 import { z } from 'zod';
 
@@ -32,6 +33,12 @@ export interface Setting<T> {
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 3000;
 export const HOST_ENV = 'FIELDSTACK_HOST';
+export const TRUST_PROXY_ENV = 'FIELDSTACK_TRUST_PROXY';
+export const DB_AUTO_SETUP_ENV = 'FIELDSTACK_DB_AUTO_SETUP';
+
+/** FIELDSTACK_TRUST_PROXY=on 일 때 믿는 프록시 주소: 같은 컴퓨터·사설망 (Tailscale Serve·Docker 게시 포트·LAN 리버스 프록시) */
+export const TRUST_PROXY_ON_PRESET = ['loopback', 'linklocal', 'uniquelocal'] as const;
+const TRUST_PROXY_NAMES = new Set(['loopback', 'linklocal', 'uniquelocal']);
 
 // 설정 파일 형식. 모르는 키는 무시하고 남겨 둔다(쓸 때도 보존).
 const FileConfigSchema = z.looseObject({
@@ -46,6 +53,7 @@ const FileConfigSchema = z.looseObject({
     .looseObject({
       host: z.string().trim().min(1).optional(),
       port: z.number().int().min(1).max(65535).optional(),
+      trustProxy: z.union([z.boolean(), z.string()]).optional(),
     })
     .optional(),
   installedAt: z.string().optional(),
@@ -80,6 +88,13 @@ export interface Settings {
   /** 실제로 열 SQLite 파일의 절대 경로 */
   sqlitePath: Setting<string>;
   sqliteLocation: 'data-dir' | 'legacy' | 'custom';
+  /**
+   * 리버스 프록시(Tailscale Serve 등) 뒤에서 X-Forwarded-For의 실제 접속 주소를 믿을지.
+   * false면 믿지 않음(기본). 목록이면 그 주소에서 온 연결의 X-Forwarded-For만 믿는다(Express 'trust proxy').
+   */
+  trustProxy: Setting<false | string[]>;
+  /** 설치 마법사가 DB를 직접 띄우는 기능(docker run·systemctl·sudo). 컨테이너 이미지에서는 끔. */
+  dbAutoSetup: Setting<boolean>;
 }
 
 export class SettingsError extends Error {
@@ -124,6 +139,44 @@ export function readConfigFile(paths: DataPaths): { info: ConfigFileInfo; config
   if (!picked) return { info: { path: null, location: null }, config: null };
   const { config, error } = parseConfigFile(picked.path);
   return { info: error ? { ...picked, error } : picked, config };
+}
+
+const OFF_VALUES = new Set(['', 'off', 'false', '0', 'no']);
+const ON_VALUES = new Set(['on', 'true', '1', 'yes']);
+
+/** CIDR(예: 172.16.0.0/12)인지 */
+function isCidr(value: string): boolean {
+  const [addr, bits, extra] = value.split('/');
+  if (extra !== undefined || !addr || bits === undefined || !/^\d{1,3}$/.test(bits)) return false;
+  const version = net.isIP(addr);
+  if (version === 0) return false;
+  return Number(bits) <= (version === 4 ? 32 : 128);
+}
+
+/**
+ * trust proxy 값 읽기.
+ *   off·false·0 (기본) → false
+ *   on·true·1           → 같은 컴퓨터·사설망 주소 (loopback, linklocal, uniquelocal)
+ *   주소 목록            → "127.0.0.1, 172.16.0.0/12, loopback" 처럼 IP·CIDR·이름을 쉼표로
+ * 몇 단계(숫자)만 믿는 방식은 받지 않는다 — 프록시를 거치지 않은 연결도 주소를 꾸밀 수 있어서.
+ */
+export function parseTrustProxy(raw: string | boolean): { value: false | string[]; error?: string } {
+  if (typeof raw === 'boolean') return { value: raw ? [...TRUST_PROXY_ON_PRESET] : false };
+  const v = raw.trim().toLowerCase();
+  if (OFF_VALUES.has(v)) return { value: false };
+  if (ON_VALUES.has(v)) return { value: [...TRUST_PROXY_ON_PRESET] };
+  const items = raw
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => x !== '');
+  const bad = items.filter((x) => !TRUST_PROXY_NAMES.has(x.toLowerCase()) && net.isIP(x) === 0 && !isCidr(x));
+  if (bad.length > 0 || items.length === 0) {
+    return {
+      value: false,
+      error: `"${raw}" — off, on, 또는 IP·CIDR·loopback·linklocal·uniquelocal을 쉼표로 적어 주세요 (숫자 단계는 받지 않음)`,
+    };
+  }
+  return { value: items.map((x) => (TRUST_PROXY_NAMES.has(x.toLowerCase()) ? x.toLowerCase() : x)) };
 }
 
 export function loadSettings(opts: LoadSettingsOptions): Settings {
@@ -205,6 +258,34 @@ export function loadSettings(opts: LoadSettingsOptions): Settings {
     fileKey: 'db.sqlitePath',
   };
 
+  // trust proxy
+  let trustProxy: Setting<false | string[]>;
+  const trustEnv = envValue(env, TRUST_PROXY_ENV);
+  const trustRaw: string | boolean | undefined = trustEnv ?? config?.server?.trustProxy;
+  if (trustRaw !== undefined) {
+    const parsed = parseTrustProxy(trustRaw);
+    if (parsed.error) issues.push(`${TRUST_PROXY_ENV}: ${parsed.error}`);
+    trustProxy = {
+      value: parsed.value,
+      source: trustEnv !== undefined ? 'env' : 'file',
+      envName: TRUST_PROXY_ENV,
+      fileKey: 'server.trustProxy',
+    };
+  } else {
+    trustProxy = { value: false, source: 'default', envName: TRUST_PROXY_ENV, fileKey: 'server.trustProxy' };
+  }
+
+  // 설치 마법사의 DB 자동 준비 (환경변수만 — 이미지가 정함)
+  let dbAutoSetup: Setting<boolean>;
+  const autoEnv = envValue(env, DB_AUTO_SETUP_ENV);
+  if (autoEnv !== undefined) {
+    const v = autoEnv.trim().toLowerCase();
+    if (!OFF_VALUES.has(v) && !ON_VALUES.has(v)) issues.push(`${DB_AUTO_SETUP_ENV}: "${autoEnv}" — on 또는 off여야 합니다`);
+    dbAutoSetup = { value: !OFF_VALUES.has(v), source: 'env', envName: DB_AUTO_SETUP_ENV, fileKey: null };
+  } else {
+    dbAutoSetup = { value: true, source: 'default', envName: DB_AUTO_SETUP_ENV, fileKey: null };
+  }
+
   if (issues.length > 0) throw new SettingsError(issues);
 
   return {
@@ -217,6 +298,8 @@ export function loadSettings(opts: LoadSettingsOptions): Settings {
     databaseUrl,
     sqlitePath,
     sqliteLocation: sqliteResolved.location,
+    trustProxy,
+    dbAutoSetup,
   };
 }
 
@@ -289,6 +372,10 @@ export function describeSettings(settings: Settings, originalEnv: NodeJS.Process
   } else {
     rows.push(row('sqlitePath', settings.sqlitePath, settings.sqlitePath.value));
   }
+  rows.push(
+    row('trustProxy', settings.trustProxy, settings.trustProxy.value === false ? 'off' : settings.trustProxy.value.join(', ')),
+    row('dbAutoSetup', settings.dbAutoSetup, settings.dbAutoSetup.value ? 'on' : 'off'),
+  );
   rows.push(
     envOnly(originalEnv, 'NODE_ENV', 'development'),
     envOnly(originalEnv, 'JWT_SECRET', '(없음 — 개발용 기본값 사용)', true),

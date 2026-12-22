@@ -24,6 +24,8 @@ export interface Harness {
   cwd: string;
   env: NodeJS.ProcessEnv;
   pg: PGlite;
+  /** 다음 start부터 쓸 환경변수 (재시작해도 유지 — 서버 밖에서 준 값처럼) */
+  setEnv(name: string, value: string | undefined): void;
   /** 같은 데이터 루트·DB로 "서버를 새로 켠다" (재시작 흉내) */
   start(overrides?: Partial<RuntimeDeps>): Promise<Server>;
   cleanup(): Promise<void>;
@@ -50,17 +52,24 @@ export async function createHarness(): Promise<Harness> {
     NODE_ENV: 'test',
   };
 
+  const external: Record<string, string> = {};
+
   const harness: Harness = {
     tmp,
     dataDir,
     cwd,
     env,
     pg,
+    setEnv(name, value) {
+      if (value === undefined) delete external[name];
+      else external[name] = value;
+    },
     async start(overrides = {}) {
       // 새 프로세스처럼: 설정을 처음부터 다시 읽는다 (같은 env 객체·데이터 루트)
       for (const key of Object.keys(env)) {
         if (!['FIELDSTACK_DATA_DIR', 'FIELDSTACK_SETUP_CODE', 'NODE_ENV'].includes(key)) delete env[key];
       }
+      Object.assign(env, external);
       resetSettingsForTest();
       initSettings({ env, cwd, projectRoot: appDir, home: path.join(tmp, 'home') });
 
