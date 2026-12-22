@@ -101,16 +101,13 @@ function mountSetupClosed(app: express.Application): void {
 const API_PREFIXES = ['/api/', '/auth/', '/core/', '/admin/', '/setup/', '/health', '/s/'];
 
 /**
- * 운영 빌드: 빌드된 웹 화면(apps/api/public)을 같은 포트에서 내보낸다.
- * 개발 모드에서는 Vite 개발 서버가 웹 화면을 맡으므로 건너뛴다.
- * 화면은 해시 라우팅(#login 등)이라 HTML을 원하는 GET 요청만 index.html로 답한다.
+ * 빌드된 웹 화면을 내보내는 미들웨어. 화면은 해시 라우팅(#login 등)이라
+ * HTML을 원하는 GET 요청(새로 고침 포함)만 index.html로 답하고, API 경로는 넘긴다.
+ * 프로그램 폴더 경로에 '.'으로 시작하는 폴더가 있어도 되도록 sendFile에 root를 준다
+ * (절대 경로로 주면 send가 dotfiles로 보고 404 → 500이 됨).
  */
-function mountFrontend(app: express.Application): void {
-  const publicDir = path.join(__dirname, '..', 'public');
-  if (process.env['NODE_ENV'] !== 'production' || !fs.existsSync(publicDir)) return;
-  app.use(express.static(publicDir));
-  // Express 5 + path-to-regexp v8: '*' 와일드카드 미지원 → app.use() 로 catch-all 처리
-  app.use((req, res, next) => {
+export function createFrontendHandlers(publicDir: string): express.RequestHandler[] {
+  const fallback: express.RequestHandler = (req, res, next) => {
     const isPage =
       (req.method === 'GET' || req.method === 'HEAD') &&
       !API_PREFIXES.some((p) => req.path === p.replace(/\/$/, '') || req.path.startsWith(p)) &&
@@ -119,8 +116,20 @@ function mountFrontend(app: express.Application): void {
       next();
       return;
     }
-    res.sendFile(path.join(publicDir, 'index.html'));
-  });
+    res.sendFile('index.html', { root: publicDir });
+  };
+  return [express.static(publicDir), fallback];
+}
+
+/**
+ * 운영 빌드: 빌드된 웹 화면(apps/api/public)을 같은 포트에서 내보낸다.
+ * 개발 모드에서는 Vite 개발 서버가 웹 화면을 맡으므로 건너뛴다.
+ */
+function mountFrontend(app: express.Application): void {
+  const publicDir = path.join(__dirname, '..', 'public');
+  if (process.env['NODE_ENV'] !== 'production' || !fs.existsSync(publicDir)) return;
+  // Express 5 + path-to-regexp v8: '*' 와일드카드 미지원 → app.use() 로 catch-all 처리
+  for (const handler of createFrontendHandlers(publicDir)) app.use(handler);
 }
 
 /** 없는 API 경로: JSON 404 (Express 기본 HTML 대신) */
