@@ -41,8 +41,15 @@ export async function getDb(): Promise<DbProvider> {
     throw new Error(`Unknown DB_PROVIDER: "${provider}"`);
   }
 
-  await _db.connect();
-  return _db;
+  // 연결에 실패하면 싱글턴을 비워서, 다음 호출이 연결 안 된 객체를 받지 않고 다시 연결하게 한다.
+  const db = _db;
+  try {
+    await db.connect();
+  } catch (err) {
+    if (_db === db) _db = null;
+    throw err;
+  }
+  return db;
 }
 
 /** 테스트 등에서 싱글턴 초기화 */
