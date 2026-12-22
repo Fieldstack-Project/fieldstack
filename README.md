@@ -168,7 +168,45 @@ You can delete and redeploy the program folder; the data stays.
 - Older versions kept `installed.lock` / `fieldstack.config.json` in the repository root and receipts in
   `apps/api/data/ledger/receipts`. If those files exist and the data folder has none, the app keeps reading
   them in place (it does not move, overwrite or delete them) and prints a warning at startup. Do not delete them;
-  a migration tool will come later.
+  move them as described in "Updating from an older version" below.
+
+### Updating from an older version
+
+Installs from older versions (which kept data inside the program folder) are moved into the data folder with the
+migration tool. It moves the repository-root `installed.lock` / `fieldstack.config.json`, `apps/api`'s
+`tunnel.config.json`, `data/ledger/receipts/` and `data/database.db` (SQLite), and the receipt locations stored in the DB.
+
+```bash
+# 1) Stop the server (including an old version). Keep PostgreSQL running if you use it.
+# 2) Preview — shows what goes where, conflicts and sizes; changes nothing
+pnpm fieldstack migrate-data --dry-run
+# 3) Migrate — backup → copy → verify (hashes, counts) → switch
+pnpm fieldstack migrate-data
+# 4) Start the server again and check sign-in, entries and receipts
+```
+
+- The data folder is `FIELDSTACK_DATA_DIR` (default `~/.fieldstack`); run the tool with the same value as the server.
+  If the old install lives in another folder, add `--from <old program folder>`.
+- **Originals are never deleted or changed.** An old SQLite file is copied and only the copy is updated. If the
+  data folder already has a different file with the same name, the tool stops instead of overwriting. Running it
+  again skips what was already moved.
+- If it fails midway, it removes the files it created and restores the receipt locations in the DB, leaving the
+  **pre-switch state**. Fix the cause and run it again.
+- When done, the data folder has `legacy-migration.json` (migration record) and `backups/migrate-data-<time>/`
+  (plan, previous DB values, a copy of the original SQLite file), and the app stops reading the old locations.
+  Delete the old files yourself once everything works.
+- From a build: `cd apps/api && node dist/cli/fieldstack.js migrate-data ...` does the same.
+- **With Docker**: stop the app, mount the old program folder read-only and run the tool against the same data volume.
+  ```bash
+  docker compose -f compose.sqlite.yml stop app
+  docker compose -f compose.sqlite.yml run --rm --no-deps -v /path/to/old/program/folder:/legacy:ro app \
+    node dist/cli/fieldstack.js migrate-data --from /legacy --dry-run   # then again without --dry-run
+  docker compose -f compose.sqlite.yml up -d
+  ```
+  For PostgreSQL use `compose.postgres.yml` the same way, with the DB container running (drop `--no-deps`).
+  The tool does not copy data from an old PostgreSQL into the Compose DB — move it first with `pg_dump`/`pg_restore`,
+  or point `DATABASE_URL` at the old DB to keep using it. It cannot move data between SQLite and PostgreSQL.
+  The container runs as user `node` (uid 1000), which must be able to read the mounted files.
 
 ### Settings
 

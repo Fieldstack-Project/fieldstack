@@ -162,7 +162,42 @@ pnpm test
   `uploads/`(가계부 영수증 등), `modules/<이름>/`(모듈 데이터), `tunnel.config.json`(터널 설정을 저장했을 때만).
 - 예전 버전은 `installed.lock`·`fieldstack.config.json`을 저장소 루트에, 영수증을 `apps/api/data/ledger/receipts`에
   두었습니다. 데이터 폴더에 파일이 없고 예전 위치에 있으면 그 자리에서 그대로 읽고(옮기거나 덮어쓰거나 지우지 않음)
-  시작할 때 경고를 보여 줍니다. 예전 파일을 지우지 마세요. 옮기는 도구는 나중에 나옵니다.
+  시작할 때 경고를 보여 줍니다. 예전 파일을 지우지 말고 아래 "예전 버전에서 업데이트할 때"대로 옮기세요.
+
+### 예전 버전에서 업데이트할 때
+
+예전 버전(데이터를 프로그램 폴더 안에 두던 때)에서 받은 설치는 이전 도구로 데이터 폴더에 옮깁니다.
+옮기는 것: 저장소 루트의 `installed.lock`·`fieldstack.config.json`, `apps/api`의 `tunnel.config.json`·
+`data/ledger/receipts/`·`data/database.db`(SQLite), 그리고 DB에 적힌 영수증 위치.
+
+```bash
+# 1) 서버를 멈춥니다 (예전 버전 포함). PostgreSQL을 쓰면 DB는 켜 둡니다.
+# 2) 미리보기 — 무엇을 어디로 옮기는지, 충돌, 크기만 보여 주고 아무것도 바꾸지 않습니다
+pnpm fieldstack migrate-data --dry-run
+# 3) 실제로 옮기기 — 백업 → 복사 → 확인(해시·개수) → 전환
+pnpm fieldstack migrate-data
+# 4) 서버를 다시 켜고 로그인·거래·영수증을 확인합니다
+```
+
+- 데이터 폴더는 `FIELDSTACK_DATA_DIR`(없으면 `~/.fieldstack`)입니다. 서버를 띄울 때와 같은 값으로 실행하세요.
+  예전 설치가 다른 폴더에 있으면 `--from <예전 프로그램 폴더>`.
+- **원본은 지우거나 바꾸지 않습니다.** 예전 SQLite는 사본만 고칩니다. 새 위치에 같은 이름의 다른 파일이 있으면
+  덮어쓰지 않고 멈춥니다. 다시 실행해도 이미 옮긴 것은 건너뜁니다.
+- 중간에 실패하면 이번에 만든 파일을 지우고 DB의 영수증 위치를 되돌려 **전환 전 상태**로 남깁니다. 원인을 고치고 다시 실행하세요.
+- 끝나면 데이터 폴더에 `legacy-migration.json`(이전 기록)과 `backups/migrate-data-<시각>/`(계획·바꾼 DB 값·
+  SQLite 원본 사본)이 남고, 앱은 더는 예전 위치를 읽지 않습니다. 잘 쓰이는 것을 확인한 뒤 예전 파일을 직접 지우면 됩니다.
+- 빌드본에서는 `cd apps/api && node dist/cli/fieldstack.js migrate-data ...`도 같습니다.
+- **Docker로 옮길 때**: 앱을 멈추고, 예전 프로그램 폴더를 읽기 전용으로 붙여서 같은 데이터 볼륨에 대해 실행합니다.
+  ```bash
+  docker compose -f compose.sqlite.yml stop app
+  docker compose -f compose.sqlite.yml run --rm --no-deps -v /예전/프로그램/폴더:/legacy:ro app \
+    node dist/cli/fieldstack.js migrate-data --from /legacy --dry-run   # 확인 후 --dry-run 빼고 다시
+  docker compose -f compose.sqlite.yml up -d
+  ```
+  PostgreSQL형은 `compose.postgres.yml`로 같게 하되 DB 컨테이너가 켜져 있어야 합니다(`--no-deps` 빼기).
+  예전 PostgreSQL의 데이터를 Compose의 DB로 옮기는 것은 이 도구가 하지 않습니다 — `pg_dump`/`pg_restore`로 먼저
+  옮기거나, 예전 DB를 계속 쓰려면 `DATABASE_URL`을 그 DB로 정하세요. SQLite↔PostgreSQL 사이는 옮기지 못합니다.
+  컨테이너는 `node`(uid 1000) 사용자로 돌므로 붙인 폴더의 파일을 그 사용자가 읽을 수 있어야 합니다.
 
 ### 설정
 
