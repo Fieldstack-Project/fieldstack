@@ -9,6 +9,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 
 import { initSettings, resetSettingsForTest } from '../config/settings';
 import { defaultRuntimeDeps, ServerRuntime, type RuntimeDeps } from '../runtime';
+import { listenLocal } from './listen';
 import { createTestPg, pgliteProvider } from './pglite-db';
 
 // ── 설치 흐름 시험용 도구 ───────────────────────────────────────
@@ -90,7 +91,7 @@ export async function createHarness(): Promise<Harness> {
         }),
       );
       const httpServer = http.createServer(runtime.handle);
-      await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+      await listenLocal(httpServer);
       const addr = httpServer.address() as { address: string; port: number; family: string };
       runtime.setListenInfo({ address: addr.address, port: addr.port, family: addr.family });
       await runtime.boot();

@@ -7,6 +7,8 @@ export default defineConfig({
     // 시험이 실제 홈(~/.fieldstack)에 쓰지 않게: 시험 프로세스의 홈을 임시 폴더로 바꾸고, 전후로 확인
     setupFiles: ["src/test-support/vitest-setup.ts"],
     globalSetup: ["src/test-support/global-setup.ts"],
+    // 통합 시험의 준비(beforeEach)는 실제 설치를 한다 — 전체를 병렬로 돌리면 10초(기본)를 넘을 때가 있다
+    hookTimeout: 30_000,
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary"],

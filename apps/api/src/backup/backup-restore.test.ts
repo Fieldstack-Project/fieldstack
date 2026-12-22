@@ -14,6 +14,7 @@ import { SecretBox } from '../integrations/secret-box';
 import { Scheduler } from '../plugins/scheduler/index';
 import { MARKER_FILE } from '../storage/drivers';
 import { StorageService } from '../storage/service';
+import { listenLocal } from '../test-support/listen';
 import { createTestPg, pgliteProvider } from '../test-support/pglite-db';
 import { BackupManager } from './manager';
 import { applyRestore, inspectArchive, planRestore, RestoreError, type AttachmentMode, type RestoreTarget } from './restore';
@@ -85,7 +86,7 @@ async function startFakeS3(): Promise<FakeS3> {
       }
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listenLocal(server);
   const port = (server.address() as { port: number }).port;
   return {
     endpoint: `http://127.0.0.1:${port}`,

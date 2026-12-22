@@ -7,6 +7,7 @@ import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createFrontendHandlers } from '../app';
+import { listenLocal } from '../test-support/listen';
 
 // 운영 빌드의 웹 화면 내보내기: 새로 고침(아무 경로)은 index.html, API 경로는 넘김.
 // 프로그램 폴더 경로에 '.' 폴더가 있어도 동작해야 한다 (예: ~/.local/…, .tmp-…).
@@ -27,7 +28,7 @@ beforeAll(async () => {
     res.status(404).json({ code: 'NOT_FOUND' });
   });
   server = http.createServer(app);
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  await listenLocal(server);
   url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 
