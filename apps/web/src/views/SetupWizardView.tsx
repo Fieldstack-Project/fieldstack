@@ -104,6 +104,20 @@ async function verifySetupCode(code: string): Promise<void> {
   }
 }
 
+interface DbOptions {
+  /** 설치 마법사가 DB를 직접 띄울 수 있는지 (컨테이너 이미지에서는 꺼짐) */
+  autoSetup: boolean;
+  /** 환경변수로 정해진 DB (주소는 비밀번호를 가린 값) */
+  fromEnv: { provider: DbProvider; display: string } | null;
+}
+
+async function fetchDbOptions(): Promise<DbOptions> {
+  const res = await fetch(`${API_BASE}/setup/db/options`, { headers: setupHeaders() });
+  if (!res.ok) throw new Error("DB 설정 방식을 확인하지 못했습니다.");
+  const json = await res.json() as { success: boolean; data: DbOptions };
+  return json.data;
+}
+
 async function detectRuntimes(): Promise<{ runtimes: RuntimeOption[] }> {
   const res = await fetch(`${API_BASE}/setup/db/detect`, { headers: setupHeaders() });
   if (!res.ok) throw new Error("런타임 감지에 실패했습니다.");
@@ -255,6 +269,7 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     selectedRuntime: null,
   });
   const [errors, setErrors] = useState<Partial<Record<keyof ConfigFormData | "general", string>>>({});
+  const [dbOptions, setDbOptions] = useState<DbOptions | null>(null);
   const [runtimes, setRuntimes] = useState<RuntimeOption[] | null>(null);
   const [runtimeLoading, setRuntimeLoading] = useState(false);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
@@ -271,8 +286,27 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     if (key === "postgresUrl") setConnOk(false);
   };
 
-  // 런타임 감지 (postgres 탭 클릭 시)
+  // DB 설정 방식 확인 (환경변수로 정한 DB·자동 준비 가능 여부)
   useEffect(() => {
+    fetchDbOptions()
+      .then((opts) => {
+        setDbOptions(opts);
+        if (opts.fromEnv) {
+          set("dbProvider", opts.fromEnv.provider);
+        } else if (!opts.autoSetup) {
+          setShowManualUrl(true);
+        }
+      })
+      .catch(() => setDbOptions({ autoSetup: true, fromEnv: null }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const envDb = dbOptions?.fromEnv ?? null;
+  const autoSetup = dbOptions?.autoSetup ?? false;
+
+  // 런타임 감지 (postgres 탭 클릭 시, 자동 준비를 쓸 수 있을 때만)
+  useEffect(() => {
+    if (!dbOptions || envDb || !autoSetup) return;
     if (form.dbProvider !== "postgres" || runtimes !== null) return;
     setRuntimeLoading(true);
     setRuntimeError(null);
@@ -288,7 +322,7 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
       })
       .finally(() => setRuntimeLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.dbProvider]);
+  }, [form.dbProvider, dbOptions]);
 
   // DB 자동 프로비저닝 (SSE)
   const handleProvision = async () => {
@@ -355,6 +389,22 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     }
   };
 
+  // 환경변수로 정한 DB 연결 테스트
+  const handleTestEnvDb = async () => {
+    if (!envDb) return;
+    setTestingConn(true);
+    setConnOk(false);
+    setErrors((prev) => ({ ...prev, postgresUrl: undefined, general: undefined }));
+    try {
+      await testDbConnection(envDb.provider);
+      setConnOk(true);
+    } catch (e: unknown) {
+      setErrors((prev) => ({ ...prev, general: (e as Error).message }));
+    } finally {
+      setTestingConn(false);
+    }
+  };
+
   // 수동 연결 테스트
   const handleTestConnection = async () => {
     if (!form.postgresUrl) {
@@ -388,7 +438,9 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     if (!isValidAdminPin(form.pin)) {
       next.pin = "PIN은 숫자 4~6자리여야 합니다.";
     }
-    if (form.dbProvider === "postgres" && !connOk) {
+    if (envDb && !connOk) {
+      next.general = "연결 테스트를 먼저 통과해야 합니다.";
+    } else if (!envDb && form.dbProvider === "postgres" && !connOk) {
       if (!form.postgresUrl) {
         next.postgresUrl = "PostgreSQL URL을 입력하거나 자동 설치를 완료해 주세요.";
       } else {
@@ -483,6 +535,39 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
       <div className="setup-section">
         <div className="setup-section-title">데이터베이스</div>
 
+        {!dbOptions && (
+          <p className="setup-input-hint">
+            <span className="setup-spinner" /> DB 설정 방식을 확인하는 중...
+          </p>
+        )}
+
+        {envDb && (
+          <>
+            <div className="setup-alert ok" style={{ wordBreak: "break-all" }}>
+              서버 환경변수로 정해진 DB를 씁니다 ({envDb.provider === "postgres" ? "PostgreSQL" : "SQLite"}):{" "}
+              <code style={{ fontSize: "11px" }}>{envDb.display}</code>
+            </div>
+            <p className="setup-input-hint">
+              다른 DB를 쓰려면 서버의 DB_PROVIDER·DATABASE_URL 환경변수를 바꾸고 서버를 다시 시작하세요.
+            </p>
+            <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+              <button
+                type="button"
+                className="setup-btn-provision"
+                onClick={handleTestEnvDb}
+                disabled={testingConn}
+              >
+                {testingConn ? <><span className="setup-spinner" /> 테스트 중...</> : "연결 테스트"}
+              </button>
+              {connOk && <span className="setup-provision-status" style={{ color: "var(--ok)" }}>✓ 연결 성공</span>}
+            </div>
+            {errors.general && (
+              <div className="setup-alert error" style={{ whiteSpace: "pre-line" }}>{errors.general}</div>
+            )}
+          </>
+        )}
+
+        {dbOptions && !envDb && (<>
         <div className="setup-db-tabs">
           <button
             type="button"
@@ -498,15 +583,15 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
             onClick={() => set("dbProvider", "sqlite")}
           >
             <div className="setup-db-tab-name">SQLite</div>
-            <div className="setup-db-tab-desc">개발·테스트 전용</div>
+            <div className="setup-db-tab-desc">혼자 쓰는 간편 설치</div>
           </button>
         </div>
 
         {form.dbProvider === "sqlite" && (
           <>
             <div className="setup-alert warn">
-              일부 모듈 기능이 정상적으로 작동하지 않을 수 있습니다.
-              프로덕션 환경에서는 PostgreSQL을 사용하세요.
+              파일 하나에 저장하는 간편 방식입니다. 여러 사람이 동시에 많이 쓰거나 DB를 따로 백업·운영하려면
+              PostgreSQL을 쓰세요. SQLite와 PostgreSQL 사이에 데이터를 옮기는 기능은 아직 없습니다.
             </div>
             <div className="setup-field">
               <label className="setup-label" htmlFor="sw-sqlite">SQLite 파일 경로</label>
@@ -568,8 +653,14 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
               </div>
             )}
 
+            {!autoSetup && (
+              <p className="setup-input-hint">
+                이 설치(컨테이너)에서는 DB를 자동으로 띄우지 않습니다. PostgreSQL 연결 주소를 입력하세요.
+              </p>
+            )}
+
             {/* 자동 설치 버튼 */}
-            {runtimes && !showManualUrl && (
+            {autoSetup && runtimes && !showManualUrl && (
               <div className="setup-provision-row">
                 <button
                   type="button"
@@ -591,14 +682,16 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
               <div className="setup-alert error">{errors.general}</div>
             )}
 
-            {/* 수동 URL 입력 토글 */}
-            <button
-              type="button"
-              className="setup-manual-toggle"
-              onClick={() => { setShowManualUrl((v) => !v); setConnOk(false); }}
-            >
-              {showManualUrl ? "▲ 자동 설치로 돌아가기" : "직접 URL 입력하기"}
-            </button>
+            {/* 수동 URL 입력 토글 (자동 준비를 쓸 수 있을 때만) */}
+            {autoSetup && (
+              <button
+                type="button"
+                className="setup-manual-toggle"
+                onClick={() => { setShowManualUrl((v) => !v); setConnOk(false); }}
+              >
+                {showManualUrl ? "▲ 자동 설치로 돌아가기" : "직접 URL 입력하기"}
+              </button>
+            )}
 
             {showManualUrl && (
               <div className="setup-field">
@@ -638,6 +731,7 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
             )}
           </>
         )}
+        </>)}
       </div>
 
       <div className="setup-footer">
