@@ -5,25 +5,10 @@ import os from 'node:os';
 
 import { validateEnv } from './config/env';
 import { getSettingSources, initSettings, SettingsError } from './config/settings';
-import {
-  createApp,
-  createAppWithPublicRouter,
-  createSetupApp,
-  finalizeApp,
-  initDb,
-  initServices,
-  runMigrations,
-} from './app';
 import { log } from './middleware/logger';
-import {
-  buildBackendRouteRegistrations,
-  loadModulesFromDisk,
-  scanBackendModules,
-  validateModuleDependencies,
-} from './loader';
-import { loadModulesIntoRegistry } from './module-registry';
-import { resolveModulesDir } from './modules-dir';
+import { defaultRuntimeDeps, ServerRuntime } from './runtime';
 import { getInstallState, getLegacyData } from './setup/mode';
+import type { SetupCode } from './setup/setup-code';
 
 // ── 설정 읽기: 환경변수 > 설정 파일(<데이터 루트>/fieldstack.config.json) > 기본값 ─
 // (config/settings.ts가 유일하게 설정 파일을 읽고 process.env에 반영하는 곳)
@@ -61,8 +46,6 @@ if (legacyData.length > 0) {
   log.warn('config', `예전 위치에 데이터가 있습니다. 지우지 마세요 (지금은 그대로 읽기만 합니다):`);
   for (const item of legacyData) log.warn('config', `  ${item.kind}: ${item.path}`);
 }
-// 모듈 폴더: 빌드본은 dist/modules, 개발은 저장소 루트 modules/ (modules-dir.ts)
-const MODULES_DIR = resolveModulesDir();
 
 // ── 네트워크 인터페이스 IP 수집 ────────────────────────────────
 
@@ -106,7 +89,7 @@ function logListening(server: http.Server, configuredHost: string): void {
   }
 }
 
-function printSetupBanner(apiPort: number, isDev: boolean, host: string) {
+function printSetupBanner(apiPort: number, isDev: boolean, host: string, setupCode: SetupCode) {
   // 듣는 주소가 루프백이면 다른 기기 주소는 안내하지 않는다.
   const ips = isWildcardHost(host) ? getLocalIPs() : isLoopbackHost(host) ? [] : [host];
   // 개발 모드: Vite dev server(5173)가 프론트엔드를 서빙하므로 해당 포트를 안내
@@ -135,6 +118,9 @@ function printSetupBanner(apiPort: number, isDev: boolean, host: string) {
     lines.push('  ╠══════════════════════════════════════════════════════╣');
     lines.push(`  ║  API     →  http://${urlHost(host)}:${apiPort}  (dev only)`.padEnd(56) + '║');
   }
+  lines.push('  ╠══════════════════════════════════════════════════════╣');
+  lines.push(`  ║  설치 코드 →  ${setupCode.display()}`.padEnd(56) + '║');
+  lines.push('  ║  (설치 화면 첫 단계에서 입력 — 서버 주인 확인용)'.padEnd(56) + '║');
   lines.push('  ╚══════════════════════════════════════════════════════╝');
   lines.push('');
   for (const line of lines) {
@@ -145,109 +131,70 @@ function printSetupBanner(apiPort: number, isDev: boolean, host: string) {
   }
 }
 
-// ── Setup 모드 ─────────────────────────────────────────────────
-// installed.lock 없을 때 → Setup 마법사만 서빙
-async function startSetup() {
-  log.warn('api', `SETUP MODE — installation wizard active`);
-  const app = createSetupApp();
-  finalizeApp(app);
-  const server = http.createServer(app);
-  server.listen(settings.port.value, settings.host.value, () => {
-    logListening(server, settings.host.value);
-    printSetupBanner(settings.port.value, env.NODE_ENV !== 'production', settings.host.value);
-  });
-  process.once('SIGINT', () => { server.close(() => process.exit(0)); });
-  process.once('SIGTERM', () => { server.close(() => process.exit(0)); });
-}
+// ── 서버 시작 ──────────────────────────────────────────────────
+// HTTP 서버는 하나만 띄우고, 요청은 runtime이 지금 모드(설치·시작 중·앱·오류)에 맞는 앱으로 넘긴다.
+// 설치가 끝나면 재시작 없이 같은 포트에서 앱 모드(로그인 화면)로 바뀐다.
 
-// ── 앱 모드 ────────────────────────────────────────────────────
-// DB 초기화 → 마이그레이션 → 서비스 초기화 → 모듈 로드 → 서버 시작
-async function startApp() {
-  let services: Awaited<ReturnType<typeof initServices>> | undefined;
-
-  if (env.DB_PROVIDER === 'postgres' && env.DATABASE_URL) {
-    log.info('db', `connecting (postgres)…`);
-    const db = await initDb();
-    log.info('db', `running migrations…`);
-    await runMigrations(db);
-    services = await initServices(db);
-    log.success('db', `postgres ready`);
-  } else if (env.DB_PROVIDER === 'sqlite') {
-    log.info('db', `connecting (sqlite)…`);
-    const db = await initDb();
-    log.info('db', `running migrations…`);
-    await runMigrations(db);
-    services = await initServices(db);
-    log.success('db', `sqlite ready`);
-  }
-
-  let app;
-  if (services) {
-    const { getSharedLinkRenderer } = await import('@fieldstack/core');
-    app = createAppWithPublicRouter(services, getSharedLinkRenderer);
-  } else {
-    // DB 미설정 — 헬스체크만 동작
-    app = createApp();
-  }
-
-  // ── 모듈 라우터 마운트 ──────────────────────────────────────
-  if (services) {
-    const moduleEntries = await loadModulesFromDisk(MODULES_DIR);
-    const manifests = await scanBackendModules(moduleEntries);
-
-    const depIssues = validateModuleDependencies(manifests);
-    if (depIssues.length > 0) {
-      log.warn('loader', `dependency issues detected`);
-      for (const issue of depIssues) {
-        log.warn('loader', `  "${issue.moduleName}" missing: ${issue.missingDependencies.join(', ')}`);
-      }
-    }
-
-    const registrations = buildBackendRouteRegistrations(manifests);
-    const enabledCount = manifests.filter((m) => m.enabled).length;
-    log.info('loader', `loading ${enabledCount} module(s)…`);
-    await loadModulesIntoRegistry(registrations, manifests, MODULES_DIR, services);
-    log.success('loader', `${enabledCount} module(s) mounted`);
-  }
-
-  // ── Error handler (반드시 모든 라우트 등록 후 마지막) ────────
-  finalizeApp(app);
-
-  const server = http.createServer(app);
-
-  server.listen(settings.port.value, settings.host.value, () => {
-    logListening(server, settings.host.value);
-  });
-
-  // ── Graceful shutdown ─────────────────────────────────────────
-  const shutdown = () => {
-    log.info('api', `shutting down…`);
-    if (services) {
-      services.scheduler.stopAll();
-    }
-    server.close(() => {
-      if (services) {
-        services.db.disconnect().finally(() => process.exit(0));
-      } else {
-        process.exit(0);
-      }
-    });
-  };
-
-  process.once('SIGINT', shutdown);
-  process.once('SIGTERM', shutdown);
-}
-
-// ── 진입점 ──────────────────────────────────────────────────────
 const installState = getInstallState();
 if (installState.location === 'legacy') {
   log.warn('setup', `예전 위치의 설치 표시를 사용합니다: ${installState.lockFile}`);
 }
-const shouldSetup = !installState.installed;
 
-const boot = shouldSetup ? startSetup : startApp;
+const isDev = env.NODE_ENV !== 'production';
+const runtime = new ServerRuntime(
+  defaultRuntimeDeps({
+    onSetupMode: ({ setupCode }) => {
+      if (server.listening) printSetupBanner(settings.port.value, isDev, settings.host.value, setupCode);
+      else pendingBanner = setupCode;
+    },
+  }),
+);
+let pendingBanner: SetupCode | null = null;
 
-boot().catch((err) => {
+const server = http.createServer(runtime.handle);
+
+server.on('error', (err) => {
+  log.error('api', `server error`, err);
+  process.exit(1);
+});
+
+server.listen(settings.port.value, settings.host.value, () => {
+  logListening(server, settings.host.value);
+  if (pendingBanner) {
+    printSetupBanner(settings.port.value, isDev, settings.host.value, pendingBanner);
+    pendingBanner = null;
+  }
+});
+
+runtime.boot().catch((err) => {
   log.error('api', `startup failed`, err);
   process.exit(1);
 });
+
+// ── 종료할 때 정리 ─────────────────────────────────────────────
+// 스케줄러·모듈·터널(cloudflared 하위 프로세스)·DB 연결을 정리하고 서버를 닫는다.
+let shuttingDown = false;
+const shutdown = (signal: string) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  log.info('api', `shutting down (${signal})…`);
+  // 오래 걸리면(열린 SSE 연결 등) 강제로 끈다
+  const force = setTimeout(() => {
+    server.closeAllConnections();
+    process.exit(0);
+  }, 5_000);
+  force.unref();
+  server.close();
+  server.closeIdleConnections();
+  runtime
+    .shutdown()
+    .catch((err: unknown) => log.error('api', `shutdown cleanup failed`, err))
+    .finally(() => {
+      server.close(() => process.exit(0));
+      // 이미 닫혔으면 close 콜백이 바로 오지 않을 수 있으므로
+      setTimeout(() => process.exit(0), 200).unref();
+    });
+};
+
+process.once('SIGINT', () => shutdown('SIGINT'));
+process.once('SIGTERM', () => shutdown('SIGTERM'));

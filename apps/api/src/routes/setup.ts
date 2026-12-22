@@ -1,10 +1,11 @@
-import path from 'node:path';
-
 import { Router } from 'express';
 import { z } from 'zod';
 
+import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+
 import { resolveSqlitePath } from '../config/data-paths';
 import { getSettings } from '../config/settings';
+import { classifyDbError } from '../setup/db-errors';
 import {
   CONTAINER_NAME,
   getContainerStatus,
@@ -13,29 +14,20 @@ import {
   pullDockerImage,
   waitForPostgres,
 } from '../setup/docker';
-import { markInstalled, scheduleRestart, writeConfig } from '../setup/mode';
+import { assessDatabase, inspectDatabase, recoveryGuide } from '../setup/existing-data';
+import {
+  InstallBlockedError,
+  type DbConfigInput,
+  type InstallEvent,
+  type Installer,
+} from '../setup/installer';
+import { readSetupState } from '../setup/mode';
 import {
   detectAllRuntimes,
   provisionViaNative,
   provisionViaSystemd,
 } from '../setup/runtime';
-
-// ── 진행 이벤트 타입 ──────────────────────────────────────────
-
-export type SetupStep =
-  | 'db_connect'
-  | 'db_migrate'
-  | 'admin_create'
-  | 'config_save'
-  | 'lock_write'
-  | 'restart';
-
-interface ProgressEvent {
-  step: SetupStep;
-  status: 'running' | 'done' | 'error';
-  message: string;
-  error?: string;
-}
+import type { SetupCode } from '../setup/setup-code';
 
 // ── 입력 스키마 ───────────────────────────────────────────────
 
@@ -51,11 +43,7 @@ const SetupCompleteBody = z.object({
     password: z.string().min(8),
     pin: z.string().min(4).max(12),
   }),
-  db: z.object({
-    provider: z.enum(['postgres', 'sqlite']),
-    url: z.string().optional(),
-    sqlitePath: z.string().optional(),
-  }),
+  db: DbTestBody,
   options: z
     .object({
       telemetry: z.boolean().default(false),
@@ -69,7 +57,7 @@ const SetupCompleteBody = z.object({
 // 환경변수(DATABASE_URL)도 미설정 상태이므로 사용자가 입력한 config로 직접 연결한다.
 // 이 함수가 반환하는 인스턴스는 전역 DB 레지스트리와 무관한 임시 연결이다.
 
-async function openDb(config: z.infer<typeof DbTestBody>) {
+export async function openSetupDb(config: DbConfigInput): Promise<DbProvider> {
   if (config.provider === 'postgres') {
     if (!config.url) throw new Error('PostgreSQL URL이 필요합니다.');
     const { PostgresProvider } = await import('@fieldstack/core');
@@ -88,14 +76,25 @@ async function openDb(config: z.infer<typeof DbTestBody>) {
   }
 }
 
+export interface SetupRouterDeps {
+  setupCode: SetupCode;
+  installer: Installer;
+  openDb: (config: DbConfigInput) => Promise<DbProvider>;
+}
+
 // ── 라우터 팩토리 ──────────────────────────────────────────────
 
-export function createSetupRouter(): Router {
+export function createSetupRouter(deps: SetupRouterDeps): Router {
   const router = Router();
+  const { installer, openDb } = deps;
 
-  // GET /setup/status — 미설치 상태 응답 (설치 후엔 app.ts에서 installed:true 반환)
-  router.get('/status', (_req, res) => {
-    res.json({ success: true, data: { installed: false } });
+  // GET /setup/status 는 모든 모드에서 같은 곳(routes/health.ts)이 답한다.
+  // 그 밖의 설치 API는 모두 설치 코드가 있어야 한다 (첫 관리자 등록·DB 자동 준비 보호).
+  router.use(deps.setupCode.middleware());
+
+  // POST /setup/verify-code — 설치 코드 확인 (화면에서 코드를 먼저 확인할 때)
+  router.post('/verify-code', (_req, res) => {
+    res.json({ success: true, data: { verified: true } });
   });
 
   // GET /setup/db/detect — 사용 가능한 DB 런타임 전체 감지 (Docker/systemd/native 병렬)
@@ -192,7 +191,7 @@ export function createSetupRouter(): Router {
     }
   });
 
-  // POST /setup/db/test — DB 연결 테스트
+  // POST /setup/db/test — DB 연결 테스트 + 기존 데이터 확인 (읽기만 함)
   router.post('/db/test', async (req, res) => {
     const parsed = DbTestBody.safeParse(req.body);
     if (!parsed.success) {
@@ -200,21 +199,67 @@ export function createSetupRouter(): Router {
       return;
     }
 
+    let db: DbProvider | null = null;
     try {
-      const db = await openDb(parsed.data);
-      await db.disconnect();
-      res.json({ success: true, data: { connected: true } });
+      db = await openDb(parsed.data);
     } catch (err) {
-      res.status(400).json({ success: false, error: (err as Error).message });
+      const info = classifyDbError(err);
+      res.status(400).json({
+        success: false,
+        code: info.code,
+        error: info.message,
+        hint: info.hint,
+        detail: info.detail,
+      });
+      return;
+    }
+    try {
+      const attemptId = readSetupState()?.attemptId ?? '';
+      const assessment = assessDatabase(await inspectDatabase(db), attemptId);
+      if (assessment.evidence.length > 0) {
+        res.status(409).json({
+          success: false,
+          code: 'EXISTING_DATA',
+          error: '연결은 됐지만 이 DB에는 기존 데이터가 있어 새 설치에 쓸 수 없습니다.',
+          hint: '원래 설치를 되살리려면 아래 안내를 따르고, 새로 설치하려면 빈 DB를 입력하세요.',
+          evidence: assessment.evidence,
+          guide: recoveryGuide(assessment.evidence, getSettings().paths),
+        });
+        return;
+      }
+      res.json({ success: true, data: { connected: true, resumable: assessment.ownAttempt } });
+    } catch (err) {
+      const info = classifyDbError(err);
+      res.status(400).json({
+        success: false,
+        code: info.code,
+        error: `연결은 됐지만 확인 중 오류: ${info.message}`,
+        hint: info.hint,
+        detail: info.detail,
+      });
+    } finally {
+      await db.disconnect().catch(() => undefined);
     }
   });
 
-  // POST /setup/complete — 설치 완료 (Server-Sent Events 스트리밍)
+  // POST /setup/complete — 설치 (Server-Sent Events로 단계별 진행 상황)
+  //   단계: db_connect → db_check → db_migrate → admin_create → config_save → lock_write → app_start
+  //   시작 전에 막히는 경우(이미 설치됨·진행 중·기존 데이터·필수 설정 없음)는 SSE가 아니라 JSON 오류로 답한다.
   router.post('/complete', async (req, res) => {
     const parsed = SetupCompleteBody.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: parsed.error.flatten() });
+      res.status(400).json({ success: false, code: 'INVALID_INPUT', error: parsed.error.flatten() });
       return;
+    }
+
+    try {
+      installer.preflight();
+    } catch (err) {
+      if (err instanceof InstallBlockedError) {
+        res.status(err.httpStatus).json(err.toJSON());
+        return;
+      }
+      throw err;
     }
 
     // SSE 헤더 설정
@@ -223,99 +268,29 @@ export function createSetupRouter(): Router {
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
-    let currentStep: SetupStep = 'db_connect';
-
-    function emit(event: ProgressEvent) {
-      res.write(`data: ${JSON.stringify(event)}\n\n`);
-    }
-
-    const { admin, db: dbConfig } = parsed.data;
+    const emit = (event: InstallEvent) => {
+      if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+    };
 
     try {
-      // 1. DB 연결
-      currentStep = 'db_connect';
-      emit({ step: 'db_connect', status: 'running', message: 'DB에 연결하는 중...' });
-      const db = await openDb(dbConfig);
-      emit({ step: 'db_connect', status: 'done', message: 'DB 연결 완료' });
-
-      // 2. 마이그레이션
-      currentStep = 'db_migrate';
-      emit({ step: 'db_migrate', status: 'running', message: '마이그레이션을 적용하는 중...' });
-      const { FileMigrationRunner } = await import('@fieldstack/core');
-      // __dirname: apps/api/src/routes → ../migrations/core
-      const coreDir = path.join(__dirname, '..', 'migrations', 'core');
-      const runner = new FileMigrationRunner(db, 'core', coreDir);
-      await runner.run();
-      emit({ step: 'db_migrate', status: 'done', message: '마이그레이션 완료' });
-
-      // 3. 관리자 계정 생성
-      currentStep = 'admin_create';
-      emit({ step: 'admin_create', status: 'running', message: '관리자 계정을 생성하는 중...' });
-      const {
-        UserAuthService,
-        JwtSessionManagerImpl,
-        WhitelistServiceImpl,
-        TotpServiceImpl,
-        AdminPinServiceImpl,
-      } = await import('@fieldstack/core');
-
-      // JwtSessionManagerImpl은 UserAuthService 생성자에 필요하지만,
-      // Setup 단계에서는 실제 JWT를 발급하지 않으므로 더미 시크릿을 사용한다.
-      // 서버 재시작 후 applyConfigToEnv()가 실제 JWT_SECRET을 환경변수로 설정한다.
-      const jwtManager = new JwtSessionManagerImpl(db, 'setup-temp', 'setup-temp-refresh');
-      const whitelist = new WhitelistServiceImpl(db);
-      const totp = new TotpServiceImpl(db, 'Fieldstack');
-      const userAuth = new UserAuthService(db, jwtManager, whitelist, totp);
-      const adminPin = new AdminPinServiceImpl(db);
-
-      // isTempPassword=false, isAdmin=true — Setup으로 생성하는 첫 계정은 관리자
-      await userAuth.createUser(admin.email, admin.password, false, true);
-      // 관리자 이메일을 화이트리스트에 추가 (rules가 1개라도 있으면 체크됨)
-      await whitelist.addRule({ type: 'email', value: admin.email, enabled: true });
-      // 관리자 PIN 설정
-      await adminPin.setPin(admin.pin);
-
-      emit({ step: 'admin_create', status: 'done', message: '관리자 계정 생성 완료' });
-
-      // 4. Config 파일 저장
-      currentStep = 'config_save';
-      emit({ step: 'config_save', status: 'running', message: '설정을 저장하는 중...' });
-      writeConfig({
-        db: {
-          provider: dbConfig.provider,
-          url: dbConfig.url,
-          sqlitePath: dbConfig.sqlitePath,
-        },
-        installedAt: new Date().toISOString(),
-      });
-      await db.disconnect();
-      emit({ step: 'config_save', status: 'done', message: '설정 저장 완료' });
-
-      // 5. Lock 파일 생성
-      currentStep = 'lock_write';
-      emit({ step: 'lock_write', status: 'running', message: '설치를 마무리하는 중...' });
-      markInstalled();
-      emit({ step: 'lock_write', status: 'done', message: '설치 완료' });
-
-      // 6. 재시작 알림 후 프로세스 종료
-      currentStep = 'restart';
-      emit({
-        step: 'restart',
-        status: 'done',
-        message: '서버를 재시작합니다. 잠시 후 로그인 페이지로 이동하세요.',
-      });
-      res.end();
-
-      scheduleRestart();
+      // 응답이 끊겨도(브라우저를 닫아도) 설치는 끝까지 진행한다.
+      await installer.run({ admin: parsed.data.admin, db: parsed.data.db }, emit);
     } catch (err) {
-      emit({
-        step: currentStep,
-        status: 'error',
-        message: '설치 중 오류가 발생했습니다.',
-        error: (err as Error).message,
-      });
-      res.end();
+      // preflight를 통과한 직후라 거의 없지만, 같은 순간 다른 요청이 먼저 시작한 경우
+      if (err instanceof InstallBlockedError) {
+        emit({ step: 'db_connect', status: 'error', message: err.message, code: err.code, hint: err.hint });
+      } else {
+        emit({
+          step: 'db_connect',
+          status: 'error',
+          message: '설치 중 오류가 났습니다.',
+          code: 'SETUP_FAILED',
+          hint: '다시 시도해 보세요.',
+          error: classifyDbError(err).detail,
+        });
+      }
     }
+    res.end();
   });
 
   return router;

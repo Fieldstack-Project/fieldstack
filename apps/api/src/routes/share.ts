@@ -5,8 +5,10 @@ import type {
   JwtSessionManagerImpl,
   SharedLinkService,
   SystemSettingsService,
+  UserAuthService,
 } from '@fieldstack/core' with { "resolution-mode": "import" };
 
+import { requireAdmin } from '../middleware/require-admin';
 import { requireAuth } from '../middleware/require-auth';
 
 // ── Zod 스키마 ────────────────────────────────────────────────
@@ -25,6 +27,7 @@ export interface ShareRouterDeps {
   sharedLink: SharedLinkService;
   settings: SystemSettingsService;
   jwtManager: JwtSessionManagerImpl;
+  userAuth: UserAuthService;
 }
 
 export function createShareRouter(deps: ShareRouterDeps): Router {
@@ -79,7 +82,7 @@ export function createShareRouter(deps: ShareRouterDeps): Router {
 
   // GET /core/share/settings — 공유 링크 기능 상태 조회 (관리자용)
   router.get('/settings', auth, async (req, res) => {
-    const enabled = await settings.getBoolean('shared_links_enabled', true);
+    const enabled = await settings.getBoolean('shared_links_enabled', false);
     res.json({
       success: true,
       data: {
@@ -89,8 +92,8 @@ export function createShareRouter(deps: ShareRouterDeps): Router {
     });
   });
 
-  // PATCH /core/share/settings — 공유 링크 on/off 토글 (관리자용)
-  router.patch('/settings', auth, async (req, res) => {
+  // PATCH /core/share/settings — 공유 링크 on/off 토글 (관리자만 — 모든 사용자에게 적용되는 설정)
+  router.patch('/settings', requireAdmin(deps.jwtManager, deps.userAuth), async (req, res) => {
     const parsed = z.object({ enabled: z.boolean() }).safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });

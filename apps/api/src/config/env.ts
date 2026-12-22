@@ -20,6 +20,26 @@ const EnvSchema = z.object({
 
 export type Env = z.infer<typeof EnvSchema>;
 
+/** 환경변수 오류 — 실행 중(모드 전환 중)에는 프로세스를 끄지 않고 이 오류를 던진다. */
+export class EnvError extends Error {
+  public constructor(public readonly issues: string[]) {
+    super(`잘못된 환경변수: ${issues.join('; ')}`);
+    this.name = 'EnvError';
+  }
+}
+
+/** validateEnv와 같지만 프로세스를 끄지 않고 EnvError를 던진다. */
+export function parseEnv(raw: NodeJS.ProcessEnv): Env {
+  const result = EnvSchema.safeParse(raw);
+  if (!result.success) {
+    const issues = Object.entries(result.error.flatten().fieldErrors).map(
+      ([field, issue]) => `${field}: ${(issue as string[]).join(', ')}`,
+    );
+    throw new EnvError(issues);
+  }
+  return result.data;
+}
+
 export function validateEnv(raw: NodeJS.ProcessEnv): Env {
   const result = EnvSchema.safeParse(raw);
 

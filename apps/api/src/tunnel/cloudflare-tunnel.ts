@@ -1,6 +1,6 @@
 import fs from 'fs';
 
-import { pickReadable, writeFileAtomic } from '../config/data-paths';
+import { PRIVATE_FILE_MODE, pickReadable, writeFileAtomic } from '../config/data-paths';
 import { getSettings } from '../config/settings';
 import { log } from '../middleware/logger';
 
@@ -11,6 +11,14 @@ export type TunnelMode = 'quick' | 'named';
 export interface TunnelConfig {
   mode: TunnelMode;
   token: string;
+}
+
+/** 관리 화면에 돌려주는 터널 설정 — 저장된 토큰 값은 보내지 않고 있는지만 알린다. */
+export interface PublicTunnelConfig {
+  mode: TunnelMode;
+  /** 화면 호환용 빈 문자열 (저장된 토큰은 돌려주지 않음) */
+  token: '';
+  hasToken: boolean;
 }
 
 export interface TunnelStatus {
@@ -37,7 +45,9 @@ function loadConfig(): TunnelConfig {
 }
 
 function saveConfig(cfg: TunnelConfig): void {
-  writeFileAtomic(getSettings().paths.tunnelConfigFile, JSON.stringify(cfg, null, 2));
+  writeFileAtomic(getSettings().paths.tunnelConfigFile, JSON.stringify(cfg, null, 2), {
+    mode: PRIVATE_FILE_MODE,
+  });
 }
 
 // ── 터널 매니저 (싱글턴) ──────────────────────────────────────────
@@ -56,8 +66,24 @@ class CloudflareTunnelManager {
     return loadConfig();
   }
 
-  setConfig(cfg: TunnelConfig): void {
-    saveConfig(cfg);
+  /** 관리 화면용: 토큰 값을 가린 설정 */
+  getPublicConfig(): PublicTunnelConfig {
+    const cfg = loadConfig();
+    return { mode: cfg.mode === 'named' ? 'named' : 'quick', token: '', hasToken: Boolean(cfg.token) };
+  }
+
+  /**
+   * 설정 저장. token을 주지 않거나 빈 문자열이면 저장된 토큰을 그대로 둔다
+   * (화면은 저장된 토큰을 모르므로, 모드만 바꿔 저장해도 토큰이 지워지지 않게).
+   */
+  setConfig(cfg: { mode: TunnelMode; token?: string }): void {
+    const token = cfg.token?.trim() ? cfg.token.trim() : loadConfig().token;
+    saveConfig({ mode: cfg.mode, token });
+  }
+
+  /** 종료할 때 정리: 실행 중이면 끈다 (cloudflared 하위 프로세스가 남지 않게). */
+  stopIfRunning(): void {
+    if (this._running && this._tunnelInstance) this.stop();
   }
 
   async start(): Promise<{ url: string }> {

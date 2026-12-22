@@ -11,7 +11,11 @@ import {
   SettingsError,
   applySettingsToEnv,
   describeSettings,
+  getSettings,
+  initSettings,
   loadSettings,
+  reloadSettings,
+  resetSettingsForTest,
 } from './settings';
 
 let tmp: string;
@@ -188,5 +192,36 @@ describe('resolveDataPaths', () => {
   it('상대 경로 FIELDSTACK_DATA_DIR는 실행 폴더 기준', () => {
     const p = resolveDataPaths({ env: { FIELDSTACK_DATA_DIR: 'mydata' }, cwd, projectRoot, home });
     expect(p.root).toBe(path.join(cwd, 'mydata'));
+  });
+});
+
+describe('설정 다시 읽기 (재시작 없는 모드 전환)', () => {
+  afterEach(() => resetSettingsForTest());
+
+  it('설치 마법사가 쓴 설정 파일을 다시 읽고, 시작 때 넣어 둔 값이 환경변수처럼 앞서지 않는다', () => {
+    const env: NodeJS.ProcessEnv = { FIELDSTACK_DATA_DIR: dataDir };
+    initSettings({ env, cwd, projectRoot, home });
+    expect(getSettings().databaseUrl.value).toBeUndefined();
+    expect(env['DB_PROVIDER']).toBe('postgres'); // 기본값이 env에 들어감
+
+    writeJson(path.join(dataDir, 'fieldstack.config.json'), {
+      db: { provider: 'sqlite', sqlitePath: 'db/x.db' },
+    });
+    const s = reloadSettings();
+    expect(s.dbProvider).toMatchObject({ value: 'sqlite', source: 'file' });
+    expect(s.sqlitePath.source).toBe('file');
+    expect(env['DB_PROVIDER']).toBe('sqlite');
+
+    // 설정 파일이 지워지면(완전 초기화) 기본값으로
+    fs.unlinkSync(path.join(dataDir, 'fieldstack.config.json'));
+    expect(reloadSettings().dbProvider).toMatchObject({ value: 'postgres', source: 'default' });
+  });
+
+  it('원래 환경변수는 다시 읽어도 그대로 앞선다', () => {
+    const env: NodeJS.ProcessEnv = { FIELDSTACK_DATA_DIR: dataDir, DATABASE_URL: 'postgres://e:fake@h/db' };
+    initSettings({ env, cwd, projectRoot, home });
+    writeJson(path.join(dataDir, 'fieldstack.config.json'), { db: { provider: 'postgres', url: 'postgres://f:fake@h/db' } });
+    const s = reloadSettings();
+    expect(s.databaseUrl).toMatchObject({ value: 'postgres://e:fake@h/db', source: 'env' });
   });
 });

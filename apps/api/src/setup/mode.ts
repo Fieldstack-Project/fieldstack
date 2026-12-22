@@ -1,8 +1,15 @@
 import fs from 'node:fs';
 
-import { findLegacyData, pickReadable, writeFileAtomic, type LegacyFinding } from '../config/data-paths';
+import crypto from 'node:crypto';
+
+import {
+  PRIVATE_FILE_MODE,
+  findLegacyData,
+  pickReadable,
+  writeFileAtomic,
+  type LegacyFinding,
+} from '../config/data-paths';
 import { getSettings, parseConfigFile, readConfigFile, type FileConfig } from '../config/settings';
-import { formatLogLine } from '../logging/format';
 
 // 설치 상태(installed.lock)와 설정 파일(fieldstack.config.json)은 데이터 루트 아래에 둔다
 // (config/data-paths.ts). 예전 버전이 저장소 루트에 만든 파일이 있으면 읽기만 하고,
@@ -33,9 +40,13 @@ export function isInstalled(): boolean {
   return getInstallState().installed;
 }
 
-/** 데이터 루트에 설치 표시를 쓴다 (예전 위치에는 쓰지 않음). */
-export function markInstalled(): void {
-  writeFileAtomic(paths().lockFile, new Date().toISOString());
+/**
+ * 데이터 루트에 설치 표시를 쓴다 (예전 위치에는 쓰지 않음).
+ * 내용은 JSON(설치 시각·설치 ID)이지만, 설치 여부는 파일이 있는지만 본다 (예전 표시는 시각 문자열).
+ */
+export function markInstalled(installId?: string): void {
+  const body = { installedAt: new Date().toISOString(), ...(installId ? { installId } : {}) };
+  writeFileAtomic(paths().lockFile, JSON.stringify(body, null, 2));
 }
 
 /** 데이터 루트의 설치 표시만 지운다. 예전 위치의 파일은 건드리지 않는다. */
@@ -58,6 +69,8 @@ export interface FieldstackConfig {
     sqlitePath?: string;
   };
   installedAt: string;
+  /** 이 설정을 쓴 설치 시도의 ID (중간에 끊긴 설치를 "기존 데이터"와 구분하는 데 씀) */
+  installId?: string;
 }
 
 /** 데이터 루트의 설정 파일만 읽는다 (덮어쓰기 전에 다른 키를 보존하려고). */
@@ -77,8 +90,11 @@ function readDataDirConfig(): FileConfig | null {
  */
 export function writeConfig(config: FieldstackConfig): void {
   const existing = readDataDirConfig() ?? {};
-  const merged = { ...existing, db: config.db, installedAt: config.installedAt };
-  writeFileAtomic(paths().configFile, JSON.stringify(merged, null, 2));
+  const merged: Record<string, unknown> = { ...existing, db: config.db, installedAt: config.installedAt };
+  if (config.installId) merged['installId'] = config.installId;
+  else delete merged['installId'];
+  // DB 비밀번호가 들어갈 수 있으므로 소유자만 읽게 쓴다 (비밀값을 파일 밖으로 빼는 일은 다음 단계 검토).
+  writeFileAtomic(paths().configFile, JSON.stringify(merged, null, 2), { mode: PRIVATE_FILE_MODE });
 }
 
 export function readConfig(): FieldstackConfig | null {
@@ -110,20 +126,62 @@ export function clearConfig(): void {
   const rest: Record<string, unknown> = { ...existing };
   delete rest['db'];
   delete rest['installedAt'];
+  delete rest['installId'];
   if (Object.keys(rest).length === 0) {
     fs.unlinkSync(configFile);
   } else {
-    writeFileAtomic(configFile, JSON.stringify(rest, null, 2));
+    writeFileAtomic(configFile, JSON.stringify(rest, null, 2), { mode: PRIVATE_FILE_MODE });
   }
 }
 
-// ── 서버 재시작 ──────────────────────────────────────────────
-// PM2/Docker/tsx watch 등 프로세스 매니저가 exit(0)을 감지해 자동 재시작한다.
+// ── 설치 진행 기록 (setup-state.json) ─────────────────────────
+//
+// 설치 시도마다 ID를 정해 데이터 루트에 적어 두고, 관리자를 만들 때 같은 ID를 DB에도 적는다.
+// 설치가 중간에 끊겨 다시 시도할 때 "DB에 계정이 있다"가 이 시도에서 만든 것인지,
+// 원래 쓰던 데이터인지 이 ID로 구분한다. 설치가 끝나면 지운다.
 
-export function scheduleRestart(delayMs = 500): void {
-  console.log(formatLogLine('setup', `Server restart scheduled in ${delayMs}ms`));
-  setTimeout(() => {
-    console.log(formatLogLine('setup', 'Exiting for restart.'));
-    process.exit(0);
-  }, delayMs);
+export interface SetupState {
+  attemptId: string;
+  startedAt: string;
+  updatedAt: string;
+  /** 마지막으로 끝낸 단계 */
+  lastStep: string | null;
+}
+
+export function readSetupState(): SetupState | null {
+  const file = paths().setupStateFile;
+  if (!fs.existsSync(file)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as Partial<SetupState>;
+    if (typeof raw.attemptId !== 'string' || raw.attemptId.length === 0) return null;
+    return {
+      attemptId: raw.attemptId,
+      startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : '',
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+      lastStep: typeof raw.lastStep === 'string' ? raw.lastStep : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 진행 중인 설치 시도가 있으면 그 ID를 이어 쓰고, 없으면 새로 만든다. */
+export function beginSetupAttempt(): SetupState {
+  const existing = readSetupState();
+  if (existing) return existing;
+  const now = new Date().toISOString();
+  const state: SetupState = { attemptId: crypto.randomUUID(), startedAt: now, updatedAt: now, lastStep: null };
+  writeFileAtomic(paths().setupStateFile, JSON.stringify(state, null, 2));
+  return state;
+}
+
+export function recordSetupStep(state: SetupState, step: string): SetupState {
+  const next = { ...state, lastStep: step, updatedAt: new Date().toISOString() };
+  writeFileAtomic(paths().setupStateFile, JSON.stringify(next, null, 2));
+  return next;
+}
+
+export function clearSetupState(): void {
+  const file = paths().setupStateFile;
+  if (fs.existsSync(file)) fs.unlinkSync(file);
 }

@@ -18,7 +18,7 @@ import type {
 import type { SharedLinkRenderer } from '@fieldstack/core' with { "resolution-mode": "import" };
 
 import type { DataPaths } from './config/data-paths';
-import { validateEnv } from './config/env';
+import { parseEnv } from './config/env';
 import { getSettings } from './config/settings';
 import { errorHandler } from './middleware/error';
 import { requestLogger } from './middleware/logger';
@@ -26,15 +26,25 @@ import { EventBus } from './event-bus';
 import { ModuleRegistry } from './module-registry';
 import { Scheduler } from './plugins/scheduler/index';
 import { ServiceRegistry } from './service-registry';
-import { createAdminRouter } from './routes/admin';
+import { createAdminRouter, type AdminHooks } from './routes/admin';
 import { createAuthRouter } from './routes/auth';
 import { createCoreRouter } from './routes/core';
-import { healthRouter } from './routes/health';
+import {
+  createHealthRouter,
+  createSetupStatusHandler,
+  type StatusSource,
+} from './routes/health';
 import { createPublicRouter } from './routes/public';
-import { createSetupRouter } from './routes/setup';
+import { createSetupRouter, type SetupRouterDeps } from './routes/setup';
 import { createShareRouter } from './routes/share';
 
 // ── App 팩토리 ────────────────────────────────────────────────
+//
+// 서버는 한 포트에서 모드에 따라 아래 앱 중 하나로 요청을 넘긴다 (runtime.ts).
+//   - 설치 모드:      createSetupApp      — 설치 마법사 API + 웹 화면
+//   - 시작 중·오류:   createNotReadyApp   — 상태 API + 웹 화면 (그 밖의 API는 503)
+//   - 앱 모드:        createAppWithPublicRouter — 전체 API + 웹 화면
+// 모든 모드에서 /health·/setup/status가 같은 형식으로 답하고, 운영 빌드면 웹 화면도 같은 포트에서 내보낸다.
 
 export interface AppServices {
   jwtManager: JwtSessionManagerImpl;
@@ -53,10 +63,15 @@ export interface AppServices {
   dataPaths: DataPaths;
 }
 
-export function createApp(services?: AppServices) {
+/** 상태 정보가 없을 때(테스트 등에서 앱만 만들 때) 쓰는 "준비됨" 상태 */
+const READY_STATUS: StatusSource = {
+  status: () => ({ installed: true, ready: true, state: 'ready' }),
+  dbHealth: async () => ({ status: 'ok' }),
+};
+
+function createBaseApp(status: StatusSource): express.Application {
   const app = express();
 
-  // ── Middleware ────────────────────────────────────────────────
   if (process.env['NODE_ENV'] !== 'production') {
     app.use(cors());
   }
@@ -65,88 +80,117 @@ export function createApp(services?: AppServices) {
   app.use(express.urlencoded({ extended: true }));
   app.use(requestLogger);
 
-  // ── Core routes ───────────────────────────────────────────────
-  app.use('/health', healthRouter);
-
-  // 앱 모드에서 /setup/status는 installed:true를 반환 (프론트엔드 모드 감지용)
-  app.get('/setup/status', (_req, res) => {
-    res.json({ success: true, data: { installed: true } });
-  });
-
-  if (services) {
-    app.use('/auth', createAuthRouter(services));
-    app.use('/core/share', createShareRouter(services));
-    app.use('/core', createCoreRouter(services));
-    app.use('/admin', createAdminRouter(services));
-    // 모듈 라우터 디스패처 — ModuleRegistry에 등록된 모듈을 동적으로 서빙
-    app.use(ModuleRegistry.getInstance().dispatcher());
-  }
-
+  app.use('/health', createHealthRouter(status));
+  app.get('/setup/status', createSetupStatusHandler(status));
   return app;
 }
 
-// ── createApp with public routes ─────────────────────────────
+/** 설치가 끝난 뒤의 /setup/* 요청 (설치 API는 설치 모드에서만) */
+function mountSetupClosed(app: express.Application): void {
+  app.use('/setup', (_req, res) => {
+    res.status(409).json({
+      success: false,
+      code: 'ALREADY_INSTALLED',
+      error: '이미 설치되어 있습니다.',
+      hint: '로그인 화면에서 기존 관리자 계정으로 로그인하세요.',
+    });
+  });
+}
+
+// API 경로 — 웹 화면(index.html)으로 대신 답하지 않는다 (없는 API는 404 JSON)
+const API_PREFIXES = ['/api/', '/auth/', '/core/', '/admin/', '/setup/', '/health', '/s/'];
+
+/**
+ * 운영 빌드: 빌드된 웹 화면(apps/api/public)을 같은 포트에서 내보낸다.
+ * 개발 모드에서는 Vite 개발 서버가 웹 화면을 맡으므로 건너뛴다.
+ * 화면은 해시 라우팅(#login 등)이라 HTML을 원하는 GET 요청만 index.html로 답한다.
+ */
+function mountFrontend(app: express.Application): void {
+  const publicDir = path.join(__dirname, '..', 'public');
+  if (process.env['NODE_ENV'] !== 'production' || !fs.existsSync(publicDir)) return;
+  app.use(express.static(publicDir));
+  // Express 5 + path-to-regexp v8: '*' 와일드카드 미지원 → app.use() 로 catch-all 처리
+  app.use((req, res, next) => {
+    const isPage =
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      !API_PREFIXES.some((p) => req.path === p.replace(/\/$/, '') || req.path.startsWith(p)) &&
+      req.accepts('html') === 'html';
+    if (!isPage) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(publicDir, 'index.html'));
+  });
+}
+
+/** 없는 API 경로: JSON 404 (Express 기본 HTML 대신) */
+function mountNotFound(app: express.Application): void {
+  app.use((req, res) => {
+    res.status(404).json({ success: false, code: 'NOT_FOUND', error: `Not found: ${req.method} ${req.path}` });
+  });
+}
+
+// ── 앱 모드 ───────────────────────────────────────────────────
+
+export interface AppModeOptions {
+  status?: StatusSource;
+  hooks?: AdminHooks;
+}
 
 export function createAppWithPublicRouter(
   services: AppServices,
   getRenderer: (resourceType: string) => SharedLinkRenderer | undefined,
+  opts: AppModeOptions = {},
 ) {
-  const app = express();
-
-  if (process.env['NODE_ENV'] !== 'production') {
-    app.use(cors());
-  }
-
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
-  app.use(requestLogger);
-
-  app.use('/health', healthRouter);
-
-  // 앱 모드에서 /setup/status는 installed:true를 반환 (프론트엔드 모드 감지용)
-  app.get('/setup/status', (_req, res) => {
-    res.json({ success: true, data: { installed: true } });
-  });
+  const app = createBaseApp(opts.status ?? READY_STATUS);
+  mountSetupClosed(app);
 
   app.use('/auth', createAuthRouter(services));
   app.use('/core/share', createShareRouter(services));
   app.use('/core', createCoreRouter(services));
-  app.use('/admin', createAdminRouter(services));
+  app.use('/admin', createAdminRouter(services, opts.hooks));
   app.use('/s', createPublicRouter(services.sharedLink, getRenderer));
   // 모듈 라우터 디스패처 — ModuleRegistry에 등록된 모듈을 동적으로 서빙
   app.use(ModuleRegistry.getInstance().dispatcher());
 
+  mountFrontend(app);
+  mountNotFound(app);
   return app;
 }
 
-// ── Setup 전용 앱 팩토리 (installed.lock 없을 때) ─────────────
+// ── 시작 중·오류 모드 (설치는 됐지만 아직 앱이 준비 안 됨) ─────
 
-export function createSetupApp(): express.Application {
-  const app = express();
-
-  app.use(cors());
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
-  app.use(requestLogger);
-
-  app.use('/health', healthRouter);
-  app.use('/setup', createSetupRouter());
-
-  // 프로덕션: 빌드된 프론트엔드 정적 파일 서빙
-  // 프로덕션에서만 빌드된 프론트엔드 정적 파일 서빙
-  // 개발 모드에서는 Vite dev server(port 5173)가 프론트엔드를 담당하므로 건너뜀
-  const publicDir = path.join(__dirname, '..', 'public');
-  if (process.env['NODE_ENV'] === 'production' && fs.existsSync(publicDir)) {
-    app.use(express.static(publicDir));
-    // Express 5 + path-to-regexp v8: '*' 와일드카드 미지원 → app.use() 로 catch-all 처리
-    app.use((_req, res) => {
-      res.sendFile(path.join(publicDir, 'index.html'));
+export function createNotReadyApp(status: StatusSource): express.Application {
+  const app = createBaseApp(status);
+  mountSetupClosed(app);
+  for (const prefix of ['/auth', '/core', '/admin', '/api', '/s']) {
+    app.use(prefix, (_req, res) => {
+      const s = status.status();
+      res.status(503).json({
+        success: false,
+        code: 'NOT_READY',
+        error:
+          s.state === 'error'
+            ? `서버를 시작하지 못했습니다: ${s.error?.message ?? '알 수 없는 오류'}`
+            : '서버가 시작하는 중입니다. 잠시 후 다시 시도하세요.',
+        state: s.state,
+      });
     });
   }
-
+  mountFrontend(app);
+  mountNotFound(app);
   return app;
 }
 
+// ── 설치 모드 (installed.lock 없을 때) ─────────────────────────
+
+export function createSetupApp(deps: SetupRouterDeps & { status: StatusSource }): express.Application {
+  const app = createBaseApp(deps.status);
+  app.use('/setup', createSetupRouter(deps));
+  mountFrontend(app);
+  mountNotFound(app);
+  return app;
+}
 
 // ── Error handler 마운트 (반드시 모든 라우트 등록 후 마지막에 호출) ──
 
@@ -173,7 +217,8 @@ export async function runMigrations(db: DbProvider): Promise<void> {
 // ── 서비스 초기화 ─────────────────────────────────────────────
 
 export async function initServices(db: DbProvider): Promise<AppServices> {
-  const env = validateEnv(process.env);
+  // 실행 중 모드 전환에서도 불리므로 프로세스를 끄지 않는 parseEnv를 쓴다.
+  const env = parseEnv(process.env);
 
   const {
     JwtSessionManagerImpl,

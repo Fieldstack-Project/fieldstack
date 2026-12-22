@@ -140,6 +140,17 @@ export class Scheduler {
     log.info('scheduler', `all tasks stopped`);
   }
 
+  /**
+   * 작업 목록까지 모두 비운다 (앱 모드를 끝낼 때 — 완전 초기화·종료).
+   * stopAll()만 하면 등록 정보가 남아서, 같은 프로세스에서 앱을 다시 시작할 때
+   * register()가 "이미 등록됨"으로 건너뛰고 작업이 돌지 않는다.
+   */
+  public clear(): void {
+    this.stopAll();
+    this.tasks.clear();
+    this.db = null;
+  }
+
   // ── 조회 ───────────────────────────────────────────────────────
 
   public list(): TaskInfo[] {

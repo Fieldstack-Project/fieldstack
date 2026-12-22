@@ -2,11 +2,17 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { requireAdmin } from '../middleware/require-admin';
-import { requireAuth } from '../middleware/require-auth';
 import { getSettingSources } from '../config/settings';
-import { clearConfig, clearInstalled, getInstallState, scheduleRestart } from '../setup/mode';
+import { log } from '../middleware/logger';
+import { clearConfig, clearInstalled, getInstallState } from '../setup/mode';
 import { tunnelManager } from '../tunnel/cloudflare-tunnel';
 import type { AppServices } from '../app';
+
+/** 관리자 API가 서버 모드를 바꿔야 할 때 부르는 곳 (runtime.ts가 넣어 줌) */
+export interface AdminHooks {
+  /** 완전 초기화 뒤: 같은 프로세스에서 설치 모드로 돌아간다 */
+  onFactoryReset?: () => void | Promise<void>;
+}
 
 // ── 입력 스키마 ───────────────────────────────────────────────
 
@@ -52,7 +58,13 @@ const UuidParam = z.string().uuid();
 
 // ── 완전 초기화: 삭제할 테이블 목록 (FK 의존성 역순) ──────────
 
+// user_modules가 users를 참조하므로 users보다 먼저 지워야 한다 (빠뜨리면 PostgreSQL에서 users 삭제가
+// 조용히 실패해 예전 계정이 남고, 다시 설치할 때 관리자가 둘이 될 수 있었다).
+// 기능 모듈 테이블(ledger_* 등)은 지우지 않는다 (예전과 같음 — 단계 4 보고 참고).
 const ALL_TABLES = [
+  'user_modules',
+  'scheduler_logs',
+  'exchange_rates',
   'shared_link_logs',
   'shared_links',
   'system_settings',
@@ -72,8 +84,9 @@ const DATA_TABLES = ['shared_link_logs', 'shared_links'];
 
 // ── 라우터 팩토리 ──────────────────────────────────────────────
 
-export function createAdminRouter(services: AppServices): Router {
+export function createAdminRouter(services: AppServices, hooks: AdminHooks = {}): Router {
   const router = Router();
+  // 관리자 API는 모두 로그인 + DB의 관리자 표시를 확인한다 (초기화·사용자 삭제는 PIN도 확인).
   const adminGuard = requireAdmin(services.jwtManager, services.userAuth);
 
   // ── 서버 설정 출처 ─────────────────────────────────────────
@@ -327,7 +340,7 @@ export function createAdminRouter(services: AppServices): Router {
    * 현재 PIN 검증 후 새 PIN으로 교체한다.
    * rotatePin()이 내부에서 현재 PIN 검증 + setPin을 원자적으로 처리한다.
    */
-  router.post('/change-pin', requireAuth(services.jwtManager), async (req, res) => {
+  router.post('/change-pin', adminGuard, async (req, res) => {
     const parsed = ChangePinBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
@@ -351,7 +364,7 @@ export function createAdminRouter(services: AppServices): Router {
    * 성공 시 { success: true }만 반환하며 세션/토큰을 별도로 발급하지 않는다.
    * 실제 인가는 각 관리자 액션 API에서 PIN을 재검증한다.
    */
-  router.post('/verify-pin', requireAuth(services.jwtManager), async (req, res) => {
+  router.post('/verify-pin', adminGuard, async (req, res) => {
     const parsed = ResetBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
@@ -370,12 +383,12 @@ export function createAdminRouter(services: AppServices): Router {
   /**
    * POST /admin/factory-reset — 완전 초기화
    *
-   * 모든 테이블 삭제 → installed.lock + fieldstack.config.json 제거
-   * → 서버 재시작 → Setup 모드로 복귀
+   * Core 테이블 삭제 → installed.lock + 설정 파일의 설치 값 제거
+   * → 응답 뒤 같은 프로세스에서 설치 모드로 전환 (재시작 없음)
    *
-   * 필수: JWT 인증 + 관리자 PIN
+   * 필수: 관리자 + 관리자 PIN
    */
-  router.post('/factory-reset', requireAuth(services.jwtManager), async (req, res) => {
+  router.post('/factory-reset', adminGuard, async (req, res) => {
     const parsed = ResetBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
@@ -401,8 +414,7 @@ export function createAdminRouter(services: AppServices): Router {
     }
 
     try {
-      const { getDb } = await import('@fieldstack/core');
-      const db = await getDb();
+      const db = services.db;
 
       // 모든 테이블 삭제 — 오류가 나도 나머지 계속 진행
       for (const table of ALL_TABLES) {
@@ -417,10 +429,17 @@ export function createAdminRouter(services: AppServices): Router {
       clearInstalled();
       clearConfig();
 
-      res.json({ success: true, data: { message: '완전 초기화 완료. 서버가 재시작됩니다.' } });
+      res.json({
+        success: true,
+        data: { message: '완전 초기화 완료. 설치 화면으로 돌아갑니다.' },
+      });
 
-      // 응답 전송 후 재시작 (클라이언트가 응답을 받을 시간 확보)
-      scheduleRestart(800);
+      // 응답을 보낸 뒤 설치 모드로 전환 (재시작 없음)
+      res.on('finish', () => {
+        void Promise.resolve(hooks.onFactoryReset?.()).catch((err: unknown) => {
+          log.error('admin', 'factory reset: switching to setup mode failed', err);
+        });
+      });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }
@@ -433,9 +452,9 @@ export function createAdminRouter(services: AppServices): Router {
    * 사용자 계정·화이트리스트·관리자 PIN·시스템 설정은 유지.
    * installed.lock은 유지되므로 앱 모드가 그대로 계속된다.
    *
-   * 필수: JWT 인증 + 관리자 PIN
+   * 필수: 관리자 + 관리자 PIN
    */
-  router.post('/partial-reset', requireAuth(services.jwtManager), async (req, res) => {
+  router.post('/partial-reset', adminGuard, async (req, res) => {
     const parsed = ResetBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
@@ -450,8 +469,7 @@ export function createAdminRouter(services: AppServices): Router {
     }
 
     try {
-      const { getDb } = await import('@fieldstack/core');
-      const db = await getDb();
+      const db = services.db;
 
       // 데이터 테이블만 비움 — 계정·설정 테이블은 건드리지 않음
       for (const table of DATA_TABLES) {
@@ -468,36 +486,36 @@ export function createAdminRouter(services: AppServices): Router {
     }
   });
 
-  // ── Cloudflare Tunnel ─────────────────────────────────────────
+  // ── Cloudflare Tunnel (관리자만) ───────────────────────────────
 
   /** GET /admin/tunnel/status */
-  router.get('/tunnel/status', requireAuth(services.jwtManager), (_req, res) => {
+  router.get('/tunnel/status', adminGuard, (_req, res) => {
     res.json({ success: true, data: tunnelManager.status });
   });
 
-  /** GET /admin/tunnel/config */
-  router.get('/tunnel/config', requireAuth(services.jwtManager), (_req, res) => {
-    res.json({ success: true, data: tunnelManager.getConfig() });
+  /** GET /admin/tunnel/config — 저장된 토큰은 돌려주지 않고 있는지(hasToken)만 알린다 */
+  router.get('/tunnel/config', adminGuard, (_req, res) => {
+    res.json({ success: true, data: tunnelManager.getPublicConfig() });
   });
 
-  /** PUT /admin/tunnel/config */
+  /** PUT /admin/tunnel/config — token을 비우거나 빼면 저장된 토큰을 그대로 둔다 */
   const TunnelConfigBody = z.object({
     mode: z.enum(['quick', 'named']),
-    token: z.string(),
+    token: z.string().optional(),
   });
 
-  router.put('/tunnel/config', requireAuth(services.jwtManager), (req, res) => {
+  router.put('/tunnel/config', adminGuard, (req, res) => {
     const parsed = TunnelConfigBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
       return;
     }
     tunnelManager.setConfig(parsed.data);
-    res.json({ success: true });
+    res.json({ success: true, data: tunnelManager.getPublicConfig() });
   });
 
   /** POST /admin/tunnel/start */
-  router.post('/tunnel/start', requireAuth(services.jwtManager), async (_req, res) => {
+  router.post('/tunnel/start', adminGuard, async (_req, res) => {
     try {
       const { url } = await tunnelManager.start();
       res.json({ success: true, data: { url } });
@@ -507,7 +525,7 @@ export function createAdminRouter(services: AppServices): Router {
   });
 
   /** POST /admin/tunnel/stop */
-  router.post('/tunnel/stop', requireAuth(services.jwtManager), (_req, res) => {
+  router.post('/tunnel/stop', adminGuard, (_req, res) => {
     try {
       tunnelManager.stop();
       res.json({ success: true });

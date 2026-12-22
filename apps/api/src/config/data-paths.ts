@@ -9,6 +9,7 @@ import path from 'node:path';
 //
 //   <데이터 루트>/
 //     installed.lock          설치 완료 표시
+//     setup-state.json        설치 진행 기록 (설치가 끝나면 지움 — 중간에 끊긴 설치를 이어 가는 데 씀)
 //     fieldstack.config.json  설정 파일 (설치 마법사가 DB 설정을 저장, 직접 고쳐도 됨)
 //     tunnel.config.json      Cloudflare Tunnel 설정 (관리 화면에서 저장할 때만 생김)
 //     db/fieldstack.db        SQLite 기본 위치 (SQLite를 쓸 때만)
@@ -40,6 +41,7 @@ export interface DataPaths {
   root: string;
   rootSource: 'env' | 'default';
   lockFile: string;
+  setupStateFile: string;
   configFile: string;
   tunnelConfigFile: string;
   dbDir: string;
@@ -70,6 +72,7 @@ export function resolveDataPaths(opts: ResolveDataPathsOptions): DataPaths {
     root,
     rootSource: fromEnv ? 'env' : 'default',
     lockFile: path.join(root, 'installed.lock'),
+    setupStateFile: path.join(root, 'setup-state.json'),
     configFile: path.join(root, 'fieldstack.config.json'),
     tunnelConfigFile: path.join(root, 'tunnel.config.json'),
     dbDir: path.join(root, 'db'),
@@ -178,10 +181,19 @@ export function resolveSqlitePath(
   return picked ?? { path: current, location: 'data-dir' };
 }
 
-/** 파일을 임시 파일에 쓴 뒤 이름을 바꿔서, 쓰는 도중 꺼져도 반쯤 쓴 파일이 남지 않게 한다. */
-export function writeFileAtomic(filePath: string, content: string): void {
+/**
+ * 파일을 임시 파일에 쓴 뒤 이름을 바꿔서, 쓰는 도중 꺼져도 반쯤 쓴 파일이 남지 않게 한다.
+ * `mode`를 주면 그 권한으로 만든다 (예: 0o600 — 비밀번호가 들어가는 설정 파일은 소유자만 읽게).
+ * Windows에서는 읽기 전용 여부 말고는 권한이 적용되지 않는다.
+ */
+export function writeFileAtomic(filePath: string, content: string, opts: { mode?: number } = {}): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, content, 'utf-8');
+  fs.writeFileSync(tmp, content, { encoding: 'utf-8', ...(opts.mode !== undefined ? { mode: opts.mode } : {}) });
+  // 같은 이름의 임시 파일이 이미 있었다면 writeFileSync의 mode가 적용되지 않으므로 한 번 더 맞춘다.
+  if (opts.mode !== undefined) fs.chmodSync(tmp, opts.mode);
   fs.renameSync(tmp, filePath);
 }
+
+/** 비밀값(DB 비밀번호·터널 토큰)이 들어갈 수 있는 파일의 권한: 소유자만 읽고 쓰기 */
+export const PRIVATE_FILE_MODE = 0o600;

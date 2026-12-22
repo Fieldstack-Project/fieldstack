@@ -81,7 +81,7 @@ export class SharedLinkService {
   // ── 링크 발행 ─────────────────────────────────────────────────
 
   public async issue(opts: IssueSharedLinkOptions): Promise<{ token: string; url: string }> {
-    const enabled = await this.settings.getBoolean('shared_links_enabled', true);
+    const enabled = await this.settings.getBoolean('shared_links_enabled', false);
     // Object.assign으로 error.code를 설정 — 호출자가 instanceof 대신 code로 에러 종류를 판별한다.
     if (!enabled) throw Object.assign(new Error('Shared link feature is disabled'), { code: 'FEATURE_DISABLED' });
     if (!this.isAvailable()) throw Object.assign(new Error('Domain not configured'), { code: 'DOMAIN_REQUIRED' });

@@ -7,9 +7,11 @@ CREATE TABLE IF NOT EXISTS system_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT {{NOW}}
 );
 
--- 초기값: 공유 링크 on (도메인 감지는 서버 시작 시 별도 검사)
+-- 초기값: 공유 링크 꺼짐 (오너 결정 2026-12-22, 새 설치에만 적용).
+-- 이미 이 마이그레이션을 적용한 설치는 다시 실행되지 않으므로 기존 값(켜짐 포함)이 그대로 남는다.
+-- 도메인 감지는 서버 시작 시 별도 검사.
 INSERT INTO system_settings (key, value)
-VALUES ('shared_links_enabled', 'true')
+VALUES ('shared_links_enabled', 'false')
 ON CONFLICT (key) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS shared_links (

@@ -1,0 +1,457 @@
+import path from 'node:path';
+
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import type express from 'express';
+
+import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+
+import {
+  createAppWithPublicRouter,
+  createNotReadyApp,
+  createSetupApp,
+  finalizeApp,
+  initServices,
+  runMigrations,
+  type AppServices,
+} from './app';
+import { EnvError, parseEnv } from './config/env';
+import { getSettings, reloadSettings, SettingsError } from './config/settings';
+import {
+  buildBackendRouteRegistrations,
+  loadModulesFromDisk,
+  scanBackendModules,
+  validateModuleDependencies,
+} from './loader';
+import { log } from './middleware/logger';
+import { loadModulesIntoRegistry, ModuleRegistry } from './module-registry';
+import { resolveModulesDir } from './modules-dir';
+import type { DbHealth, RuntimeError, RuntimeMode, SetupStatus, StatusSource } from './routes/health';
+import { openSetupDb } from './routes/setup';
+import { classifyDbError, sanitizeErrorMessage } from './setup/db-errors';
+import { findFileEvidence, recoveryGuide, type Evidence } from './setup/existing-data';
+import { Installer, type DbConfigInput, type InstallStep, type StartAppResult } from './setup/installer';
+import { getInstallState, readSetupState } from './setup/mode';
+import { SetupCode } from './setup/setup-code';
+import { tunnelManager } from './tunnel/cloudflare-tunnel';
+
+// ── 서버 실행 상태 (한 프로세스·한 포트에서 모드 전환) ─────────────
+//
+// 예전에는 설치가 끝나면 process.exit(0)으로 꺼지고 바깥(PM2·Docker)이 다시 켜 주기를 기대했다.
+// 이제는 HTTP 서버 하나가 요청을 runtime.handle로 넘기고, runtime이 모드에 맞는 앱으로 바꿔 끼운다.
+//
+//   설치 모드(setup / recovery_needed) ──설치 완료──▶ 시작 중(starting) ──▶ 앱 모드(ready)
+//                                                        │ DB 장애 등
+//                                                        ▼
+//                                                     오류(error) ──자동 재시도──▶ 시작 중
+//   앱 모드 ──완전 초기화──▶ 설치 모드
+//
+// 앱 시작(마이그레이션·모듈·스케줄러)은 한 번에 하나만 돌고(겹친 요청은 같은 작업을 기다림),
+// 끝낼 때(종료·완전 초기화)는 스케줄러·모듈·터널·DB 연결을 정리한다.
+
+export interface RuntimeDeps {
+  /** 앱 모드 DB 연결 (기본: core getDb 싱글턴을 비우고 다시 연결) */
+  connectDb(): Promise<DbProvider>;
+  /** 앱 모드 DB 연결 해제 (기본: disconnect + 싱글턴 비우기) */
+  releaseDb(db: DbProvider): Promise<void>;
+  runCoreMigrations(db: DbProvider): Promise<void>;
+  initServices(db: DbProvider): Promise<AppServices>;
+  /** 모듈 스캔·마이그레이션·라우터 등록 (모듈이 스케줄 작업도 등록) */
+  loadModules(services: AppServices): Promise<void>;
+  /** 앱 모드 Express 앱 만들기 */
+  buildApp(services: AppServices, runtime: ServerRuntime): Promise<express.Application>;
+  /** 설치 마법사가 쓰는 DB 연결 */
+  openSetupDb(cfg: DbConfigInput): Promise<DbProvider>;
+  /** Core 마이그레이션 폴더 (설치 마법사용) */
+  migrationsDir: string;
+  /** 설치 모드에 들어갈 때 (안내 배너·설치 코드 표시) */
+  onSetupMode?(info: { setupCode: SetupCode; evidence: Evidence[] }): void;
+  /** 앱 모드가 준비됐을 때 */
+  onReady?(): void;
+  /** 자동 재시도 간격 (ms) — 실패할 때마다 다음 값, 끝 값을 계속 씀 */
+  retryDelaysMs: number[];
+  /** 테스트용: 설치 단계마다 */
+  afterInstallStep?(step: InstallStep): void | Promise<void>;
+  env: NodeJS.ProcessEnv;
+}
+
+export function defaultRuntimeDeps(overrides: Partial<RuntimeDeps> = {}): RuntimeDeps {
+  const modulesDir = resolveModulesDir();
+  return {
+    connectDb: async () => {
+      const { getDb, resetDb } = await import('@fieldstack/core');
+      resetDb();
+      return getDb();
+    },
+    releaseDb: async (db) => {
+      const { resetDb } = await import('@fieldstack/core');
+      await db.disconnect().catch(() => undefined);
+      resetDb();
+    },
+    runCoreMigrations: runMigrations,
+    initServices,
+    loadModules: async (services) => {
+      const entries = await loadModulesFromDisk(modulesDir);
+      const manifests = await scanBackendModules(entries);
+      const depIssues = validateModuleDependencies(manifests);
+      if (depIssues.length > 0) {
+        log.warn('loader', `dependency issues detected`);
+        for (const issue of depIssues) {
+          log.warn('loader', `  "${issue.moduleName}" missing: ${issue.missingDependencies.join(', ')}`);
+        }
+      }
+      const registrations = buildBackendRouteRegistrations(manifests);
+      const enabledCount = manifests.filter((m) => m.enabled).length;
+      log.info('loader', `loading ${enabledCount} module(s)…`);
+      await loadModulesIntoRegistry(registrations, manifests, modulesDir, services);
+      log.success('loader', `${enabledCount} module(s) mounted`);
+    },
+    buildApp: async (services, runtime) => {
+      const { getSharedLinkRenderer } = await import('@fieldstack/core');
+      return createAppWithPublicRouter(services, getSharedLinkRenderer, {
+        status: runtime,
+        hooks: { onFactoryReset: () => runtime.resetToSetup() },
+      });
+    },
+    openSetupDb,
+    migrationsDir: path.join(__dirname, 'migrations', 'core'),
+    retryDelaysMs: [5_000, 10_000, 30_000, 60_000],
+    env: process.env,
+    ...overrides,
+  };
+}
+
+/** 앱 시작 실패 (단계별로 안내를 붙임) */
+class StartFailure extends Error {
+  public constructor(public readonly info: Omit<RuntimeError, 'nextRetryAt'>) {
+    super(info.message);
+    this.name = 'StartFailure';
+  }
+}
+
+const DB_PING_TIMEOUT_MS = 2_000;
+
+export class ServerRuntime implements StatusSource {
+  private mode: RuntimeMode = 'starting';
+  private handler: express.Application;
+  private services: AppServices | null = null;
+  private startPromise: Promise<StartAppResult> | null = null;
+  private retryTimer: NodeJS.Timeout | null = null;
+  private retryIndex = 0;
+  private lastError: RuntimeError | null = null;
+  private evidence: Evidence[] = [];
+  private installer: Installer | null = null;
+  private setupCode: SetupCode | null = null;
+  private stopped = false;
+  /** 앱 모드를 끝까지 시작한 횟수 (테스트에서 "한 번만 시작"을 확인) */
+  public startCount = 0;
+
+  public constructor(private readonly deps: RuntimeDeps) {
+    this.handler = createNotReadyApp(this);
+  }
+
+  /** http.createServer에 넘기는 요청 처리기 — 지금 모드의 앱으로 넘긴다 */
+  public readonly handle = (req: IncomingMessage, res: ServerResponse): void => {
+    this.handler(req, res);
+  };
+
+  public get currentMode(): RuntimeMode {
+    return this.mode;
+  }
+
+  /** 지금 앱 모드 서비스 (테스트·종료용) */
+  public get appServices(): AppServices | null {
+    return this.services;
+  }
+
+  /** 서버 시작: 설치 표시가 있으면 앱 모드, 없으면 설치 모드 */
+  public async boot(): Promise<void> {
+    if (getInstallState().installed) {
+      await this.startApp();
+    } else {
+      this.enterSetup();
+    }
+  }
+
+  // ── 설치 모드 ────────────────────────────────────────────────
+
+  private enterSetup(): void {
+    this.setupCode = SetupCode.create(this.deps.env);
+    this.installer = new Installer({
+      openDb: (cfg) => this.deps.openSetupDb(cfg),
+      migrationsDir: this.deps.migrationsDir,
+      startApp: () => this.startApp(),
+      ...(this.deps.afterInstallStep ? { afterStep: this.deps.afterInstallStep } : {}),
+    });
+    this.refreshEvidence();
+    const app = createSetupApp({
+      setupCode: this.setupCode,
+      installer: this.installer,
+      openDb: (cfg) => this.deps.openSetupDb(cfg),
+      status: this,
+    });
+    finalizeApp(app);
+    this.handler = app;
+    log.warn('api', `SETUP MODE — installation wizard active`);
+    if (this.evidence.length > 0) {
+      log.warn('setup', `설치 표시(installed.lock)가 없지만 기존 데이터가 있어 새 관리자 등록을 막습니다:`);
+      for (const e of this.evidence) log.warn('setup', `  ${e.message}${e.path ? ` (${e.path})` : ''}`);
+    }
+    this.deps.onSetupMode?.({ setupCode: this.setupCode, evidence: this.evidence });
+  }
+
+  /** 파일 흔적을 다시 본다 (사용자가 파일을 되돌리거나 옮겼을 수 있음) */
+  private refreshEvidence(): void {
+    this.evidence = findFileEvidence(getSettings().paths, readSetupState()?.attemptId ?? null);
+    if (!this.installer?.inProgress) {
+      this.mode = this.evidence.length > 0 ? 'recovery_needed' : 'setup';
+    }
+  }
+
+  // ── 앱 모드 시작 ────────────────────────────────────────────
+
+  /**
+   * 앱 모드로 시작한다. 이미 시작 중이면 같은 작업을 기다리고, 이미 준비됐으면 바로 끝난다.
+   * 실패하면 오류 모드로 두고 (다시 해서 나을 수 있는 오류면) 자동으로 다시 시도한다.
+   */
+  public startApp(): Promise<StartAppResult> {
+    if (this.mode === 'ready') return Promise.resolve({ ok: true });
+    if (this.stopped) {
+      return Promise.resolve({
+        ok: false,
+        error: { code: 'STOPPING', message: '서버를 끄는 중입니다.', hint: '' },
+      });
+    }
+    if (this.startPromise) return this.startPromise;
+    this.clearRetry();
+    this.startPromise = this.doStart().finally(() => {
+      this.startPromise = null;
+    });
+    return this.startPromise;
+  }
+
+  private async doStart(): Promise<StartAppResult> {
+    this.mode = 'starting';
+    this.installer = null;
+    this.setupCode = null;
+    this.evidence = [];
+    this.handler = createNotReadyApp(this);
+
+    let db: DbProvider | null = null;
+    let services: AppServices | null = null;
+    try {
+      // 설정 다시 읽기 (설치 마법사가 방금 쓴 DB 설정 반영)
+      try {
+        reloadSettings();
+      } catch (err) {
+        if (err instanceof SettingsError) {
+          throw new StartFailure({
+            code: 'CONFIG_INVALID',
+            message: '설정 값이 잘못됐습니다.',
+            hint: `설정 파일이나 환경변수를 고친 뒤 기다리면 다시 시도합니다: ${err.issues.join('; ')}`,
+            retryable: true,
+          });
+        }
+        throw err;
+      }
+      let env: ReturnType<typeof parseEnv>;
+      try {
+        env = parseEnv(this.deps.env);
+      } catch (err) {
+        if (err instanceof EnvError) {
+          throw new StartFailure({
+            code: 'CONFIG_INVALID',
+            message: '환경변수 값이 잘못됐습니다.',
+            hint: `환경변수를 고치고 서버를 다시 시작하세요: ${err.issues.join('; ')}`,
+            retryable: false,
+          });
+        }
+        throw err;
+      }
+      if (env.NODE_ENV === 'production' && !env.JWT_SECRET) {
+        throw new StartFailure({
+          code: 'CONFIG_MISSING_SECRET',
+          message: '운영 모드에 필요한 JWT_SECRET 환경변수가 없습니다.',
+          hint: 'JWT_SECRET(32글자 이상)을 환경변수로 정하고 서버를 다시 시작하세요. 설치 정보와 데이터는 그대로입니다.',
+          retryable: false,
+        });
+      }
+      const settings = getSettings();
+      if (settings.dbProvider.value === 'postgres' && !settings.databaseUrl.value) {
+        throw new StartFailure({
+          code: 'CONFIG_DB_MISSING',
+          message: '설치 표시는 있는데 DB 연결 설정이 없습니다.',
+          hint: `설정 파일(${settings.paths.configFile})을 백업에서 되돌리거나 DATABASE_URL 환경변수를 정하세요. 파일이 생기면 저절로 다시 시도합니다. 설치 마법사는 열지 않습니다(기존 설치를 새 설치로 바꾸지 않도록).`,
+          retryable: true,
+        });
+      }
+
+      log.info('db', `connecting (${settings.dbProvider.value})…`);
+      try {
+        db = await this.deps.connectDb();
+      } catch (err) {
+        throw new StartFailure(classifyDbError(err));
+      }
+      log.info('db', `running migrations…`);
+      try {
+        await this.deps.runCoreMigrations(db);
+      } catch (err) {
+        const info = classifyDbError(err);
+        throw new StartFailure({ ...info, message: `마이그레이션 실패: ${info.message}` });
+      }
+      services = await this.deps.initServices(db);
+      log.success('db', `${settings.dbProvider.value} ready`);
+
+      await this.deps.loadModules(services);
+
+      const app = await this.deps.buildApp(services, this);
+      finalizeApp(app);
+
+      if (this.stopped) throw new StartFailure({ code: 'STOPPING', message: '서버를 끄는 중입니다.', hint: '', retryable: false });
+
+      this.services = services;
+      this.handler = app;
+      this.mode = 'ready';
+      this.lastError = null;
+      this.retryIndex = 0;
+      this.startCount += 1;
+      log.success('api', `앱 모드 준비됨 — 로그인할 수 있습니다.`);
+      this.deps.onReady?.();
+      return { ok: true };
+    } catch (err) {
+      // 반쯤 시작한 것 정리
+      if (services) await this.teardownServices(services);
+      else if (db) await this.deps.releaseDb(db);
+
+      const info: Omit<RuntimeError, 'nextRetryAt'> =
+        err instanceof StartFailure
+          ? err.info
+          : {
+              code: 'START_FAILED',
+              message: '앱을 시작하지 못했습니다.',
+              hint: '서버 로그를 확인하세요.',
+              detail: sanitizeErrorMessage(err instanceof Error ? err.message : String(err)),
+              retryable: true,
+            };
+      this.mode = 'error';
+      this.lastError = { ...info };
+      log.error('api', `앱 시작 실패 [${info.code}] ${info.message}${info.detail ? ` — ${info.detail}` : ''}`);
+      if (info.hint) log.error('api', `  → ${info.hint}`);
+      if (info.retryable && !this.stopped) this.scheduleRetry();
+      return { ok: false, error: { code: info.code, message: info.message, hint: info.hint, ...(info.detail ? { detail: info.detail } : {}) } };
+    }
+  }
+
+  private scheduleRetry(): void {
+    const delays = this.deps.retryDelaysMs;
+    const delay = delays[Math.min(this.retryIndex, delays.length - 1)] ?? 60_000;
+    this.retryIndex += 1;
+    if (this.lastError) this.lastError.nextRetryAt = new Date(Date.now() + delay).toISOString();
+    log.info('api', `${Math.round(delay / 1000)}초 뒤 다시 시도합니다.`);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.startApp();
+    }, delay);
+    this.retryTimer.unref?.();
+  }
+
+  private clearRetry(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  // ── 앱 모드 끝내기 ──────────────────────────────────────────
+
+  private async teardownServices(services: AppServices): Promise<void> {
+    services.scheduler.clear();
+    await ModuleRegistry.getInstance().unloadAll(services);
+    await this.deps.releaseDb(services.db);
+  }
+
+  private async stopApp(): Promise<void> {
+    this.clearRetry();
+    tunnelManager.stopIfRunning();
+    const services = this.services;
+    this.services = null;
+    if (services) await this.teardownServices(services);
+  }
+
+  /** 완전 초기화 뒤: 같은 프로세스에서 설치 모드로 돌아간다 */
+  public async resetToSetup(): Promise<void> {
+    if (this.startPromise) await this.startPromise.catch(() => undefined);
+    this.mode = 'stopping';
+    this.handler = createNotReadyApp(this);
+    await this.stopApp();
+    reloadSettings();
+    this.mode = 'setup';
+    this.enterSetup();
+  }
+
+  /** 종료: 재시도 멈춤, 스케줄러·모듈·터널 정리, DB 연결 닫기 */
+  public async shutdown(): Promise<void> {
+    this.stopped = true;
+    this.clearRetry();
+    if (this.startPromise) await this.startPromise.catch(() => undefined);
+    this.mode = 'stopping';
+    await this.stopApp();
+  }
+
+  // ── 상태 (StatusSource) ─────────────────────────────────────
+
+  public status(): SetupStatus {
+    const installed = getInstallState().installed;
+
+    if (this.mode === 'setup' || this.mode === 'recovery_needed') {
+      // 사용자가 백업에서 installed.lock을 되돌려 놓았으면 재시작 없이 앱 모드로
+      if (installed && !this.installer?.inProgress) {
+        void this.startApp();
+        return { installed, ready: false, state: 'starting' };
+      }
+      this.refreshEvidence();
+      if (this.installer?.inProgress) {
+        const step = this.installer.currentStep;
+        return {
+          installed,
+          ready: false,
+          state: 'installing',
+          setupCodeRequired: true,
+          ...(step ? { setupStep: step } : {}),
+        };
+      }
+      if (this.mode === 'recovery_needed') {
+        return {
+          installed,
+          ready: false,
+          state: 'recovery_needed',
+          setupCodeRequired: true,
+          recovery: { evidence: this.evidence, guide: recoveryGuide(this.evidence, getSettings().paths) },
+        };
+      }
+      return { installed, ready: false, state: 'setup', setupCodeRequired: true };
+    }
+
+    if (this.mode === 'error' && this.lastError) {
+      return { installed, ready: false, state: 'error', error: { ...this.lastError } };
+    }
+    return { installed, ready: this.mode === 'ready', state: this.mode };
+  }
+
+  public async dbHealth(): Promise<DbHealth> {
+    const db = this.services?.db;
+    if (!db || this.mode !== 'ready') return { status: 'not_connected' };
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        db.query('SELECT 1'),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Object.assign(new Error('DB ping timeout'), { code: 'ETIMEDOUT' })), DB_PING_TIMEOUT_MS);
+        }),
+      ]);
+      return { status: 'ok' };
+    } catch (err) {
+      return { status: 'error', code: classifyDbError(err).code };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+}

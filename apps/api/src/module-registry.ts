@@ -18,6 +18,8 @@ export interface ModuleRecord {
   /** module.json 전체 manifest */
   manifest: ModuleManifest;
   router: express.Router;
+  /** 모듈이 내보낸 정리 함수 (backend/index의 `shutdown`) — 앱 모드를 끝낼 때 부름 */
+  shutdown?: (services: AppServices) => void | Promise<void>;
 }
 
 // ── ModuleRegistry 싱글턴 ─────────────────────────────────────
@@ -64,6 +66,21 @@ export class ModuleRegistry {
     return true;
   }
 
+  /**
+   * 모든 모듈을 내린다 (앱 모드 종료·완전 초기화). 모듈마다 shutdown()이 있으면 불러서
+   * 스케줄 작업·이벤트 구독을 정리한다. 한 모듈이 실패해도 나머지는 계속 내린다.
+   */
+  public async unloadAll(services: AppServices): Promise<void> {
+    for (const record of Array.from(this.modules.values())) {
+      try {
+        await record.shutdown?.(services);
+      } catch (err) {
+        log.error('registry', `module "${record.name}" shutdown failed`, err);
+      }
+      this.unregister(record.basePath);
+    }
+  }
+
   /** 현재 등록된 모듈 목록 (읽기 전용 복사본) */
   public list(): ModuleRecord[] {
     return Array.from(this.modules.values());
@@ -105,6 +122,7 @@ export class ModuleRegistry {
 
 interface ModuleRouterModule {
   default?: express.Router;
+  shutdown?: (services: AppServices) => void | Promise<void>;
   // createRouter는 동기 또는 비동기 모두 허용 (모듈 마이그레이션 등 async 초기화 지원)
   createRouter?: (services: AppServices) => express.Router | Promise<express.Router>;
 }
@@ -175,7 +193,13 @@ export async function loadModulesIntoRegistry(
       const manifest = manifestMap.get(reg.moduleName);
       if (!manifest) continue; // scanBackendModules를 거친 manifests에 반드시 존재해야 함
 
-      registry.register({ name: reg.moduleName, basePath: reg.apiBasePath, manifest, router });
+      registry.register({
+        name: reg.moduleName,
+        basePath: reg.apiBasePath,
+        manifest,
+        router,
+        ...(typeof mod.shutdown === 'function' ? { shutdown: mod.shutdown } : {}),
+      });
     } catch (err) {
       log.error('registry', `failed to load module "${reg.moduleName}"`, err);
     }

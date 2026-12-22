@@ -49,6 +49,7 @@ const FileConfigSchema = z.looseObject({
     })
     .optional(),
   installedAt: z.string().optional(),
+  installId: z.string().optional(),
 });
 
 export type FileConfig = z.infer<typeof FileConfigSchema>;
@@ -300,7 +301,14 @@ export function describeSettings(settings: Settings, originalEnv: NodeJS.Process
 
 // ── 실행 중 설정 (index.ts가 시작할 때 한 번 정함) ────────────
 
-let current: { settings: Settings; originalEnv: NodeJS.ProcessEnv } | null = null;
+let current: {
+  settings: Settings;
+  originalEnv: NodeJS.ProcessEnv;
+  opts?: LoadSettingsOptions;
+} | null = null;
+
+/** applySettingsToEnv가 process.env에 써 넣는 이름들 (다시 읽을 때 원래 값으로 되돌림) */
+const APPLIED_ENV_KEYS = [DATA_DIR_ENV, HOST_ENV, 'PORT', 'DB_PROVIDER', 'DATABASE_URL', 'SQLITE_PATH'];
 
 /** 시작할 때 한 번 호출한다. 설정을 읽고 process.env에 반영한다. */
 export function initSettings(
@@ -309,7 +317,27 @@ export function initSettings(
   const originalEnv = { ...opts.env };
   const settings = loadSettings(opts);
   applySettingsToEnv(settings, opts.env);
-  current = { settings, originalEnv };
+  current = { settings, originalEnv, opts };
+  return settings;
+}
+
+/**
+ * 설정 파일을 다시 읽는다 (설치 마법사가 DB 설정을 쓴 뒤·완전 초기화 뒤, 재시작 없이 모드를 바꿀 때).
+ * 시작할 때 설정 파일 값을 process.env에 넣어 두었으므로, 먼저 그 이름들을 시작 전 값으로 되돌린 뒤 읽는다.
+ * (그러지 않으면 예전 설정 파일 값이 "환경변수"로 보여 새 설정 파일보다 앞선다.)
+ * 듣는 주소·포트는 이미 서버가 듣고 있으므로 바뀌어도 다시 시작해야 적용된다.
+ */
+export function reloadSettings(): Settings {
+  if (!current?.opts) return initSettings();
+  const { opts, originalEnv } = current;
+  for (const key of APPLIED_ENV_KEYS) {
+    const original = originalEnv[key];
+    if (original === undefined) delete opts.env[key];
+    else opts.env[key] = original;
+  }
+  const settings = loadSettings(opts);
+  applySettingsToEnv(settings, opts.env);
+  current = { settings, originalEnv, opts };
   return settings;
 }
 
