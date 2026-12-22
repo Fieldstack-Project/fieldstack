@@ -18,7 +18,7 @@ jobs:
     # CI 안에서만 쓰는 일회용 DB라 비밀번호도 가짜 값입니다.
     services:
       postgres:
-        image: postgres:17
+        image: postgres:16-alpine
         env:
           POSTGRES_USER: fieldstack
           POSTGRES_PASSWORD: fieldstack-test

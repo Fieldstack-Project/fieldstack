@@ -40,7 +40,7 @@ Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데�
 | ------ | ---- |
 | 프론트엔드 | React 19, Vite, TypeScript (strict) |
 | 백엔드 | Node.js, Express 5, tsx |
-| 데이터베이스 | PostgreSQL (1순위) · SQLite (`better-sqlite3`) |
+| 데이터베이스 | PostgreSQL 16 (1순위) · SQLite (`better-sqlite3`) |
 | 인증 | JWT, TOTP 2FA, Argon2id |
 | 국제화 | i18next · react-i18next (ko / en) |
 | 스케줄러 | node-cron (DB 로그 포함 Core Scheduler) |
@@ -91,6 +91,7 @@ docker compose -f compose.sqlite.yml logs app            # 설치 코드 확인
 - 컨테이너 안에서는 설치 마법사가 DB를 직접 띄우지 않습니다(`FIELDSTACK_DB_AUTO_SETUP=off`).
 - SQLite형 주의: 데이터 볼륨 하나에 앱 컨테이너 하나만, 볼륨은 로컬 디스크에(네트워크 공유 폴더 X).
   SQLite와 PostgreSQL 사이에 데이터를 옮기는 도구는 아직 없습니다.
+- PostgreSQL은 16을 지원·검증 버전으로 씁니다(Compose 예제·CI·개발용 DB 모두 `postgres:16-alpine`). 다른 버전은 검증하지 않았습니다.
 - Cloudflare Tunnel: 이미지에 `cloudflared` 실행 파일이 없어서, 지금은 관리 화면에서 터널을 시작하면 실패합니다.
 
 ### 로컬 개발 환경

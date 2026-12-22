@@ -40,7 +40,7 @@ Fieldstack is being **refactored** so that a single person can install it on the
 | ----- | ---------- |
 | Frontend | React 19, Vite, TypeScript (strict) |
 | Backend | Node.js, Express 5, tsx |
-| Database | PostgreSQL (primary) · SQLite via `better-sqlite3` |
+| Database | PostgreSQL 16 (primary) · SQLite via `better-sqlite3` |
 | Auth | JWT, TOTP 2FA, Argon2id |
 | i18n | i18next · react-i18next (ko / en) |
 | Scheduler | node-cron (Core Scheduler with DB logging) |
@@ -91,6 +91,8 @@ is already chosen by the Compose file. After installing, the same address shows 
 - Inside the container the install wizard does not start databases itself (`FIELDSTACK_DB_AUTO_SETUP=off`).
 - SQLite notes: run one app container per data volume, keep the volume on a local disk (not a network share), and
   there is no tool yet to move data between SQLite and PostgreSQL.
+- PostgreSQL: version 16 is the supported and tested version (the Compose example, CI and the development DB all
+  use `postgres:16-alpine`). Other versions are untested.
 - Cloudflare Tunnel: the image has no `cloudflared` binary, so starting a tunnel from the admin screen fails for now.
 
 ### Local Development
