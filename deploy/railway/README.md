@@ -81,7 +81,7 @@ DB_PROVIDER=sqlite
 - DB 파일은 볼륨 안 `/data/db/fieldstack.db`입니다. 앱 서비스 하나 + 볼륨 하나로 끝납니다.
 - **인스턴스는 하나만.** 복제본(replica)을 늘리거나, 같은 데이터를 두 서비스가 같이 쓰게 하지 마세요. Railway도
   "Replicas cannot be used with volumes"라서 볼륨이 붙은 서비스는 늘릴 수 없습니다.
-- 백업은 [8절](#8-백업)의 볼륨 백업 + 앱 안에서 만든 SQLite 사본.
+- 백업은 [8절](#8-백업)의 볼륨 백업 + 앱 백업(관리자 → 백업) 파일을 바깥에 받아 두기.
 
 ### Railway PostgreSQL
 
@@ -254,17 +254,19 @@ Forwarder 경로는 실제로 만들어 보지 않았습니다(**미검증**). �
 - 실행 중 백업이 SQLite에 대해 일관된 시점 사본인지는 공식 문서에서 **확인 못 함**("incremental and Copy-on-Write"만 적혀 있음).
   그래서 아래 SQLite 사본도 함께 만드는 것을 권합니다.
 
-### SQLite 사본을 바깥에 두기
+### 앱 백업을 바깥에 두기
 
-앱이 켜진 채로 SQLite의 온라인 백업 기능으로 사본을 만들고 내려받습니다(로컬 Docker에서 명령 확인, Railway에서는 미검증):
+앱 백업(관리자 → 백업, 기본 매일 03:30)은 DB 전체(SQLite·PostgreSQL 모두)와 모든 첨부(로컬·NAS·S3)를 파일 하나로
+볼륨 안 `/data/backups/app/`에 만듭니다. 같은 볼륨에 있으니 가끔 자기 컴퓨터로 받아 두세요(Railway에서는 미검증):
 
 ```bash
-railway ssh -- sh -c 'cd /app && node -e "require(\"better-sqlite3\")(\"/data/db/fieldstack.db\",{readonly:true}).backup(\"/data/fieldstack-backup.db\").then(()=>console.log(\"backup ok\"))"'
-railway volume files download /fieldstack-backup.db ./fieldstack-backup.db
+railway ssh -- node /app/dist/cli/fieldstack.js backup --list        # 목록 (지금 만들려면 --list 없이)
+railway volume files download /backups/app/<파일 이름> ./<파일 이름>
 ```
 
-`railway volume files download`의 경로는 볼륨 기준입니다(공식 CLI 문서 예: `/backup.tar`). 영수증도 받으려면
-같은 방식으로 `uploads/` 아래 파일을 받거나, `railway ssh`로 `tar`를 만들어 받으세요. 받은 뒤 볼륨의 사본은 지워도 됩니다.
+화면에서는 관리자 → 백업의 "받기"로도 받을 수 있습니다. `JWT_SECRET`·`JWT_REFRESH_SECRET`·DB 비밀번호는 백업에 들어가지 않고,
+`secret.key`도 기본으로 넣지 않습니다(저장한 S3·API 키를 풀 때만 필요 — 없으면 복원 뒤 다시 넣으면 됨).
+볼륨이 0.5GB(Free/Trial)처럼 작으면 보관 개수를 줄이세요(관리자 → 백업 → 보관 개수).
 
 ### PostgreSQL
 
@@ -281,10 +283,18 @@ railway volume files download /fieldstack-backup.db ./fieldstack-backup.db
 - **Railway 볼륨 백업으로 되돌리기**: Backups 탭에서 Restore → Railway가 변경을 **준비만** 합니다(백업 날짜 이름의
   새 볼륨을 원래 자리에 붙이고, 원래 볼륨은 떼어서 남겨 둠) → Deploy를 눌러야 적용되고 서비스가 다시 배포됩니다.
   같은 프로젝트·같은 환경 안에서만 됩니다. "Restore into new service"는 공개 도메인 없는 새 서비스로 복사합니다.
-- **바깥 SQLite 사본으로 되돌리기**(미검증): 앱이 DB를 열고 있는 동안 파일을 덮어쓰지 마세요. 새 서비스(빈 `/data`
-  볼륨, 같은 변수)를 만들어 설치하지 않은 상태에서 `railway volume files upload`로 `db/fieldstack.db`·`installed.lock`·
-  `fieldstack.config.json`·`uploads/`를 원래 자리에 올린 뒤 다시 배포합니다. 설치 표시와 DB가 함께 있어야 로그인 화면이 됩니다.
-- **PostgreSQL**: Postgres 서비스의 볼륨 백업 Restore, 또는 빈 DB에 `pg_restore`. 앱 `/data`도 같은 시점 것으로.
+- **앱 백업으로 되돌리기**(Railway에서는 미검증):
+  - 설치해 쓰는 중이면: 백업 파일을 `/data/backups/app/`에 올리고(`railway volume files upload`) 관리자 → 백업 → 복원.
+    미리보기 → PIN·이름 확인 → 지금 상태 자동 백업 → 앱이 잠깐 멈췄다 다시 시작합니다.
+  - 새 서비스(빈 `/data` 볼륨, 같은 변수 — PostgreSQL이면 새 DB의 `DATABASE_URL`)라면 **설치하지 않은 상태에서**
+    백업 파일을 올리고 명령으로 복원한 뒤 서비스를 다시 시작합니다(설치 전이라 서버가 DB를 쓰지 않으므로 `--force`):
+    ```bash
+    railway volume files upload ./<파일 이름> /restore/<파일 이름>
+    railway ssh -- node /app/dist/cli/fieldstack.js restore /data/restore/<파일 이름> --dry-run
+    railway ssh -- node /app/dist/cli/fieldstack.js restore /data/restore/<파일 이름> --yes --force
+    ```
+    Railway에는 NAS가 없으므로 NAS 첨부는 자동으로 로컬(볼륨)에 되살립니다. S3도 닿지 않거나 키가 없으면 로컬로.
+- **PostgreSQL**: 위 앱 백업 복원, 또는 Postgres 서비스의 볼륨 백업 Restore(앱 `/data`도 같은 시점 것으로).
 - 복원 뒤 같은 계정으로 로그인해 거래·영수증을 확인하세요.
 
 ## 10. 업데이트

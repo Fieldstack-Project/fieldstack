@@ -86,7 +86,10 @@ is already chosen by the Compose file. After installing, the same address shows 
   `ports` line as the comment in the Compose file shows.
 - Update: `git pull`, then `docker compose -f <file> up -d --build`. Data stays in the volumes.
   **Do not use `down -v`** (it deletes the volumes) and do not change `name:` in the Compose file.
-- Back up the volumes **and** `.env` (the JWT keys and the DB password are only there).
+- Back up the volumes **and** `.env` (the JWT keys and the DB password are only there). App backups go to
+  `/data/backups/app` inside the data volume by default; make one with Admin → Backup or
+  `docker compose -f <file> exec app node dist/cli/fieldstack.js backup`, and copy them off the host
+  (`docker compose cp app:/data/backups/app ./backups`), or mount another disk and set `FIELDSTACK_BACKUP_DIR`.
 - The container health check uses `/health/ready`; it reports unhealthy until installation is finished.
 - Inside the container the install wizard does not start databases itself (`FIELDSTACK_DB_AUTO_SETUP=off`).
 - SQLite notes: run one app container per data volume, keep the volume on a local disk (not a network share), and
@@ -118,8 +121,8 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1   # the setup c
 | `/var/backups/fieldstack` | data folder backup taken right before each update or rollback |
 
 - Update: `git pull` → `build-release.sh` → `install.sh install <new bundle>` (stop → back up the data folder →
-  switch → start and check). Roll back: `sudo ./deploy/linux/install.sh rollback`. A PostgreSQL database is not part
-  of the automatic backup — run `pg_dump` before updating.
+  switch → start and check). Roll back: `sudo ./deploy/linux/install.sh rollback`. That update backup does not include
+  a PostgreSQL database — make an app backup first (Admin → Backup, or `sudo fieldstack backup`), which does.
 - Status and logs: `systemctl status fieldstack`, `journalctl -u fieldstack -f`.
 - Tested on Ubuntu 24.04.3 LTS (WSL2 with systemd), Node 22.24.0, SQLite and PostgreSQL 16.16. Real servers and Debian are untested.
 
@@ -217,7 +220,7 @@ There are no built-in dev accounts. Create the first admin account in the instal
 
 Admin → **Status** (admin only) shows on one page: version, run mode, running user (root or not), listen address and
 port, container or direct run, trust-proxy setting, data folder (writable or not, disk space, size), database (type,
-connection, migrations per module), backups found in `<data folder>/backups` (in-app backup comes later), modules
+connection, migrations per module), recent backups (last success and failure, schedule, retention, folder), modules
 (on / off / failed with the reason), tunnel and sharing state, and where each setting came from. Secrets (DB password,
 JWT keys, API keys, tunnel token, setup code) are never shown — only "set" / "not set".
 
@@ -247,6 +250,45 @@ Admin → **Storage** (admin only) decides where attachments such as ledger rece
   you press "Delete originals" (it re-checks both copies first).
 - S3 keys are encrypted with the same key as API keys (`FIELDSTACK_SECRET_KEY` or `<data folder>/secret.key`) and
   never shown again (only the last 4 characters of the access key ID). Back up `secret.key` with the data folder.
+
+### Backup and restore
+
+Admin → **Backup** (admin only), or the command line (`pnpm fieldstack …`, built: `node dist/cli/fieldstack.js …`).
+
+- **What one backup holds** (a single `fieldstack-backup-<time>-<id>.tar.gz`): the whole database (SQLite: a
+  consistent copy taken while running; PostgreSQL: one read-only transaction, read by the app itself — `pg_dump` is
+  not needed), **the contents of every attachment on every storage (local, NAS, S3)** with SHA-256, the storage
+  tables, the settings file with the DB password removed, and a manifest (app and module versions, DB type, migrations,
+  row counts, file list, hashes).
+- **Keys are not included by default.** `secret.key` (it unlocks saved S3 and API keys) is left out unless you turn it
+  on; `JWT_SECRET`, `JWT_REFRESH_SECRET`, the DB password and the tunnel token are never included. Keep them somewhere
+  safe yourself. The backup stores only a fingerprint so a restore can tell whether the key matches. Without the old
+  `secret.key` everything still restores; only saved S3/API keys must be entered again.
+- **Schedule and retention**: daily at 03:30 by default (cron and time zone can be changed), keep the last 7, delete
+  ones older than 30 days. Only successful backups count, the newest good backup is always kept, and a failed backup
+  (disk full, folder not writable, a storage unreachable) leaves no partial file and deletes nothing. Every attempt is
+  recorded with its reason; Status shows the last success and failure.
+- **Folder**: `FIELDSTACK_BACKUP_DIR` (absolute path, or `backup.dir` in the settings file), default
+  `<data folder>/backups/app`. Put it on another disk (or copy the files elsewhere) — a backup on the same disk is lost
+  with that disk.
+- **Restore always previews first** and changes nothing until you confirm: hashes, versions (a program older than the
+  backup is refused), DB type (SQLite ↔ PostgreSQL is not supported), whether each storage is reachable, files that
+  would be overwritten with different content (refused), free space, and whether the key matches. If a NAS path or
+  S3 server is missing in the new place, `auto` (default) restores those attachments to local storage and points the
+  records there; `original` refuses; `local` puts everything in local storage.
+- Before replacing existing data a backup of the current state is taken automatically. If the restore fails before
+  the database is switched, the database is untouched and attachments written so far are removed. In the admin
+  screen the app pauses briefly while restoring and then asks you to sign in again.
+
+```bash
+pnpm fieldstack backup              # make a backup (works while the server runs); --list to list
+pnpm fieldstack verify <file>       # check every hash in a backup file
+pnpm fieldstack restore <file> --dry-run                 # preview only
+pnpm fieldstack restore <file> --yes [--attachments auto|original|local]   # stop the server first
+```
+
+To move to a new machine: install the same or a newer version, set the data folder (and `DATABASE_URL` for
+PostgreSQL), copy `secret.key` if you kept it, then `restore --dry-run` and `restore --yes` before the first start.
 
 ### Data location
 
@@ -321,6 +363,7 @@ The startup log lists each value and where it came from; admins can also call `G
 | Database | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (the install wizard saves your choice) |
 | Trust proxy | `FIELDSTACK_TRUST_PROXY` | `server.trustProxy` | `off` |
 | Install wizard starts a DB itself | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (`off` in the Docker image and the Linux install) |
+| Backup folder | `FIELDSTACK_BACKUP_DIR` | `backup.dir` | `<data folder>/backups/app` |
 
 Relative SQLite paths are resolved against the data folder. If `DB_PROVIDER` (and `DATABASE_URL` for PostgreSQL)
 come from environment variables, the install wizard uses that database, shows the URL with the password masked,

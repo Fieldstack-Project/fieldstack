@@ -86,7 +86,9 @@ docker compose -f compose.sqlite.yml logs app            # 설치 코드 확인
   `ports` 주석대로 바꾸세요.
 - 업데이트: `git pull` → `docker compose -f <파일> up -d --build`. 데이터는 볼륨에 남습니다.
   **`down -v`는 볼륨까지 지우니 쓰지 마세요.** Compose 파일의 `name:`도 바꾸지 마세요(볼륨 이름이 바뀜).
-- 백업할 것: 볼륨 **그리고** `.env`(JWT 키·DB 비밀번호는 여기에만 있음).
+- 백업할 것: 볼륨 **그리고** `.env`(JWT 키·DB 비밀번호는 여기에만 있음). 앱 백업은 기본으로 데이터 볼륨 안
+  `/data/backups/app`에 생깁니다 — 관리자 → 백업 또는 `docker compose -f <파일> exec app node dist/cli/fieldstack.js backup`으로
+  만들고, 호스트 밖으로 복사하거나(`docker compose cp app:/data/backups/app ./backups`) 다른 디스크를 붙여 `FIELDSTACK_BACKUP_DIR`로 정하세요.
 - 컨테이너 상태 확인은 `/health/ready`를 봅니다. 설치를 마치기 전에는 unhealthy로 보이는 것이 정상입니다.
 - 컨테이너 안에서는 설치 마법사가 DB를 직접 띄우지 않습니다(`FIELDSTACK_DB_AUTO_SETUP=off`).
 - SQLite형 주의: 데이터 볼륨 하나에 앱 컨테이너 하나만, 볼륨은 로컬 디스크에(네트워크 공유 폴더 X).
@@ -117,7 +119,8 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1
 | `/var/backups/fieldstack` | 업데이트·되돌리기 직전 데이터 폴더 백업 |
 
 - 업데이트: `git pull` → `build-release.sh` → `install.sh install <새 묶음>` (멈춤 → 데이터 폴더 백업 → 바꾸기 → 시작 확인).
-  되돌리기: `sudo ./deploy/linux/install.sh rollback`. PostgreSQL DB는 자동 백업에 들어가지 않으니 업데이트 전에 `pg_dump`.
+  되돌리기: `sudo ./deploy/linux/install.sh rollback`. 이 업데이트 백업에는 PostgreSQL DB가 없으니 업데이트 전에 앱 백업(관리자 → 백업 또는
+  `sudo fieldstack backup` — PostgreSQL 데이터 포함)을 만드세요.
 - 상태·로그: `systemctl status fieldstack`, `journalctl -u fieldstack -f`.
 - 확인한 환경: Ubuntu 24.04.3 LTS(WSL2, systemd), Node 22.24.0, SQLite·PostgreSQL 16.16. 실제 서버·Debian은 미검증.
 
@@ -209,7 +212,7 @@ pnpm test
 
 관리자 → **상태**(관리자만)에서 한 화면으로 봅니다: 버전, 실행 모드, 실행 사용자(root인지), 듣는 주소·포트, 컨테이너/직접
 실행, 프록시 신뢰 설정, 데이터 폴더(쓸 수 있는지·디스크 남은 공간·크기), DB(종류·연결·모듈별 마이그레이션),
-`<데이터 폴더>/backups`에서 찾은 백업(앱 안 백업 기능은 이후 단계), 모듈(켜짐·꺼짐·실패와 이유), 터널·공유 상태, 설정값의
+최근 백업(마지막 성공·실패, 예약, 보관, 폴더), 모듈(켜짐·꺼짐·실패와 이유), 터널·공유 상태, 설정값의
 출처. 비밀값(DB 비밀번호, JWT 키, API 키, 터널 토큰, 설치 코드)은 어디에도 보이지 않고 "설정됨/없음"만 나옵니다.
 
 - **외부 API**: 서버가 부르는 외부 API(지금은 키 없는 Frankfurter 환율 하나)마다 요청 수, 하루·한 달 한도(선택), 멈추기
@@ -236,6 +239,38 @@ pnpm test
   양쪽을 다시 확인).
 - S3 키는 API 키와 같은 키(`FIELDSTACK_SECRET_KEY` 또는 `<데이터 폴더>/secret.key`)로 암호화하고 다시 보여 주지 않습니다
   (접근 키 ID 끝 4자리만). `secret.key`는 데이터 폴더와 같이 백업하세요.
+
+### 백업 · 복원
+
+관리자 → **백업**(관리자만) 또는 명령줄(`pnpm fieldstack …`, 빌드본은 `node dist/cli/fieldstack.js …`).
+
+- **백업 하나에 들어가는 것** (`fieldstack-backup-<시각>-<id>.tar.gz` 파일 하나): DB 전체(SQLite는 실행 중에도 일관된 사본,
+  PostgreSQL은 읽기 전용 트랜잭션 하나로 앱이 직접 읽음 — `pg_dump` 필요 없음), **모든 저장소(로컬·NAS·S3)의 첨부 파일 내용**과
+  SHA-256, 저장소 표, DB 비밀번호를 지운 설정 파일 사본, 확인용 목록(manifest: 앱·모듈 버전, DB 종류, 마이그레이션, 행 수, 파일 목록·해시).
+- **키는 기본으로 넣지 않습니다.** `secret.key`(저장한 S3·API 키를 푸는 키)는 설정에서 켤 때만 넣고, `JWT_SECRET`·`JWT_REFRESH_SECRET`·
+  DB 비밀번호·터널 토큰은 절대 넣지 않습니다 — 따로 안전한 곳에 보관하세요. 백업에는 지문만 남겨 복원 때 키가 같은지 확인합니다.
+  예전 `secret.key`가 없어도 모두 복원되고, 저장한 S3·API 키만 다시 넣으면 됩니다.
+- **예약·보관**: 기본 매일 03:30(cron·시간대 변경 가능), 최근 7개, 30일 넘은 것은 지움. 성공한 백업만 세고 가장 새 정상 백업은
+  언제나 남깁니다. 실패한 백업(디스크 가득, 폴더에 쓸 수 없음, 저장소에 닿지 않음)은 반쪽 파일을 남기지 않고 아무것도 지우지 않습니다.
+  시도마다 이유와 함께 기록되고, 상태 화면에 마지막 성공·실패가 나옵니다.
+- **폴더**: `FIELDSTACK_BACKUP_DIR`(절대 경로, 설정 파일 `backup.dir`), 기본 `<데이터 폴더>/backups/app`. 다른 디스크에 두거나
+  파일을 다른 곳에 복사해 두세요 — 같은 디스크면 디스크가 고장 날 때 함께 잃습니다.
+- **복원은 언제나 미리보기 먼저**이고 확인하기 전에는 아무것도 바꾸지 않습니다: 해시, 버전(백업보다 오래된 프로그램이면 거절),
+  DB 종류(SQLite↔PostgreSQL은 지원 안 함), 저장소마다 닿는지, 내용이 다른 파일을 덮어쓰게 되는지(거절), 남은 공간, 키가 같은지.
+  새 환경에 NAS 경로·S3 서버가 없으면 `auto`(기본)는 그 첨부를 로컬 저장소에 되살리고 기록을 로컬로 바꾸며, `original`은 거절,
+  `local`은 모두 로컬로 되살립니다.
+- 기존 데이터를 바꾸기 전에 지금 상태를 자동으로 백업합니다. DB를 바꾸기 전에 실패하면 DB는 그대로이고 그때까지 쓴 첨부는 지웁니다.
+  관리자 화면에서 복원하면 앱이 잠깐 멈췄다가 다시 시작하고, 다시 로그인하면 됩니다.
+
+```bash
+pnpm fieldstack backup              # 백업 만들기 (서버가 돌아도 됨), --list는 목록
+pnpm fieldstack verify <파일>       # 백업 파일의 모든 해시 확인
+pnpm fieldstack restore <파일> --dry-run                 # 미리보기만
+pnpm fieldstack restore <파일> --yes [--attachments auto|original|local]   # 서버를 멈춘 뒤
+```
+
+새 컴퓨터로 옮길 때: 같거나 더 새 버전을 설치하고 데이터 폴더(PostgreSQL이면 `DATABASE_URL`도)를 정한 뒤, 보관해 둔 `secret.key`가 있으면
+복사하고, 처음 시작하기 전에 `restore --dry-run` → `restore --yes`.
 
 ### 데이터 위치
 
@@ -304,6 +339,7 @@ pnpm fieldstack migrate-data
 | DB | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (설치 마법사가 고른 값을 저장) |
 | 프록시 믿기 | `FIELDSTACK_TRUST_PROXY` | `server.trustProxy` | `off` |
 | 설치 마법사의 DB 자동 준비 | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (Docker 이미지·리눅스 직접 설치는 `off`) |
+| 백업 폴더 | `FIELDSTACK_BACKUP_DIR` | `backup.dir` | `<데이터 폴더>/backups/app` |
 
 SQLite 상대 경로는 데이터 폴더 기준입니다. `DB_PROVIDER`(PostgreSQL이면 `DATABASE_URL`도)를 환경변수로 주면 설치 마법사는
 그 DB를 쓰고, 주소는 비밀번호를 가려서 보여 주며, 설정 파일에 주소를 쓰지 않습니다.

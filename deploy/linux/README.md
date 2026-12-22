@@ -101,13 +101,14 @@ curl -s http://127.0.0.1:3000/health        # mode·installed·ready·db
 ```bash
 cd fieldstack && git pull
 ./deploy/linux/build-release.sh
-sudo -u postgres pg_dump -Fc fieldstack > ~/fieldstack-before-update.dump   # PostgreSQL을 쓸 때만
+sudo fieldstack backup        # 앱 백업 (DB — PostgreSQL 포함 — 와 모든 첨부). 서비스가 돌아도 됨
 sudo ./deploy/linux/install.sh install releases/fieldstack-<새 id>.tar.gz
 ```
 
 서비스를 멈춤 → **데이터 폴더를 `/var/backups/fieldstack/`에 묶어 둠** → `current`를 새 릴리스로, `previous`를 전 릴리스로 →
 시작 → `/health` 확인. 설정 파일(`fieldstack.env`)과 데이터는 그대로입니다.
-PostgreSQL DB는 자동 백업에 들어가지 않으니 위처럼 `pg_dump`를 먼저 하세요.
+이 자동 백업(데이터 폴더 묶음)에는 PostgreSQL DB가 없으니 위처럼 앱 백업(`sudo fieldstack backup`)을 먼저 하세요
+(원하면 `sudo -u postgres pg_dump -Fc fieldstack > ~/fieldstack-before-update.dump`도 됩니다).
 
 ## 되돌리기
 
@@ -138,8 +139,20 @@ SQLite 파일(`/var/lib/fieldstack/db/fieldstack.db`)만 없어졌거나 빈 파
 
 ## 백업 · 정리
 
-- 평소에 챙길 것: `/var/lib/fieldstack`(데이터) **그리고** `/etc/fieldstack/fieldstack.env`(JWT 키·DB 비밀번호는 여기에만),
-  PostgreSQL이면 `pg_dump`. `/var/backups/fieldstack`는 같은 디스크에 있으니 다른 곳에도 복사해 두세요.
+- **앱 백업**(관리자 → 백업, 기본 매일 03:30, 최근 7개·30일): DB 전체(PostgreSQL 포함)와 모든 저장소(로컬·NAS·S3)의 첨부를
+  묶음 하나로 `/var/lib/fieldstack/backups/app/`에 만듭니다. 다른 디스크에 두려면 `fieldstack.env`에
+  `FIELDSTACK_BACKUP_DIR=/mnt/backup/fieldstack`(fieldstack 사용자가 쓸 수 있게 `chown fieldstack:fieldstack`)을 넣고 서비스를 다시 시작하세요.
+  ```bash
+  sudo fieldstack backup                    # 지금 백업, --list는 목록
+  sudo fieldstack verify <파일>              # 해시 확인
+  sudo systemctl stop fieldstack
+  sudo fieldstack restore <파일> --dry-run   # 미리보기 (아무것도 바꾸지 않음)
+  sudo fieldstack restore <파일> --yes       # 복원 (지금 데이터는 먼저 자동 백업)
+  sudo systemctl start fieldstack
+  ```
+- 앱 백업에 **들어가지 않는 것**: `/etc/fieldstack/fieldstack.env`(JWT 키·DB 비밀번호)와 `secret.key`(기본). 이 둘은 따로 보관하세요.
+- 평소에 챙길 것: 앱 백업 파일(다른 곳에 복사) **그리고** `/etc/fieldstack/fieldstack.env`, `/var/lib/fieldstack/secret.key`.
+  `/var/backups/fieldstack`(업데이트 직전 데이터 폴더 묶음)도 같은 디스크에 있으니 다른 곳에도 복사해 두세요.
 - 자동 백업·옛 릴리스는 저절로 지워지지 않습니다. 필요 없는 것은 직접 지우세요:
   `sudo rm /var/backups/fieldstack/data-<…>.tar.gz`, `sudo rm -rf /opt/fieldstack/releases/<current·previous가 아닌 id>`.
 
