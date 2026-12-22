@@ -77,10 +77,37 @@ interface Report {
   modules: ModuleRow[];
   moduleNote: string;
   integrations: { keySource: string; items: IntegrationStatus[]; note: string };
+  storage: { items: StorageBackendInfo[]; note: string; error: string | null };
   tunnel: { running: boolean; mode: string | null; hasToken: boolean; binaryInstalled: boolean | null };
   sharing: { enabled: boolean; domainConfigured: boolean };
   settings: { key: string; envName: string; fileKey: string | null; value: string; source: string }[];
 }
+
+/** 저장소 하나 (GET /admin/system/status의 storage.items, GET /admin/storage의 backends) */
+export interface StorageBackendInfo {
+  id: string;
+  kind: "local" | "nas" | "s3";
+  name: string;
+  builtin: boolean;
+  location: string;
+  config: { path?: string; endpoint?: string; region?: string; bucket?: string; pathStyle?: boolean; prefix?: string };
+  credentials: { set: boolean; hint: string | null; readable: boolean } | null;
+  state: "ok" | "error" | "unknown";
+  lastError: string | null;
+  lastCheckedAt: string | null;
+  lastOkAt: string | null;
+  files: number;
+  bytes: number;
+  scopes: string[];
+  isDefault: boolean;
+}
+
+export const STORAGE_KIND_TEXT: Record<StorageBackendInfo["kind"], string> = { local: "로컬", nas: "NAS (마운트한 폴더)", s3: "S3 호환" };
+export const STORAGE_STATE: Record<StorageBackendInfo["state"], [string, "ok" | "err" | "muted"]> = {
+  ok: ["연결됨", "ok"],
+  error: ["연결 안 됨", "err"],
+  unknown: ["아직 확인 안 함", "muted"],
+};
 
 interface PublicHealth {
   status: string;
@@ -93,7 +120,7 @@ interface PublicHealth {
 
 // ── 표시 도우미 ────────────────────────────────────────────────
 
-function bytes(n: number | null | undefined): string {
+export function bytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
   let v = n;
@@ -102,7 +129,7 @@ function bytes(n: number | null | undefined): string {
   return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
-function when(iso: string | null | undefined): string {
+export function when(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
@@ -115,11 +142,11 @@ function duration(sec: number): string {
   return d > 0 ? `${d}일 ${h}시간` : h > 0 ? `${h}시간 ${m}분` : `${m}분`;
 }
 
-function Pill({ tone, children }: { tone: "ok" | "warn" | "err" | "info" | "muted"; children: ReactNode }) {
+export function Pill({ tone, children }: { tone: "ok" | "warn" | "err" | "info" | "muted"; children: ReactNode }) {
   return <span className={`admin-status-pill admin-status-pill-${tone}`}>{children}</span>;
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="admin-status-row">
       <dt>{label}</dt>
@@ -500,6 +527,40 @@ export function AdminStatusPanel() {
           </dl>
         </section>
       </div>
+
+      <section aria-label="저장소" className="admin-status-card">
+        <p className="admin-status-card-title">파일 저장소</p>
+        <p className="admin-status-muted">{r.storage.note}</p>
+        {r.storage.error && <p className="admin-status-err-text">{r.storage.error}</p>}
+        <div className="admin-table-wrap admin-status-table-wrap">
+          <table className="admin-table admin-status-table">
+            <thead>
+              <tr><th>저장소</th><th>연결·쓰기</th><th>위치</th><th>파일</th><th>이유·마지막 확인</th></tr>
+            </thead>
+            <tbody>
+              {r.storage.items.map((b) => {
+                const [text, tone] = STORAGE_STATE[b.state];
+                return (
+                  <tr key={b.id}>
+                    <td>
+                      <strong>{b.name}</strong> <span className="admin-status-muted">{STORAGE_KIND_TEXT[b.kind]}</span>
+                      {b.isDefault && <> <Pill tone="info">기본</Pill></>}
+                    </td>
+                    <td><Pill tone={tone}>{text}</Pill></td>
+                    <td><code className="admin-status-path">{b.location}</code></td>
+                    <td>{b.files}개{b.bytes > 0 ? ` · ${bytes(b.bytes)}` : ""}</td>
+                    <td>
+                      {b.state === "error" && b.lastError && <div className="admin-status-err-text">{b.lastError}</div>}
+                      <span className="admin-status-muted">{b.kind === "s3" ? "마지막 작업·시험" : "방금 시험"}: {when(b.lastCheckedAt)}{b.lastOkAt ? ` · 마지막 정상 ${when(b.lastOkAt)}` : ""}</span>
+                    </td>
+                  </tr>
+                );
+              })}
+              {r.storage.items.length === 0 && <tr><td colSpan={5} className="admin-status-muted">저장소 정보가 없습니다.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section aria-label="모듈" className="admin-status-card">
         <p className="admin-status-card-title">모듈</p>

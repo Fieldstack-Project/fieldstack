@@ -1139,3 +1139,48 @@ details.admin-status-card > summary {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ── 저장소 (단계 11) ─────────────────────────────────────── */
+
+.admin-storage-form {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.admin-storage-rule-group {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.admin-storage-move-row {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.admin-storage-preview {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+
+.admin-storage-preview p {
+  margin: 0;
+}
+
+.admin-storage-jobs li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 640px) {
+  .admin-storage-move-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

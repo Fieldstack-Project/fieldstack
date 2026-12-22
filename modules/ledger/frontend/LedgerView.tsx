@@ -1008,6 +1008,17 @@ interface EntryDetailPanelProps {
   onEntryUpdated: (entry: LedgerEntry) => void;
 }
 
+/** 영수증 요청 실패 문구: 서버가 준 이유(예: 저장소 연결 실패 — 다시 시도)를 그대로 보인다 */
+async function receiptErrorText(res: Response, fallback: string): Promise<string> {
+  try {
+    const json = (await res.json()) as { error?: unknown };
+    if (typeof json.error === "string" && json.error) return json.error;
+  } catch {
+    // 본문 없음
+  }
+  return `${fallback} (HTTP ${res.status})`;
+}
+
 function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryUpdated }: EntryDetailPanelProps) {
   const createdAt = new Date(entry.createdAt).toLocaleString("ko-KR");
   const updatedAt = new Date(entry.updatedAt).toLocaleString("ko-KR");
@@ -1016,6 +1027,27 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [deletingReceipt, setDeletingReceipt] = useState(false);
   const [receiptError, setReceiptError] = useState<string | null>(null);
+  // 영수증 보기: 로그인 토큰을 붙여 받아서 화면 안에 보여 준다 (주소만 여는 링크는 토큰이 없어 401)
+  const [receiptView, setReceiptView] = useState<{ url: string; type: string } | null>(null);
+  const [loadingReceipt, setLoadingReceipt] = useState(false);
+
+  useEffect(() => () => { if (receiptView) URL.revokeObjectURL(receiptView.url); }, [receiptView]);
+  useEffect(() => { setReceiptView(null); }, [entry.id, entry.receiptPath]);
+
+  const handleReceiptView = async () => {
+    setLoadingReceipt(true);
+    setReceiptError(null);
+    try {
+      const res = await apiFetchRaw(`/api/ledger/entries/${entry.id}/receipt`);
+      if (!res.ok) throw new Error(await receiptErrorText(res, "영수증을 열지 못했습니다"));
+      const blob = await res.blob();
+      setReceiptView({ url: URL.createObjectURL(blob), type: blob.type });
+    } catch (err) {
+      setReceiptError((err as Error).message);
+    } finally {
+      setLoadingReceipt(false);
+    }
+  };
 
   const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1024,16 +1056,16 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
     setReceiptError(null);
     try {
       const buf = await file.arrayBuffer();
-      const res = await fetch(`/api/ledger/entries/${entry.id}/receipt`, {
+      // 로그인 토큰은 apiFetch가 붙인다 (예전에는 로그인 표시값 fs_auth를 토큰처럼 보내 401이었음)
+      const res = await apiFetchRaw(`/api/ledger/entries/${entry.id}/receipt`, {
         method: "POST",
         headers: {
           "Content-Type": "application/octet-stream",
           "X-Filename": encodeURIComponent(file.name),
-          Authorization: `Bearer ${sessionStorage.getItem("fs_auth") ?? ""}`,
         },
         body: buf,
       });
-      if (!res.ok) throw new Error("업로드 실패");
+      if (!res.ok) throw new Error(await receiptErrorText(res, "업로드 실패"));
       const json = await res.json() as { success: boolean; data?: { entry: LedgerEntry } };
       if (json.success && json.data?.entry) onEntryUpdated(json.data.entry);
     } catch (err) {
@@ -1048,11 +1080,8 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
     setDeletingReceipt(true);
     setReceiptError(null);
     try {
-      const res = await fetch(`/api/ledger/entries/${entry.id}/receipt`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${sessionStorage.getItem("fs_auth") ?? ""}` },
-      });
-      if (!res.ok) throw new Error("삭제 실패");
+      const res = await apiFetchRaw(`/api/ledger/entries/${entry.id}/receipt`, { method: "DELETE" });
+      if (!res.ok) throw new Error(await receiptErrorText(res, "삭제 실패"));
       const json = await res.json() as { success: boolean; data?: { entry: LedgerEntry } };
       if (json.success && json.data?.entry) onEntryUpdated(json.data.entry);
     } catch (err) {
@@ -1141,14 +1170,14 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
               )}
               {entry.receiptPath ? (
                 <div className="ledger-receipt-section">
-                  <a
-                    href={`/api/ledger/entries/${entry.id}/receipt`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
                     className="ledger-receipt-link"
+                    disabled={loadingReceipt}
+                    onClick={() => { void handleReceiptView(); }}
                   >
-                    영수증 보기
-                  </a>
+                    {loadingReceipt ? "여는 중…" : receiptView ? "다시 불러오기" : "영수증 보기"}
+                  </button>
                   <button
                     type="button"
                     className="ledger-receipt-delete-btn"
@@ -1157,6 +1186,11 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
                   >
                     {deletingReceipt ? "삭제 중…" : "삭제"}
                   </button>
+                  {receiptView && (
+                    receiptView.type.startsWith("image/")
+                      ? <img className="ledger-receipt-preview" src={receiptView.url} alt="영수증" />
+                      : <a className="ledger-receipt-link" href={receiptView.url} target="_blank" rel="noopener noreferrer">새 탭에서 열기</a>
+                  )}
                 </div>
               ) : (
                 <label className="ledger-receipt-upload-label">
@@ -1287,13 +1321,9 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
     setLoading(true);
     setError(null);
     try {
-      const token = sessionStorage.getItem("fs_auth") ?? "";
-      const headers: Record<string, string> = {
-        "Content-Type": "application/octet-stream",
-        Authorization: `Bearer ${token}`,
-      };
+      const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
       if (mapping) headers["X-Override-Mapping"] = JSON.stringify(mapping);
-      const res = await fetch("/api/ledger/import/preview", {
+      const res = await apiFetchRaw("/api/ledger/import/preview", {
         method: "POST",
         headers,
         body: fileBuffer,
@@ -1315,12 +1345,10 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
     setLoading(true);
     setError(null);
     try {
-      const token = sessionStorage.getItem("fs_auth") ?? "";
-      const res = await fetch("/api/ledger/import/commit", {
+      const res = await apiFetchRaw("/api/ledger/import/commit", {
         method: "POST",
         headers: {
           "Content-Type": "application/octet-stream",
-          Authorization: `Bearer ${token}`,
           "X-Import-Mapping": JSON.stringify({ mapping, skipDuplicates }),
         },
         body: fileBuffer,

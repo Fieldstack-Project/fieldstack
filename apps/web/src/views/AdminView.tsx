@@ -8,6 +8,7 @@ import "../styles/admin.css";
 
 import { apiFetch } from "../lib/apiFetch";
 import { AdminStatusPanel } from "./AdminStatusPanel";
+import { AdminStoragePanel } from "./AdminStoragePanel";
 
 
 // 초기화 플로우 단계
@@ -53,6 +54,7 @@ interface AdminViewProps {
 
 const ADMIN_SECTIONS = [
   { id: "overview", icon: "⊟",  name: "상태",           desc: "설치 버전·DB·디스크·모듈·외부 API 상태" },
+  { id: "storage",  icon: "🗂️", name: "저장소",          desc: "로컬·NAS·S3 저장소, 기본값·덮어쓰기, 파일 옮기기" },
   { id: "users",    icon: "👥", name: "사용자 관리",      desc: "Whitelist 추가·제거, 역할 관리" },
   { id: "modules",  icon: "📦", name: "모듈 레지스트리",  desc: "모듈 활성화·비활성화, 버전 관리" },
   { id: "tunnel",   icon: "🌐", name: "터널",            desc: "Cloudflare Tunnel 외부 접근 설정" },
@@ -85,7 +87,7 @@ const AUDIT_FILTER_LABELS: Record<AuditFilter, string> = {
 };
 
 type TunnelMode = "quick" | "named";
-type ActiveSection = "overview" | "users" | "modules" | "tunnel" | "system" | "security" | "audit";
+type ActiveSection = "overview" | "storage" | "users" | "modules" | "tunnel" | "system" | "security" | "audit";
 
 export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
   const { t } = useTranslation();
@@ -759,6 +761,9 @@ export function AdminView({ isPinVerified, onRequestPin }: AdminViewProps) {
 
         {/* 상태 (관리 상태 화면 — 단계 10) */}
         {activeSection === "overview" && <AdminStatusPanel />}
+
+        {/* 저장소 (단계 11) */}
+        {activeSection === "storage" && <AdminStoragePanel />}
 
         {/* 사용자 관리 */}
         {activeSection === "users" && (
