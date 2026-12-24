@@ -7,6 +7,8 @@
  * - 국내 주요 은행·카드사 CSV 포맷 자동 감지
  */
 
+import { createHash } from 'node:crypto';
+
 import type { EntryType, ImportMapping, ImportPreviewRow } from '../types/index.js';
 
 // ── CSV 기본 파서 ─────────────────────────────────────────────
@@ -159,8 +161,14 @@ function detectKbBank(hs: string[]): FormatDetection {
     descriptionCol: descCol,
   };
   if (inCol && outCol) {
-    // 별도 처리 필요 — 여기서는 기본 감지만 제공
+    // 입금·출금 열이 따로 — 출금 열에 값이 있으면 지출, 아니면 입금 열로 수입
+    // (단계 14 전에는 입금 열만 읽어서 출금 줄이 모두 "금액 파싱 실패"였음)
     mapping.amountCol = inCol;
+    mapping.outAmountCol = outCol;
+  } else if (outCol && !inCol) {
+    mapping.fixedType = 'expense';
+  } else if (inCol && !outCol) {
+    mapping.fixedType = 'income';
   }
   return { mapping, confidence: score / 4 };
 }
@@ -209,6 +217,8 @@ function detectWooriBank(hs: string[]): FormatDetection {
     amountCol: inCol ?? outCol ?? '',
     descriptionCol: descCol,
   };
+  if (inCol && outCol) mapping.outAmountCol = outCol;
+  else if (outCol) mapping.fixedType = 'expense';
   return { mapping, confidence: score / 3 };
 }
 
@@ -307,34 +317,46 @@ export function determineType(
   return 'expense';
 }
 
-// ── 미리보기 빌드 ─────────────────────────────────────────────
+// ── 줄 읽기 + 지문 ────────────────────────────────────────────
 
-export interface ExistingEntry {
-  date: string;
-  amount: number;
-  description: string;
+/** 셀 정리 (앞뒤 공백, 여러 칸 공백 → 한 칸) */
+function norm(v: string): string {
+  return v.trim().replace(/\s+/g, ' ');
 }
 
 /**
- * 파싱된 CSV rows → ImportPreviewRow[]
+ * 줄 지문: 줄 전체(모든 열)의 내용 + 같은 내용 줄의 순번.
+ * - 같은 CSV 를 다시 넣으면 같은 지문 → 이미 가져온 줄로 건너뜀.
+ * - 금액·날짜가 같아도 시각·잔액·적요 중 하나라도 다르면 다른 지문 → 별개 거래로 남음.
+ * - 모든 열이 완전히 같은 줄이 여러 개면(같은 가게 같은 금액 두 번) 1번째·2번째로 나뉨.
  */
-export function buildPreviewRows(
+export function importKeys(dataRows: string[][]): string[] {
+  const seen = new Map<string, number>();
+  return dataRows.map((cols) => {
+    const body = cols.map(norm).join('\u001f');
+    const n = (seen.get(body) ?? 0) + 1;
+    seen.set(body, n);
+    return 'csv:' + createHash('sha256').update(`${body}\u001e${n}`).digest('hex').slice(0, 40);
+  });
+}
+
+export type ParsedImportRow = Pick<ImportPreviewRow, 'rowIndex' | 'raw' | 'mapped' | 'parseError' | 'importKey'>;
+
+/** 파싱된 CSV 줄 → 날짜·금액·유형·설명 (+ 지문) */
+export function parseImportRows(
   dataRows: string[][],
   headers: string[],
   mapping: ImportMapping,
-  existingEntries: ExistingEntry[],
-): ImportPreviewRow[] {
-  const existingSet = new Set(
-    existingEntries.map((e) => `${e.date}|${Math.abs(e.amount)}|${e.description}`),
-  );
-
+  currency: string,
+): ParsedImportRow[] {
+  const keys = importKeys(dataRows);
   return dataRows.map((cols, idx) => {
     const raw: Record<string, string> = {};
     headers.forEach((h, i) => {
       raw[h] = cols[i] ?? '';
     });
 
-    const mapped: ImportPreviewRow['mapped'] = {};
+    const mapped: ImportPreviewRow['mapped'] = { currency };
     let parseError: string | undefined;
 
     // 날짜
@@ -343,14 +365,28 @@ export function buildPreviewRows(
     if (date) mapped.date = date;
     else parseError = `날짜 파싱 실패: "${rawDate}"`;
 
-    // 금액
-    const rawAmt = raw[mapping.amountCol] ?? '';
-    const rawNum = parseAmount(rawAmt);
-    if (rawNum !== null) {
-      mapped.amount = Math.abs(rawNum);
-      mapped.type = determineType(mapping, raw, rawNum);
+    // 금액 (입금·출금 두 열이면 값이 있는 쪽)
+    if (mapping.outAmountCol) {
+      const inAmt = parseAmount(raw[mapping.amountCol] ?? '');
+      const outAmt = parseAmount(raw[mapping.outAmountCol] ?? '');
+      if (outAmt !== null && outAmt !== 0) {
+        mapped.amount = Math.abs(outAmt);
+        mapped.type = 'expense';
+      } else if (inAmt !== null && inAmt !== 0) {
+        mapped.amount = Math.abs(inAmt);
+        mapped.type = 'income';
+      } else {
+        parseError = parseError ?? `금액 파싱 실패: 입금 "${raw[mapping.amountCol] ?? ''}" / 출금 "${raw[mapping.outAmountCol] ?? ''}"`;
+      }
     } else {
-      parseError = parseError ?? `금액 파싱 실패: "${rawAmt}"`;
+      const rawAmt = raw[mapping.amountCol] ?? '';
+      const rawNum = parseAmount(rawAmt);
+      if (rawNum !== null && rawNum !== 0) {
+        mapped.amount = Math.abs(rawNum);
+        mapped.type = determineType(mapping, raw, rawNum);
+      } else {
+        parseError = parseError ?? `금액 파싱 실패: "${rawAmt}"`;
+      }
     }
 
     // 설명
@@ -359,16 +395,6 @@ export function buildPreviewRows(
     if (mapping.paymentMethodCol) mapped.paymentMethodName = raw[mapping.paymentMethodCol] ?? '';
     if (mapping.notesCol) mapped.notes = raw[mapping.notesCol] ?? '';
 
-    // 중복 체크
-    const dupKey = `${mapped.date}|${mapped.amount}|${mapped.description ?? ''}`;
-    const duplicate = !parseError && existingSet.has(dupKey);
-
-    return {
-      rowIndex: idx,
-      raw,
-      mapped,
-      duplicate,
-      parseError,
-    };
+    return { rowIndex: idx, raw, mapped, parseError, importKey: keys[idx]! };
   });
 }

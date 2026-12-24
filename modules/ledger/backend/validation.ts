@@ -24,9 +24,12 @@ export const UpdatePaymentMethodSchema = CreatePaymentMethodSchema.partial();
 
 // ── 가계부 항목 ───────────────────────────────────────────────
 
+export const CURRENCIES = ['KRW', 'USD', 'EUR', 'JPY', 'GBP'] as const;
+
 export const CreateEntrySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '날짜 형식이 올바르지 않습니다 (YYYY-MM-DD)'),
   amount: z.number().positive('금액은 0보다 커야 합니다'),
+  currency: z.enum(CURRENCIES).optional(),
   type: z.enum(['income', 'expense']),
   categoryId: z.string().uuid().optional(),
   description: z.string().max(200).default(''),
@@ -48,6 +51,8 @@ export const EntryListQuerySchema = z.object({
   month: z.coerce.number().int().min(1).max(12).optional(),
   type: z.enum(['income', 'expense']).optional(),
   categoryId: z.string().uuid().optional(),
+  /** 표시 통화 — 주면 다른 통화 거래에 환산값을 붙인다 */
+  currency: z.enum(CURRENCIES).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -55,6 +60,15 @@ export const EntryListQuerySchema = z.object({
 export const SummaryQuerySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
   month: z.coerce.number().int().min(1).max(12),
+  /** 합계 통화 (표시 통화, 기본 KRW) */
+  currency: z.enum(CURRENCIES).optional(),
+});
+
+export const CandidatesQuerySchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  amount: z.coerce.number().positive(),
+  currency: z.enum(CURRENCIES),
+  days: z.coerce.number().int().min(0).max(31).default(5),
 });
 
 export const ExportQuerySchema = z.object({
@@ -69,6 +83,7 @@ export const ExportQuerySchema = z.object({
 export const ImportMappingSchema = z.object({
   dateCol: z.string().min(1),
   amountCol: z.string().min(1),
+  outAmountCol: z.string().optional(),
   typeCol: z.string().optional(),
   incomeValues: z.array(z.string()).optional(),
   fixedType: z.enum(['income', 'expense']).optional(),
@@ -77,11 +92,23 @@ export const ImportMappingSchema = z.object({
   paymentMethodCol: z.string().optional(),
   notesCol: z.string().optional(),
   amountSignDeterminesType: z.boolean().optional(),
+  currency: z.enum(CURRENCIES).optional(),
 });
 
 export const ImportCommitSchema = z.object({
   mapping: ImportMappingSchema,
   skipDuplicates: z.boolean().default(true),
+  /** 줄마다 사용자가 고른 것 (없는 줄은 미리보기 기본값) */
+  decisions: z
+    .array(
+      z.object({
+        rowIndex: z.number().int().min(0),
+        action: z.enum(['new', 'skip', 'link']),
+        target: z.string().max(200).optional(),
+      }),
+    )
+    .max(20000)
+    .optional(),
 });
 
 // ── 미들웨어 헬퍼 ─────────────────────────────────────────────

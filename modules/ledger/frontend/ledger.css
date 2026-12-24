@@ -1286,3 +1286,55 @@
   color: var(--text);
   font-weight: 500;
 }
+
+/* ── 통화·연결·CSV 후보 (단계 14) ───────────────────────────────── */
+
+.ledger-amount-row { display: flex; gap: 0.5rem; }
+.ledger-amount-row .ledger-form-input:first-child { flex: 1; min-width: 0; }
+.ledger-currency-select { width: 6rem; flex: none; }
+.ledger-form-hint { font-size: 0.75rem; color: var(--text-muted); margin: 0.25rem 0 0; }
+
+.ledger-fx-note {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin: -0.5rem 0 1rem;
+}
+.ledger-fx-note .warn { color: var(--warn); }
+
+.ledger-link-badge {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-subtle);
+  border: 1px solid var(--accent-border);
+  vertical-align: middle;
+}
+.ledger-link-badge.muted { color: var(--text-muted); background: var(--bg-elevated); border-color: var(--border); }
+
+.ledger-cell-amount { display: inline-flex; flex-direction: column; align-items: flex-end; }
+.ledger-cell-converted { font-size: 0.72rem; font-weight: 400; color: var(--text-muted); }
+
+.csv-import-stats .ok { color: var(--ok); }
+.csv-row-candidate td { background: var(--warn-subtle); }
+.csv-row-action { display: flex; flex-direction: column; gap: 0.2rem; min-width: 14rem; }
+.csv-row-action .csv-mapping-select { max-width: 22rem; }
+.csv-row-action .err { color: var(--err); font-size: 0.72rem; }
+.csv-status { font-size: 0.72rem; color: var(--text-muted); }
+.csv-status.warn { color: var(--warn); }
+.csv-reasons { font-size: 0.7rem; color: var(--text-muted); }
+.csv-amount.income { color: var(--ok); }
+.csv-amount.expense { color: var(--err); }
+.csv-mapping-select.invalid { border-color: var(--err); }
+
+@media (max-width: 640px) {
+  .csv-row-action { min-width: 10rem; }
+  .csv-row-action .csv-mapping-select { max-width: 100%; }
+}
+.csv-import-stats { flex-wrap: wrap; }

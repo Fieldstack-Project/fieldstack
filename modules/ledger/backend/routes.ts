@@ -2,10 +2,12 @@ import type { NextFunction, Request, Response } from 'express';
 import express, { Router } from 'express';
 
 import { isStorageUnavailable } from './file-store.js';
-import { LedgerService } from './service.js';
+import { ImportDecisionError, LedgerService } from './service.js';
 import {
+  CURRENCIES,
   CreateCategorySchema,
   CreateEntrySchema,
+  CandidatesQuerySchema,
   CreatePaymentMethodSchema,
   EntryListQuerySchema,
   ExportQuerySchema,
@@ -26,6 +28,33 @@ import {
 
 type JwtManager = { verifyAccessToken(token: string): Promise<{ userId: string; email: string }> };
 
+type AuthedRequest = Request & { ledgerUser?: { userId: string } };
+
+/** 로그인한 사용자 id (auth 미들웨어를 지난 요청에서만 부른다) */
+function uid(req: Request): string {
+  return (req as AuthedRequest).ledgerUser?.userId ?? '';
+}
+
+/** express 5 형식에서 경로 값은 string | string[] — 하나로 */
+function param(req: Request, name: string): string {
+  const v = (req.params as Record<string, string | string[] | undefined>)[name];
+  return Array.isArray(v) ? v[0] ?? '' : v ?? '';
+}
+
+/**
+ * 헤더의 JSON 읽기. 브라우저는 헤더에 한글(ISO-8859-1 밖 글자)을 넣지 못하므로 화면은 encodeURIComponent 로 보낸다
+ * (단계 14 전에는 한글 열 이름이 든 매핑을 그대로 넣어서 브라우저에서 가져오기가 실패했음). 그대로 된 JSON 도 받는다.
+ */
+function parseHeaderJson(v: string | string[] | undefined): unknown {
+  const raw = Array.isArray(v) ? v[0] : v;
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return JSON.parse(decodeURIComponent(raw));
+  }
+}
+
 function createAuth(jwtManager: JwtManager) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const header = req.headers.authorization;
@@ -35,7 +64,7 @@ function createAuth(jwtManager: JwtManager) {
     }
     try {
       const token = header.slice(7);
-      req.auth = await jwtManager.verifyAccessToken(token);
+      (req as AuthedRequest).ledgerUser = await jwtManager.verifyAccessToken(token);
       next();
     } catch {
       res.status(401).json({ success: false, error: 'Invalid or expired token' });
@@ -65,7 +94,7 @@ function sendStorageUnavailable(res: Response, err: unknown, what: string): bool
 /** 가져오기가 끝났을 때 (알림함에 결과 남기기 — 실패해도 가져오기 응답은 그대로) */
 export type ImportResultHook = (
   userId: string,
-  result: { inserted: number; skippedDuplicates: number; errors: number },
+  result: { inserted: number; skippedDuplicates: number; linked?: number; subscriptionMatched?: number; errors: number },
 ) => Promise<void> | void;
 
 export function createLedgerRouter(
@@ -84,7 +113,7 @@ export function createLedgerRouter(
   /** GET /api/ledger/categories */
   router.get('/categories', auth, async (req, res) => {
     try {
-      const categories = await service.listCategories(req.auth!.userId);
+      const categories = await service.listCategories(uid(req));
       res.json({ success: true, data: { categories } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -94,7 +123,7 @@ export function createLedgerRouter(
   /** POST /api/ledger/categories */
   router.post('/categories', auth, validateBody(CreateCategorySchema), async (req, res) => {
     try {
-      const category = await service.createCategory(req.auth!.userId, req.body);
+      const category = await service.createCategory(uid(req), req.body);
       res.status(201).json({ success: true, data: { category } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -104,7 +133,7 @@ export function createLedgerRouter(
   /** PATCH /api/ledger/categories/:id */
   router.patch('/categories/:id', auth, validateBody(UpdateCategorySchema), async (req, res) => {
     try {
-      const category = await service.updateCategory(req.auth!.userId, req.params['id']!, req.body);
+      const category = await service.updateCategory(uid(req), param(req, 'id'), req.body);
       if (!category) {
         res.status(404).json({ success: false, error: '카테고리를 찾을 수 없습니다.' });
         return;
@@ -118,7 +147,7 @@ export function createLedgerRouter(
   /** DELETE /api/ledger/categories/:id */
   router.delete('/categories/:id', auth, async (req, res) => {
     try {
-      const deleted = await service.deleteCategory(req.auth!.userId, req.params['id']!);
+      const deleted = await service.deleteCategory(uid(req), param(req, 'id'));
       if (!deleted) {
         res.status(404).json({ success: false, error: '카테고리를 찾을 수 없습니다.' });
         return;
@@ -134,7 +163,7 @@ export function createLedgerRouter(
   /** GET /api/ledger/payment-methods */
   router.get('/payment-methods', auth, async (req, res) => {
     try {
-      const methods = await service.listPaymentMethods(req.auth!.userId);
+      const methods = await service.listPaymentMethods(uid(req));
       res.json({ success: true, data: { methods } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -144,7 +173,7 @@ export function createLedgerRouter(
   /** POST /api/ledger/payment-methods */
   router.post('/payment-methods', auth, validateBody(CreatePaymentMethodSchema), async (req, res) => {
     try {
-      const method = await service.createPaymentMethod(req.auth!.userId, req.body);
+      const method = await service.createPaymentMethod(uid(req), req.body);
       res.status(201).json({ success: true, data: { method } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -154,7 +183,7 @@ export function createLedgerRouter(
   /** PATCH /api/ledger/payment-methods/:id */
   router.patch('/payment-methods/:id', auth, validateBody(UpdatePaymentMethodSchema), async (req, res) => {
     try {
-      const method = await service.updatePaymentMethod(req.auth!.userId, req.params['id']!, req.body);
+      const method = await service.updatePaymentMethod(uid(req), param(req, 'id'), req.body);
       if (!method) {
         res.status(404).json({ success: false, error: '수단을 찾을 수 없습니다.' });
         return;
@@ -168,7 +197,7 @@ export function createLedgerRouter(
   /** DELETE /api/ledger/payment-methods/:id */
   router.delete('/payment-methods/:id', auth, async (req, res) => {
     try {
-      const deleted = await service.deletePaymentMethod(req.auth!.userId, req.params['id']!);
+      const deleted = await service.deletePaymentMethod(uid(req), param(req, 'id'));
       if (!deleted) {
         res.status(404).json({ success: false, error: '결제 수단을 찾을 수 없습니다.' });
         return;
@@ -184,9 +213,9 @@ export function createLedgerRouter(
   /** GET /api/ledger/summary?year=2026&month=4 */
   router.get('/summary', auth, validateQuery(SummaryQuerySchema), async (req, res) => {
     try {
-      type Q = { year: number; month: number };
-      const { year, month } = (req as Request & { validatedQuery: Q }).validatedQuery;
-      const summary = await service.getSummary(req.auth!.userId, year, month);
+      type Q = { year: number; month: number; currency?: string };
+      const { year, month, currency } = (req as Request & { validatedQuery: Q }).validatedQuery;
+      const summary = await service.getSummary(uid(req), year, month, { currency });
       res.json({ success: true, data: { summary } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -203,12 +232,27 @@ export function createLedgerRouter(
         month?: number;
         type?: 'income' | 'expense';
         categoryId?: string;
+        currency?: string;
         page: number;
         limit: number;
       };
       const query = (req as Request & { validatedQuery: Q }).validatedQuery;
-      const result = await service.listEntries(req.auth!.userId, query);
+      const result = await service.listEntries(uid(req), query);
       res.json({ success: true, data: result });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
+    }
+  });
+
+  /**
+   * GET /api/ledger/links/candidates?date=&amount=&currency=&days=
+   * 구독 "결제됨" 확인 창의 "기존 거래에 연결" 후보 (지출, 날짜 ±days, 금액 10% 안)
+   */
+  router.get('/links/candidates', auth, validateQuery(CandidatesQuerySchema), async (req, res) => {
+    try {
+      type Q = { date: string; amount: number; currency: string; days: number };
+      const q = (req as Request & { validatedQuery: Q }).validatedQuery;
+      res.json({ success: true, data: { candidates: await service.linkCandidates(uid(req), q) } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }
@@ -217,7 +261,7 @@ export function createLedgerRouter(
   /** POST /api/ledger/entries */
   router.post('/entries', auth, validateBody(CreateEntrySchema), async (req, res) => {
     try {
-      const entry = await service.createEntry(req.auth!.userId, req.body);
+      const entry = await service.createEntry(uid(req), req.body);
       res.status(201).json({ success: true, data: { entry } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -234,7 +278,7 @@ export function createLedgerRouter(
         categoryId?: string;
       };
       const query = (req as Request & { validatedQuery: Q }).validatedQuery;
-      const csv = await service.exportEntriesCsv(req.auth!.userId, query);
+      const csv = await service.exportEntriesCsv(uid(req), query);
 
       const now = new Date();
       const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
@@ -252,7 +296,7 @@ export function createLedgerRouter(
   /** GET /api/ledger/entries/:id */
   router.get('/entries/:id', auth, async (req, res) => {
     try {
-      const entry = await service.getEntry(req.auth!.userId, req.params['id']!);
+      const entry = await service.getEntry(uid(req), param(req, 'id'));
       if (!entry) {
         res.status(404).json({ success: false, error: '항목을 찾을 수 없습니다.' });
         return;
@@ -266,7 +310,7 @@ export function createLedgerRouter(
   /** PUT /api/ledger/entries/:id */
   router.put('/entries/:id', auth, validateBody(UpdateEntrySchema), async (req, res) => {
     try {
-      const entry = await service.updateEntry(req.auth!.userId, req.params['id']!, req.body);
+      const entry = await service.updateEntry(uid(req), param(req, 'id'), req.body);
       if (!entry) {
         res.status(404).json({ success: false, error: '항목을 찾을 수 없습니다.' });
         return;
@@ -280,7 +324,7 @@ export function createLedgerRouter(
   /** DELETE /api/ledger/entries/:id */
   router.delete('/entries/:id', auth, async (req, res) => {
     try {
-      const deleted = await service.deleteEntry(req.auth!.userId, req.params['id']!);
+      const deleted = await service.deleteEntry(uid(req), param(req, 'id'));
       if (!deleted) {
         res.status(404).json({ success: false, error: '항목을 찾을 수 없습니다.' });
         return;
@@ -304,7 +348,7 @@ export function createLedgerRouter(
         res.status(400).json({ success: false, error: '파일 데이터가 없습니다.' });
         return;
       }
-      const entry = await service.uploadReceipt(req.auth!.userId, req.params['id']!, buf, filename);
+      const entry = await service.uploadReceipt(uid(req), param(req, 'id'), buf, filename);
       if (!entry) {
         res.status(404).json({ success: false, error: '항목을 찾을 수 없습니다.' });
         return;
@@ -319,7 +363,7 @@ export function createLedgerRouter(
   /** GET /api/ledger/entries/:id/receipt */
   router.get('/entries/:id/receipt', auth, async (req, res) => {
     try {
-      const receipt = await service.getReceipt(req.auth!.userId, req.params['id']!);
+      const receipt = await service.getReceipt(uid(req), param(req, 'id'));
       if (!receipt) {
         res.status(404).json({ success: false, error: '영수증이 없습니다.' });
         return;
@@ -337,7 +381,7 @@ export function createLedgerRouter(
   /** DELETE /api/ledger/entries/:id/receipt */
   router.delete('/entries/:id/receipt', auth, async (req, res) => {
     try {
-      const entry = await service.deleteReceipt(req.auth!.userId, req.params['id']!);
+      const entry = await service.deleteReceipt(uid(req), param(req, 'id'));
       if (!entry) {
         res.status(404).json({ success: false, error: '항목을 찾을 수 없습니다.' });
         return;
@@ -368,7 +412,7 @@ export function createLedgerRouter(
       const mappingHeader = req.headers['x-override-mapping'];
       if (mappingHeader) {
         try {
-          const parsed = JSON.parse(mappingHeader as string);
+          const parsed = parseHeaderJson(mappingHeader);
           const result = ImportMappingSchema.safeParse(parsed);
           if (result.success) overrideMapping = result.data;
         } catch {
@@ -376,7 +420,10 @@ export function createLedgerRouter(
         }
       }
 
-      const preview = await service.importPreview(req.auth!.userId, buf, overrideMapping);
+      // ?currency= : 처음 미리보기(아직 매핑이 없을 때) 파일 통화
+      const q = typeof req.query['currency'] === 'string' ? req.query['currency'].toUpperCase() : undefined;
+      const currencyHint = q && (CURRENCIES as readonly string[]).includes(q) ? q : undefined;
+      const preview = await service.importPreview(uid(req), buf, overrideMapping, currencyHint);
       res.json({ success: true, data: preview });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -404,9 +451,9 @@ export function createLedgerRouter(
         return;
       }
 
-      let body: { mapping: unknown; skipDuplicates: boolean };
+      let body: unknown;
       try {
-        body = JSON.parse(mappingHeader as string);
+        body = parseHeaderJson(mappingHeader);
       } catch {
         res.status(400).json({ success: false, error: 'X-Import-Mapping JSON 파싱 오류' });
         return;
@@ -419,18 +466,23 @@ export function createLedgerRouter(
       }
 
       const result = await service.importCommit(
-        req.auth!.userId,
+        uid(req),
         buf,
         parsed.data.mapping,
         parsed.data.skipDuplicates,
+        parsed.data.decisions ?? [],
       );
       res.json({ success: true, data: result });
       try {
-        await onImported?.(req.auth!.userId, result);
+        await onImported?.(uid(req), result);
       } catch {
         /* 알림 실패는 가져오기 결과를 바꾸지 않는다 */
       }
     } catch (err) {
+      if (err instanceof ImportDecisionError) {
+        res.status(400).json({ success: false, code: 'IMPORT_DECISION', error: err.message });
+        return;
+      }
       res.status(500).json({ success: false, error: (err as Error).message });
     }
   });

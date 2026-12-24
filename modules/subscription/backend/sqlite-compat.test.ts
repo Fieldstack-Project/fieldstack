@@ -57,6 +57,9 @@ async function subscriptionScenario(db: DbProvider) {
   const notes = await svc.getNotes(sub.id);
   const summary = await svc.getSummary(USER);
   const cumulativeOk = (await svc.getCumulative(USER, sub.id)) !== undefined;
+  // 단계 14: 가격 변경·일시 중지를 반영한 누적 (2026-12-24 기준 — 재개는 실제 오늘이라 그 뒤 결제는 아직 없음)
+  const cum = await svc.getCumulative(USER, sub.id, new Date('2026-12-24T03:00:00Z'));
+  const cumulative = cum && { totalPaid: cum.totalPaid, expectedCount: cum.expectedCount, periods: cum.periods.map((p) => [p.amount, p.paymentCount]) };
   const dueToday = await svc.findDueToday();
   await svc.advanceNextPaymentDate(sub.id);
   const advanced = await svc.findById(USER, sub.id);
@@ -75,6 +78,7 @@ async function subscriptionScenario(db: DbProvider) {
     notes,
     summary,
     cumulativeOk,
+    cumulative,
     dueTodayIsArray: Array.isArray(dueToday),
     advancedType: typeof advanced?.nextPaymentDate,
     deletedNote,
@@ -115,7 +119,7 @@ describe('SQLite에서 구독', () => {
     );
     expect(rows).toEqual([
       { module: 'core', n: fs.readdirSync(MIGRATIONS.core).filter((f) => f.endsWith('.sql')).length },
-      { module: 'subscription', n: 5 },
+      { module: 'subscription', n: 6 },
     ]);
   });
 
@@ -125,6 +129,8 @@ describe('SQLite에서 구독', () => {
     expect(sqlite.sub.isActive).toBe(true);
     expect(sqlite.cancelled).toEqual({ isActive: false, cancelledAt: '2026-09-10' });
     expect(sqlite.resumed).toEqual({ isActive: true });
+    // 1~5월 13,900 × 5 + 6~9월 17,000 × 4 (9월 10일 해지 → 10·11·12월 결제 없음)
+    expect(sqlite.cumulative).toEqual({ totalPaid: 13900 * 5 + 17000 * 4, expectedCount: 9, periods: [[13900, 5], [17000, 4]] });
     expect(sqlite.history.length).toBeGreaterThanOrEqual(2);
     expect(sqlite.notes.map((n) => n.content)).toEqual(['가족 공유']);
     expect(sqlite.otherCannotSee).toBeNull();

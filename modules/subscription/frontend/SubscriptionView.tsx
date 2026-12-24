@@ -24,6 +24,7 @@ import {
   useDisplayPrefs,
 } from "../../../apps/web/src/lib/displayPrefs";
 
+import { ConfirmPaymentModal, PaymentCalendar, PendingPayments, type PaymentOccurrence } from "./PaymentsPanel";
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
 
@@ -50,6 +51,8 @@ interface Subscription {
   description: string | null;
   url: string | null;
   tags: string[];
+  /** 결제 시간대 (없으면 개인 설정 시간대) — 예정일 "오늘" 판단 기준 */
+  billingTimezone: string | null;
   totalPaid: number;
   createdAt: string;
   updatedAt: string;
@@ -68,8 +71,12 @@ interface HistoryEvent {
 }
 
 interface Summary {
-  totalMonthlyKrw: number;
-  totalYearlyKrw: number;
+  /** 합계 통화 (표시 통화) — 다른 통화는 최신 환율로 환산해 더함 */
+  currency: string;
+  totalMonthly: number;
+  totalYearly: number;
+  byCurrency: { currency: string; monthly: number; converted: number | null; rate: number | null; rateDate: string | null }[];
+  unconverted: { currency: string; monthly: number }[];
   activeCount: number;
   inactiveCount: number;
   nextPaymentDate: string | null;
@@ -91,6 +98,11 @@ interface CumulativeResult {
   averageMonthly: number;
   daysSinceStart: number;
   activeDays?: number;
+  expectedCount: number;
+  mixedCurrencies: boolean;
+  expectedByCurrency: { currency: string; amount: number }[];
+  confirmedCount: number;
+  confirmedByCurrency: { currency: string; amount: number }[];
 }
 
 interface ImportPreviewRow {
@@ -167,9 +179,11 @@ function formatAmount(amount: number, currency: Currency): string {
   return formatMoney(amount, currency);
 }
 
-// 요약 합계 — 서버가 통화를 환산하지 않고 더한 값(KRW 로 표시해 왔음, 원통화·환산은 단계 14)
-function formatKrw(amount: number): string {
-  return formatMoney(amount, "KRW");
+const TIMEZONE_CHOICES = ["Asia/Seoul", "Asia/Tokyo", "UTC", "Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles"];
+
+function timezoneOptions(current: string) {
+  const list = current && !TIMEZONE_CHOICES.includes(current) ? [current, ...TIMEZONE_CHOICES] : TIMEZONE_CHOICES;
+  return [{ value: "", label: "내 시간대 따름 (개인 설정)" }, ...list.map((z) => ({ value: z, label: z }))];
 }
 
 function formatDuration(days: number): string {
@@ -211,6 +225,7 @@ function emptyForm() {
     startedAt: todayStr(),
     category: "",
     url: "",
+    billingTimezone: "",
   };
 }
 
@@ -229,7 +244,7 @@ function emptyHistoryForm() {
 
 export function SubscriptionView() {
   // 표시 설정(언어·시간대·통화)이 바뀌면 다시 그린다
-  useDisplayPrefs();
+  const displayCurrency = effectiveCurrency(useDisplayPrefs());
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -263,18 +278,28 @@ export function SubscriptionView() {
   const [form, setForm] = useState(emptyForm());
   const [historyForm, setHistoryForm] = useState(emptyHistoryForm());
 
+  // 결제 (단계 14)
+  const [tab, setTab] = useState<"list" | "calendar">("list");
+  const [pending, setPending] = useState<PaymentOccurrence[]>([]);
+  const [paying, setPaying] = useState<PaymentOccurrence | null>(null);
+  const [payMessage, setPayMessage] = useState<string | null>(null);
+  const [calendarKey, setCalendarKey] = useState(0);
+
   // ── 데이터 로드 ──────────────────────────────────────────────
 
   async function loadAll() {
     setLoading(true);
     setError(null);
     try {
-      const [subsData, sumData] = await Promise.all([
+      const [subsData, sumData, pendingData] = await Promise.all([
         apiCall<Subscription[]>("/api/subscription/services"),
-        apiCall<Summary>("/api/subscription/summary"),
+        apiCall<Summary>(`/api/subscription/summary?currency=${displayCurrency}`),
+        apiCall<PaymentOccurrence[]>("/api/subscription/payments/pending").catch(() => []),
       ]);
       setSubs(subsData ?? []);
       setSummary(sumData ?? null);
+      setPending(pendingData ?? []);
+      setCalendarKey((k) => k + 1);
     } catch {
       setError("데이터를 불러오지 못했습니다.");
     } finally {
@@ -282,7 +307,8 @@ export function SubscriptionView() {
     }
   }
 
-  useEffect(() => { void loadAll(); }, []);
+  // 표시 통화가 바뀌면 요약을 그 통화로 다시 받는다
+  useEffect(() => { void loadAll(); }, [displayCurrency]);
 
   async function loadDetail(sub: Subscription) {
     setSelected(sub);
@@ -427,6 +453,7 @@ export function SubscriptionView() {
           startedAt: form.startedAt || undefined,
           category: form.category || undefined,
           url: form.url || undefined,
+          billingTimezone: form.billingTimezone || null,
         }),
       });
       setAddOpen(false);
@@ -451,6 +478,7 @@ export function SubscriptionView() {
       startedAt: selected.startedAt,
       category: selected.category ?? "",
       url: selected.url ?? "",
+      billingTimezone: selected.billingTimezone ?? "",
     });
     setFormError(null);
     setEditOpen(true);
@@ -473,6 +501,7 @@ export function SubscriptionView() {
           billingDay: day,
           category: form.category || undefined,
           url: form.url || undefined,
+          billingTimezone: form.billingTimezone || null,
         }),
       });
       setEditOpen(false);
@@ -609,8 +638,21 @@ export function SubscriptionView() {
           <div className="sub-summary-row">
             <div className="sub-stat-card">
               <div className="stat-label">월간 구독료</div>
-              <div className="stat-value">{formatKrw(summary.totalMonthlyKrw)}</div>
-              <div className="stat-sub">연간 {formatKrw(summary.totalYearlyKrw)}</div>
+              <div className="stat-value">{formatMoney(summary.totalMonthly, summary.currency)}</div>
+              <div className="stat-sub">연간 {formatMoney(summary.totalYearly, summary.currency)}</div>
+              {summary.byCurrency
+                .filter((b) => b.currency !== summary.currency && b.converted !== null)
+                .map((b) => (
+                  <div key={b.currency} className="stat-sub stat-rate">
+                    {formatMoney(b.monthly, b.currency)} → {formatMoney(b.converted ?? 0, summary.currency)}
+                    {b.rateDate && ` (${b.rateDate} 환율)`}
+                  </div>
+                ))}
+              {summary.unconverted.map((u) => (
+                <div key={u.currency} className="stat-sub stat-warn">
+                  {formatMoney(u.monthly, u.currency)} 환산 못 함 (합계 제외)
+                </div>
+              ))}
             </div>
             <div className="sub-stat-card">
               <div className="stat-label">활성 구독</div>
@@ -629,7 +671,22 @@ export function SubscriptionView() {
           </div>
         )}
 
-        {subs.length === 0 ? (
+        {payMessage && (
+          <div style={{ marginBottom: "0.75rem" }}>
+            <Alert variant="success">{payMessage}</Alert>
+          </div>
+        )}
+
+        <PendingPayments items={pending} onOpen={setPaying} />
+
+        <div className="sub-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "list"} className={tab === "list" ? "active" : ""} onClick={() => setTab("list")}>구독 목록</button>
+          <button type="button" role="tab" aria-selected={tab === "calendar"} className={tab === "calendar" ? "active" : ""} onClick={() => setTab("calendar")}>결제 캘린더</button>
+        </div>
+
+        {tab === "calendar" ? (
+          <PaymentCalendar refreshKey={calendarKey} onOpen={setPaying} />
+        ) : subs.length === 0 ? (
           <EmptyState
             icon="💳"
             title="구독 서비스가 없습니다"
@@ -712,6 +769,10 @@ export function SubscriptionView() {
                     <div className="di-value">{formatDate(selected.startedAt)}</div>
                   </div>
                   <div className="sub-detail-item">
+                    <div className="di-label">결제 시간대</div>
+                    <div className="di-value">{selected.billingTimezone ?? "내 시간대 따름"}</div>
+                  </div>
+                  <div className="sub-detail-item">
                     <div className="di-label">카테고리</div>
                     <div className="di-value">{selected.category ?? "—"}</div>
                   </div>
@@ -760,6 +821,18 @@ export function SubscriptionView() {
                     <div className="sub-cumul-item">
                       <div className="ci-label">사용 기간</div>
                       <div className="ci-value">{formatDuration(cumulative.activeDays ?? cumulative.daysSinceStart)}</div>
+                    </div>
+                    <div className="sub-cumul-item" style={{ gridColumn: "1 / -1" }}>
+                      <div className="ci-label">일정상 결제 {cumulative.expectedCount}회 · 결제됨으로 확인 {cumulative.confirmedCount}회</div>
+                      <div className="ci-value" style={{ fontSize: "0.9rem" }}>
+                        {cumulative.confirmedByCurrency.length === 0
+                          ? "확인된 결제 없음"
+                          : cumulative.confirmedByCurrency.map((c) => formatMoney(c.amount, c.currency)).join(" + ")}
+                      </div>
+                      <div className="ci-label" style={{ marginTop: 4 }}>
+                        위 누적은 일정으로 계산한 예상 금액입니다 (해지 기간 제외, 가격 이력 반영)
+                        {cumulative.mixedCurrencies && " · 통화가 섞여 있어 구독 통화 금액만 더함"}
+                      </div>
                     </div>
                   </div>
                 ) : (
@@ -1010,6 +1083,17 @@ export function SubscriptionView() {
         </p>
       </Modal>
 
+      {/* ── 결제 확인 (결제됨 · 이번엔 안 됨 · 취소) ───────── */}
+      <ConfirmPaymentModal
+        occurrence={paying}
+        onClose={() => setPaying(null)}
+        onDone={(msg) => {
+          setPaying(null);
+          setPayMessage(msg);
+          void loadAll();
+        }}
+      />
+
       {/* ── 파일 가져오기 모달 ──────────────────────────── */}
       <Modal
         open={importOpen}
@@ -1177,6 +1261,13 @@ function SubscriptionForm({
           type="date"
           value={form.startedAt}
           onChange={set("startedAt")}
+        />
+      </FormField>
+      <FormField label="결제 시간대" helpText="결제일의 &quot;오늘&quot;을 이 시간대로 판단합니다 (해외 서비스면 그 나라 시간대)">
+        <Select
+          options={timezoneOptions(form.billingTimezone)}
+          value={form.billingTimezone}
+          onChange={(e) => onChange({ ...form, billingTimezone: e.target.value })}
         />
       </FormField>
       <FormField label="카테고리">

@@ -7,7 +7,11 @@
     "moduleResolution": "Node16",
     "module": "Node16",
     "esModuleInterop": true,
-    "types": ["node"]
+    "types": ["node"],
+    // 모듈 폴더(modules/*)에서는 apps/api/node_modules 의 @fieldstack/core 를 찾지 못하므로 경로를 알려 준다 (형 검사용)
+    "paths": {
+      "@fieldstack/core": ["./node_modules/@fieldstack/core/dist/index.d.ts"]
+    }
   },
   "include": ["../../modules/*/backend/**/*.ts"],
   "exclude": ["../../modules/**/*.test.ts"]

@@ -17,6 +17,7 @@ import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiF
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
 import {
   currentMonthString,
+  effectiveCurrency,
   formatDate,
   formatDateTime,
   formatMoney,
@@ -72,6 +73,14 @@ interface LedgerEntry {
   notes: string | null;
   tags: string[];
   receiptPath: string | null;
+  /** 원래 통화 (단계 14 전 거래는 그 사용자의 표시 통화로 채움) */
+  currency: string;
+  /** 다른 모듈 결제와 연결 (예: 'subscription:<id>:<예정일>') */
+  sourceKey: string | null;
+  /** CSV 가져오기 줄 지문 */
+  importKey: string | null;
+  /** 표시 통화와 다르면 거래일 환율로 환산한 값 */
+  converted?: { amount: number; currency: string; rate: number; rateDate: string; source: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -92,6 +101,11 @@ interface LedgerSummary {
   balance: number;
   entryCount: number;
   byCategory: CategoryStat[];
+  /** 합계 통화 (표시 통화) */
+  currency: string;
+  byCurrency: { currency: string; income: number; expense: number; count: number }[];
+  conversions: { from: string; to: string; count: number; minRate: number; maxRate: number; fromDate: string; toDate: string; source: string }[];
+  unconverted: { currency: string; income: number; expense: number; count: number }[];
 }
 
 // DataTable row 타입 (Record<string, unknown> 충족)
@@ -110,11 +124,18 @@ const CHART_COLORS = [
 ];
 
 // ── 금액 포맷 ─────────────────────────────────────────────────
-// 가계부 금액은 통화 없이 저장돼 있어 개인 설정의 표시 통화(기본 KRW)로 보인다. 숫자는 바꾸지 않는다(환산 없음).
+// 거래마다 원래 통화가 있다 (단계 14). 목록은 원통화로 보이고, 표시 통화와 다르면 거래일 환율 환산값을 함께 보인다.
+// 합계는 서버가 표시 통화로 환산해 준다.
 
-function formatAmount(amount: number, type: EntryType): string {
+const CURRENCIES = ["KRW", "USD", "EUR", "JPY", "GBP"];
+
+function formatAmount(amount: number, type: EntryType, currency?: string): string {
   const sign = type === "income" ? "+" : "-";
-  return `${sign}${formatMoney(amount)}`;
+  return `${sign}${formatMoney(amount, currency)}`;
+}
+
+function isSubscriptionLink(e: Pick<LedgerEntry, "sourceKey">): boolean {
+  return !!e.sourceKey && e.sourceKey.startsWith("subscription:");
 }
 
 function formatCurrency(value: number): string {
@@ -138,12 +159,13 @@ interface EntryFormData {
   description: string;
   paymentMethodId: string;
   notes: string;
+  currency: string;
 }
 
 function emptyForm(): EntryFormData {
   // 개인 설정 시간대의 오늘 (예전: UTC 날짜라 한국 오전 9시 전에는 어제로 들어갔음)
   const today = todayString();
-  return { date: today, amount: "", type: "expense", categoryId: "", description: "", paymentMethodId: "", notes: "" };
+  return { date: today, amount: "", type: "expense", categoryId: "", description: "", paymentMethodId: "", notes: "", currency: effectiveCurrency() };
 }
 
 function entryToForm(entry: LedgerEntry): EntryFormData {
@@ -155,6 +177,7 @@ function entryToForm(entry: LedgerEntry): EntryFormData {
     description: entry.description,
     paymentMethodId: entry.paymentMethodId ?? "",
     notes: entry.notes ?? "",
+    currency: entry.currency ?? effectiveCurrency(),
   };
 }
 
@@ -196,6 +219,7 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
       categoryId: form.categoryId || undefined,
       paymentMethodId: form.paymentMethodId || undefined,
       notes: form.notes.trim() || undefined,
+      currency: form.currency,
     };
 
     setSaving(true);
@@ -239,9 +263,18 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
 
         <div className="ledger-form-field">
           <label className="ledger-form-label" htmlFor="entry-amount">금액 *</label>
-          <input id="entry-amount" type="number" className="ledger-form-input"
-            placeholder="0" min="1" step="1"
-            value={form.amount} onChange={(e) => set("amount", e.target.value)} required />
+          <div className="ledger-amount-row">
+            <input id="entry-amount" type="number" className="ledger-form-input"
+              placeholder="0" min="0.01" step={form.currency === "KRW" || form.currency === "JPY" ? "1" : "0.01"}
+              value={form.amount} onChange={(e) => set("amount", e.target.value)} required />
+            <select aria-label="통화" className="ledger-form-input ledger-currency-select"
+              value={form.currency} onChange={(e) => set("currency", e.target.value)}>
+              {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          {editing && isSubscriptionLink(editing) && (
+            <p className="ledger-form-hint">구독 결제와 연결된 거래입니다. 금액을 고쳐도 구독 쪽 결제 기록은 그대로입니다.</p>
+          )}
         </div>
 
         <div className="ledger-form-field">
@@ -747,21 +780,44 @@ function SummaryCards({ summary, loading }: SummaryCardsProps) {
   const income = summary?.totalIncome ?? 0;
   const expense = summary?.totalExpense ?? 0;
   const balance = summary?.balance ?? 0;
+  const cur = summary?.currency;
+  const conversions = summary?.conversions ?? [];
+  const unconverted = summary?.unconverted ?? [];
+  const rate = (n: number) => formatNumber(Math.round(n * 100) / 100);
   return (
-    <div className="ledger-summary-row">
-      <div className="ledger-summary-card income">
-        <p className="ledger-summary-label">수입</p>
-        <p className="ledger-summary-value">{formatCurrency(income)}</p>
+    <>
+      <div className="ledger-summary-row">
+        <div className="ledger-summary-card income">
+          <p className="ledger-summary-label">수입</p>
+          <p className="ledger-summary-value">{formatMoney(income, cur)}</p>
+        </div>
+        <div className="ledger-summary-card expense">
+          <p className="ledger-summary-label">지출</p>
+          <p className="ledger-summary-value">{formatMoney(expense, cur)}</p>
+        </div>
+        <div className={`ledger-summary-card balance ${balance >= 0 ? "positive" : "negative"}`}>
+          <p className="ledger-summary-label">잔액</p>
+          <p className="ledger-summary-value">{balance >= 0 ? "+" : ""}{formatMoney(balance, cur)}</p>
+        </div>
       </div>
-      <div className="ledger-summary-card expense">
-        <p className="ledger-summary-label">지출</p>
-        <p className="ledger-summary-value">{formatCurrency(expense)}</p>
-      </div>
-      <div className={`ledger-summary-card balance ${balance >= 0 ? "positive" : "negative"}`}>
-        <p className="ledger-summary-label">잔액</p>
-        <p className="ledger-summary-value">{balance >= 0 ? "+" : ""}{formatCurrency(balance)}</p>
-      </div>
-    </div>
+      {(conversions.length > 0 || unconverted.length > 0) && (
+        <div className="ledger-fx-note">
+          {conversions.map((c) => (
+            <span key={c.from}>
+              {c.from} {c.count}건을 거래일 환율로 {c.to} 환산 (1 {c.from} = {rate(c.minRate)}
+              {c.maxRate !== c.minRate ? `~${rate(c.maxRate)}` : ""} {c.to}, {c.fromDate}
+              {c.toDate !== c.fromDate ? `~${c.toDate}` : ""} 기준, ECB)
+            </span>
+          ))}
+          {unconverted.map((u) => (
+            <span key={u.currency} className="warn">
+              {u.currency} {u.count}건은 환율을 받지 못해 합계에 넣지 않았습니다
+              (지출 {formatMoney(u.expense, u.currency)}{u.income ? ` · 수입 ${formatMoney(u.income, u.currency)}` : ""})
+            </span>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1127,8 +1183,14 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
         {/* 금액 + 날짜 */}
         <div className="ledger-panel-hero">
           <p className={`ledger-panel-amount ${entry.type}`}>
-            {formatAmount(entry.amount, entry.type)}
+            {formatAmount(entry.amount, entry.type, entry.currency)}
           </p>
+          {entry.converted && (
+            <p className="ledger-panel-date">
+              ≈ {formatMoney(entry.converted.amount, entry.converted.currency)} ({entry.converted.rateDate} 환율{" "}
+              {formatNumber(Math.round(entry.converted.rate * 100) / 100)})
+            </p>
+          )}
           <p className="ledger-panel-date">{formatDate(entry.date)}</p>
         </div>
 
@@ -1138,6 +1200,16 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
             <dt>내용</dt>
             <dd>{entry.description || "—"}</dd>
           </div>
+
+          {(isSubscriptionLink(entry) || entry.importKey) && (
+            <div className="ledger-panel-dl-row">
+              <dt>연결</dt>
+              <dd>
+                {isSubscriptionLink(entry) && <span className="ledger-link-badge">구독 결제</span>}
+                {entry.importKey && <span className="ledger-link-badge muted">CSV에서 가져옴</span>}
+              </dd>
+            </div>
+          )}
 
           {entry.categoryName && (
             <div className="ledger-panel-dl-row">
@@ -1260,6 +1332,7 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
 interface ImportMapping {
   dateCol: string;
   amountCol: string;
+  outAmountCol?: string;
   typeCol?: string;
   incomeValues?: string[];
   fixedType?: EntryType;
@@ -1268,14 +1341,38 @@ interface ImportMapping {
   paymentMethodCol?: string;
   notesCol?: string;
   amountSignDeterminesType?: boolean;
+  currency?: string;
+}
+
+type ImportAction = "new" | "skip" | "link";
+
+interface ImportCandidate {
+  id: string;
+  kind: "entry" | "subscription";
+  entryId: string | null;
+  sourceKey: string | null;
+  serviceName: string | null;
+  occurrenceStatus: string | null;
+  date: string;
+  amount: number;
+  currency: string;
+  description: string;
+  score: number;
+  reasons: string[];
 }
 
 interface ImportPreviewRow {
   rowIndex: number;
   raw: Record<string, string>;
+  importKey: string;
+  status: "new" | "imported" | "candidate";
+  candidates: ImportCandidate[];
+  defaultAction: ImportAction;
+  defaultTarget: string | null;
   mapped: {
     date?: string;
     amount?: number;
+    currency?: string;
     type?: EntryType;
     description?: string;
     categoryName?: string;
@@ -1291,12 +1388,38 @@ interface ImportPreviewResult {
   totalRows: number;
   duplicateCount: number;
   errorCount: number;
+  importedCount: number;
+  candidateCount: number;
+  subscriptionMatchCount: number;
 }
 
 interface ImportCommitResult {
   inserted: number;
   skippedDuplicates: number;
+  linked: number;
+  subscriptionMatched: number;
+  skipped: number;
   errors: number;
+}
+
+interface RowChoice {
+  action: ImportAction;
+  target: string | null;
+}
+
+const ACTION_LABELS: Record<ImportAction, string> = { new: "새 거래로", link: "연결", skip: "건너뛰기" };
+
+function candidateLabel(c: ImportCandidate): string {
+  const what = c.kind === "subscription"
+    ? `구독 ${c.serviceName ?? ""} ${c.occurrenceStatus === "paid" ? "(결제됨)" : "(예정)"}`
+    : `기존 거래 "${c.description || "—"}"`;
+  return `${what} · ${c.date} · ${formatMoney(c.amount, c.currency)}`;
+}
+
+// 헤더에는 ISO-8859-1 글자만 넣을 수 있어 한글 열 이름이 든 매핑은 encodeURIComponent 로 보낸다
+// (단계 14 전에는 JSON 그대로 넣어서 한글 열 이름 파일의 "가져오기"가 브라우저에서 실패했음)
+function headerJson(value: unknown): string {
+  return encodeURIComponent(JSON.stringify(value));
 }
 
 // ── CSV 가져오기 모달 ─────────────────────────────────────────
@@ -1315,7 +1438,9 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
   const [fileName, setFileName] = useState("");
   const [preview, setPreview] = useState<ImportPreviewResult | null>(null);
   const [mapping, setMapping] = useState<ImportMapping | null>(null);
-  const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const [currency, setCurrency] = useState<string>(() => effectiveCurrency());
+  const [choices, setChoices] = useState<Record<number, RowChoice>>({});
+  const [onlyReview, setOnlyReview] = useState(false);
   const [commitResult, setCommitResult] = useState<ImportCommitResult | null>(null);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1324,6 +1449,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
     setFileName(file.name);
     const buf = await file.arrayBuffer();
     setFileBuffer(buf);
+    setMapping(null); // 다른 파일이면 열을 다시 감지
     setError(null);
   };
 
@@ -1333,8 +1459,8 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
     setError(null);
     try {
       const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
-      if (mapping) headers["X-Override-Mapping"] = JSON.stringify(mapping);
-      const res = await apiFetchRaw("/api/ledger/import/preview", {
+      if (mapping) headers["X-Override-Mapping"] = headerJson({ ...mapping, currency });
+      const res = await apiFetchRaw(`/api/ledger/import/preview?currency=${currency}`, {
         method: "POST",
         headers,
         body: fileBuffer,
@@ -1343,6 +1469,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
       if (!json.success) throw new Error(String(json.error ?? "미리보기 실패"));
       setPreview(json.data!);
       setMapping(json.data!.detectedMapping);
+      setChoices({});
       setStep("preview");
     } catch (err) {
       setError((err as Error).message);
@@ -1351,16 +1478,45 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
     }
   };
 
+  const choiceOf = (row: ImportPreviewRow): RowChoice =>
+    choices[row.rowIndex] ?? { action: row.defaultAction, target: row.defaultTarget };
+
+  // 한 거래(후보)에는 한 줄만 연결할 수 있다 — 서버도 막지만 화면에서 먼저 알려 준다
+  const usedTargets = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of preview?.rows ?? []) {
+      const c = choices[r.rowIndex] ?? { action: r.defaultAction, target: r.defaultTarget };
+      if (c.action === "link" && c.target) m.set(c.target, (m.get(c.target) ?? 0) + 1);
+    }
+    return m;
+  }, [preview, choices]);
+  const conflict = [...usedTargets.values()].some((n) => n > 1);
+
+  const setChoice = (row: ImportPreviewRow, value: string) => {
+    const next: RowChoice = value === "new" || value === "skip"
+      ? { action: value, target: null }
+      : { action: "link", target: value };
+    setChoices((prev) => ({ ...prev, [row.rowIndex]: next }));
+  };
+
   const handleCommit = async () => {
-    if (!fileBuffer || !mapping) return;
+    if (!fileBuffer || !mapping || !preview) return;
+    if (conflict) { setError("같은 거래에 두 줄 이상을 연결했습니다. 한 줄만 연결해 주세요."); return; }
     setLoading(true);
     setError(null);
     try {
+      // 기본값과 다르게 고른 줄만 보낸다 (헤더 크기)
+      const decisions = preview.rows
+        .filter((r) => {
+          const c = choices[r.rowIndex];
+          return c && (c.action !== r.defaultAction || c.target !== r.defaultTarget);
+        })
+        .map((r) => ({ rowIndex: r.rowIndex, action: choices[r.rowIndex]!.action, ...(choices[r.rowIndex]!.target ? { target: choices[r.rowIndex]!.target } : {}) }));
       const res = await apiFetchRaw("/api/ledger/import/commit", {
         method: "POST",
         headers: {
           "Content-Type": "application/octet-stream",
-          "X-Import-Mapping": JSON.stringify({ mapping, skipDuplicates }),
+          "X-Import-Mapping": headerJson({ mapping: { ...mapping, currency }, skipDuplicates: true, decisions }),
         },
         body: fileBuffer,
       });
@@ -1380,6 +1536,19 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
     setMapping((prev) => prev ? { ...prev, [field]: value || undefined } : prev);
   };
 
+  const rows = preview ? (onlyReview ? preview.rows.filter((r) => r.status === "candidate") : preview.rows) : [];
+  const counts = useMemo(() => {
+    let create = 0, link = 0, skip = 0;
+    for (const r of preview?.rows ?? []) {
+      if (r.parseError || r.status === "imported") continue;
+      const c = choices[r.rowIndex] ?? { action: r.defaultAction, target: r.defaultTarget };
+      if (c.action === "new") create++;
+      else if (c.action === "link") link++;
+      else skip++;
+    }
+    return { create, link, skip };
+  }, [preview, choices]);
+
   return (
     <Modal open onClose={onClose} title="CSV 가져오기" size="lg">
       {error && <Alert variant="error" onClose={() => setError(null)}>{error}</Alert>}
@@ -1388,7 +1557,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
         <div className="csv-import-upload">
           <p className="csv-import-desc">
             국내 은행·카드사 CSV 파일을 업로드하면 열을 자동으로 감지합니다.
-            UTF-8, EUC-KR 모두 지원합니다.
+            UTF-8, EUC-KR 모두 지원합니다. 같은 파일을 다시 넣어도 이미 가져온 줄은 다시 만들지 않습니다.
           </p>
           <label className="csv-import-file-label">
             <span>{fileName || "파일 선택 (CSV)"}</span>
@@ -1399,6 +1568,12 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
               onChange={(e) => { void handleFileChange(e); }}
             />
           </label>
+          <div className="csv-mapping-row">
+            <label htmlFor="csv-currency">파일 통화</label>
+            <select id="csv-currency" className="csv-mapping-select" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+              {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
           <div className="csv-import-actions">
             <Button variant="secondary" onClick={onClose}>취소</Button>
             <Button variant="primary" loading={loading} disabled={!fileBuffer || loading}
@@ -1413,17 +1588,23 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
         <div className="csv-import-preview">
           <div className="csv-import-stats">
             <span>전체 {preview.totalRows}행</span>
-            <span className="warn">중복 {preview.duplicateCount}건</span>
+            {preview.importedCount > 0 && <span>이미 가져옴 {preview.importedCount}건</span>}
+            {preview.candidateCount > 0 && <span className="warn">확인할 줄 {preview.candidateCount}건</span>}
+            {preview.subscriptionMatchCount > 0 && <span className="ok">구독 결제와 맞음 {preview.subscriptionMatchCount}건</span>}
             {preview.errorCount > 0 && <span className="err">파싱 오류 {preview.errorCount}건</span>}
           </div>
+          <p className="csv-import-desc">
+            금액·날짜가 비슷한 거래가 있으면 &quot;확인&quot;으로 보입니다. 내용까지 같거나 구독 이름이 맞으면 연결이 기본이고,
+            그렇지 않으면 새 거래가 기본입니다 (같은 금액·날짜라도 자동으로 합치지 않음). 줄마다 바꿀 수 있습니다.
+          </p>
 
           <details className="csv-mapping-details">
-            <summary>열 매핑 설정</summary>
+            <summary>열 매핑·통화 설정</summary>
             <div className="csv-mapping-grid">
-              {(["dateCol", "amountCol", "descriptionCol", "typeCol", "categoryCol", "paymentMethodCol"] as const).map((field) => {
+              {(["dateCol", "amountCol", "outAmountCol", "descriptionCol", "typeCol", "categoryCol", "paymentMethodCol"] as const).map((field) => {
                 const labels: Record<string, string> = {
-                  dateCol: "날짜 열 *", amountCol: "금액 열 *", descriptionCol: "내용 열",
-                  typeCol: "구분 열", categoryCol: "카테고리 열", paymentMethodCol: "수단 열",
+                  dateCol: "날짜 열 *", amountCol: mapping.outAmountCol ? "입금 열 *" : "금액 열 *", outAmountCol: "출금 열",
+                  descriptionCol: "내용 열", typeCol: "구분 열", categoryCol: "카테고리 열", paymentMethodCol: "수단 열",
                 };
                 return (
                   <div key={field} className="csv-mapping-row">
@@ -1454,12 +1635,25 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
                   <option value="income">수입</option>
                 </select>
               </div>
+              <div className="csv-mapping-row">
+                <label>파일 통화</label>
+                <select className="csv-mapping-select" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                  {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
             </div>
             <Button variant="secondary" size="sm" loading={loading}
               onClick={() => { void handlePreview(); }}>
               다시 분석
             </Button>
           </details>
+
+          {preview.candidateCount > 0 && (
+            <label className="csv-skip-dup-label">
+              <input type="checkbox" checked={onlyReview} onChange={(e) => setOnlyReview(e.target.checked)} />
+              확인할 줄만 보기
+            </label>
+          )}
 
           <div className="csv-preview-table-wrap">
             <table className="csv-preview-table">
@@ -1468,42 +1662,71 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
                   <th>#</th>
                   <th>날짜</th>
                   <th>금액</th>
-                  <th>구분</th>
                   <th>내용</th>
-                  <th>상태</th>
+                  <th>상태 · 처리</th>
                 </tr>
               </thead>
               <tbody>
-                {preview.rows.slice(0, 50).map((row) => (
-                  <tr key={row.rowIndex}
-                    className={row.parseError ? "csv-row-error" : row.duplicate ? "csv-row-dup" : ""}>
-                    <td>{row.rowIndex + 1}</td>
-                    <td>{row.mapped.date ?? "—"}</td>
-                    <td>{row.mapped.amount != null ? formatCurrency(row.mapped.amount) : "—"}</td>
-                    <td>{row.mapped.type === "income" ? "수입" : row.mapped.type === "expense" ? "지출" : "—"}</td>
-                    <td>{row.mapped.description ?? "—"}</td>
-                    <td>{row.parseError ? `오류: ${row.parseError}` : row.duplicate ? "중복" : "정상"}</td>
-                  </tr>
-                ))}
+                {rows.slice(0, 200).map((row) => {
+                  const c = choiceOf(row);
+                  const selectValue = c.action === "link" && c.target ? c.target : c.action;
+                  const dup = c.action === "link" && c.target ? (usedTargets.get(c.target) ?? 0) > 1 : false;
+                  return (
+                    <tr key={row.rowIndex}
+                      className={row.parseError ? "csv-row-error" : row.status === "imported" ? "csv-row-dup" : row.status === "candidate" ? "csv-row-candidate" : ""}>
+                      <td>{row.rowIndex + 1}</td>
+                      <td>{row.mapped.date ?? "—"}</td>
+                      <td className={`csv-amount ${row.mapped.type ?? ""}`}>
+                        {row.mapped.amount != null ? formatAmount(row.mapped.amount, row.mapped.type ?? "expense", row.mapped.currency ?? currency) : "—"}
+                      </td>
+                      <td>{row.mapped.description ?? "—"}</td>
+                      <td className="csv-row-action">
+                        {row.parseError ? (
+                          <span className="err">오류: {row.parseError}</span>
+                        ) : row.status === "imported" ? (
+                          <span className="csv-status">이미 가져옴</span>
+                        ) : (
+                          <>
+                            {row.status === "candidate" && <span className="csv-status warn">비슷한 거래 {row.candidates.length}건</span>}
+                            <select
+                              aria-label={`${row.rowIndex + 1}행 처리`}
+                              className={`csv-mapping-select${dup ? " invalid" : ""}`}
+                              value={selectValue}
+                              onChange={(e) => setChoice(row, e.target.value)}
+                            >
+                              <option value="new">{ACTION_LABELS.new}</option>
+                              {row.candidates.map((cand) => (
+                                <option key={cand.id} value={cand.id}>연결: {candidateLabel(cand)}</option>
+                              ))}
+                              <option value="skip">{ACTION_LABELS.skip}</option>
+                            </select>
+                            {c.action === "link" && c.target && (
+                              <span className="csv-reasons">
+                                {row.candidates.find((x) => x.id === c.target)?.reasons.join(" · ")}
+                              </span>
+                            )}
+                            {dup && <span className="err">다른 줄도 이 거래에 연결함</span>}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-            {preview.rows.length > 50 && (
-              <p className="csv-preview-more">... 외 {preview.rows.length - 50}행</p>
+            {rows.length > 200 && (
+              <p className="csv-preview-more">... 외 {rows.length - 200}행 (기본 처리대로 가져옵니다)</p>
             )}
           </div>
 
-          <label className="csv-skip-dup-label">
-            <input
-              type="checkbox"
-              checked={skipDuplicates}
-              onChange={(e) => setSkipDuplicates(e.target.checked)}
-            />
-            중복 건너뛰기
-          </label>
+          <p className="csv-import-desc">
+            새로 만듦 {counts.create}건 · 기존 거래·구독 결제에 연결 {counts.link}건 · 건너뜀 {counts.skip}건
+            {preview.importedCount > 0 && ` · 이미 가져옴 ${preview.importedCount}건`}
+          </p>
 
           <div className="csv-import-actions">
             <Button variant="secondary" onClick={() => setStep("upload")}>다시 선택</Button>
-            <Button variant="primary" loading={loading} disabled={loading}
+            <Button variant="primary" loading={loading} disabled={loading || conflict}
               onClick={() => { void handleCommit(); }}>
               가져오기
             </Button>
@@ -1516,7 +1739,9 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
           <p className="csv-done-title">가져오기 완료</p>
           <dl className="csv-done-stats">
             <div><dt>추가됨</dt><dd>{commitResult.inserted}건</dd></div>
-            <div><dt>중복 건너뜀</dt><dd>{commitResult.skippedDuplicates}건</dd></div>
+            <div><dt>기존 거래에 연결</dt><dd>{commitResult.linked}건</dd></div>
+            {commitResult.subscriptionMatched > 0 && <div><dt>구독 결제와 맞춤</dt><dd>{commitResult.subscriptionMatched}건</dd></div>}
+            <div><dt>이미 가져옴·건너뜀</dt><dd>{commitResult.skippedDuplicates - commitResult.linked + commitResult.skipped}건</dd></div>
             {commitResult.errors > 0 && <div><dt>오류</dt><dd>{commitResult.errors}건</dd></div>}
           </dl>
           <div className="csv-import-actions">
@@ -1532,7 +1757,8 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
 
 export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) {
   // 표시 설정(통화·시간대·언어)이 바뀌면 다시 그린다
-  useDisplayPrefs();
+  // 표시 통화가 바뀌면 목록·합계를 그 통화로 다시 받는다
+  const displayCurrency = effectiveCurrency(useDisplayPrefs());
   const [year, setYear] = useState(() => getCurrentYearMonth().year);
   const [month, setMonth] = useState(() => getCurrentYearMonth().month);
   const [filterType, setFilterType] = useState<"all" | EntryType>("all");
@@ -1586,6 +1812,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
         limit: String(PAGE_SIZE),
       });
       if (filterType !== "all") params.set("type", filterType);
+      params.set("currency", displayCurrency);
       const data = await apiFetch<{ items: LedgerEntry[]; total: number }>(
         `/api/ledger/entries?${params}`,
       );
@@ -1596,7 +1823,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
     } finally {
       setLoadingEntries(false);
     }
-  }, [year, month, page, filterType]);
+  }, [year, month, page, filterType, displayCurrency]);
 
   // ── 요약 로드 ────────────────────────────────────────────────
 
@@ -1604,7 +1831,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
     setLoadingSummary(true);
     try {
       const data = await apiFetch<{ summary: LedgerSummary }>(
-        `/api/ledger/summary?year=${year}&month=${month}`,
+        `/api/ledger/summary?year=${year}&month=${month}&currency=${displayCurrency}`,
       );
       setSummary(data.summary);
     } catch {
@@ -1612,7 +1839,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
     } finally {
       setLoadingSummary(false);
     }
-  }, [year, month]);
+  }, [year, month, displayCurrency]);
 
   // 월/필터 변경 시 페이지 초기화
   useEffect(() => { setPage(1); }, [year, month, filterType]);
@@ -1722,7 +1949,10 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
       key: "description",
       label: "내용",
       render: (_v, row) => (
-        <span className="ledger-cell-desc">{(row.description as string) || "—"}</span>
+        <span className="ledger-cell-desc">
+          {(row.description as string) || "—"}
+          {isSubscriptionLink(row as unknown as LedgerEntry) && <span className="ledger-link-badge" title="구독 결제와 연결된 거래">구독</span>}
+        </span>
       ),
     },
     {
@@ -1739,11 +1969,19 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
       sortable: true,
       width: "130px",
       align: "right",
-      render: (_v, row) => (
-        <span className={`ledger-cell-amount ${row.type as string}`}>
-          {formatAmount(row.amount as number, row.type as EntryType)}
-        </span>
-      ),
+      render: (_v, row) => {
+        const e = row as unknown as LedgerEntry;
+        return (
+          <span className={`ledger-cell-amount ${e.type}`}>
+            {formatAmount(e.amount, e.type, e.currency)}
+            {e.converted && (
+              <span className="ledger-cell-converted" title={`${e.converted.rateDate} 환율 ${e.converted.rate}`}>
+                ≈ {formatMoney(e.converted.amount, e.converted.currency)}
+              </span>
+            )}
+          </span>
+        );
+      },
     },
     {
       key: "id",

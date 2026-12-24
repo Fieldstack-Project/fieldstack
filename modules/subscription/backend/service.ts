@@ -10,12 +10,24 @@ import type {
   HistoryEvent,
   HistoryEventType,
   StatusHistoryEntry,
+  Subscription,
   SubscriptionCurrency,
   SubscriptionNote,
   SubscriptionStatus,
   SubscriptionSummary,
   UpdateSubscriptionDto,
 } from '../types/index.js';
+import {
+  activeWindows,
+  addDays,
+  diffDays,
+  dueDatesBetween,
+  isValidTimezone,
+  occurrences,
+  serverTimezone,
+  todayIn,
+  type ScheduleInput,
+} from './schedule.js';
 
 // ── 날짜 유틸 ────────────────────────────────────────────────────
 
@@ -87,8 +99,22 @@ function daysInMonth(year: number, month: number): number {
 
 // ── SubscriptionService ───────────────────────────────────────────
 
+/** 환율 환산 (Core services.exchangeRates — 덕 타이핑) */
+export interface RatesLike {
+  convert(
+    amount: number,
+    from: string,
+    to: string,
+    date?: string | null,
+  ): Promise<{ amount: number; currency: string; quote: { rate: number; rateDate: string; source: string } }>;
+}
+
 export class SubscriptionService {
-  constructor(private readonly db: DbProvider) {}
+  constructor(
+    private readonly db: DbProvider,
+    /** 사용자 시간대 (Core services.prefs — 없으면 서버 시간대) */
+    private readonly tzOf?: (userId: string) => Promise<string | null>,
+  ) {}
 
   // ── 구독 CRUD ─────────────────────────────────────────────────
 
@@ -98,11 +124,11 @@ export class SubscriptionService {
 
     const startedAt = dto.startedAt ?? toDateString(new Date());
 
-    const rows = await this.db.query<Subscription>(
+    const rows = await this.db.query<Record<string, unknown>>(
       `INSERT INTO subscription_services
          (user_id, service_name, current_amount, currency, billing_cycle, billing_day,
-          started_at, next_payment_date, is_active, category, description, url, tags)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+          started_at, next_payment_date, is_active, category, description, url, tags, billing_timezone)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        RETURNING *`,
       [
         userId,
@@ -118,6 +144,7 @@ export class SubscriptionService {
         dto.description ?? null,
         dto.url ?? null,
         tags,
+        dto.billingTimezone ?? null,
       ],
     );
 
@@ -188,6 +215,7 @@ export class SubscriptionService {
          description       = COALESCE($12, description),
          url               = COALESCE($13, url),
          tags              = COALESCE($14, tags),
+         billing_timezone  = $15,
          updated_at        = NOW()
        WHERE id = $1 AND user_id = $2
        RETURNING *`,
@@ -206,6 +234,8 @@ export class SubscriptionService {
         dto.description ?? null,
         dto.url ?? null,
         tags ?? null,
+        // undefined → 그대로 / null → 사용자 시간대로 되돌림
+        dto.billingTimezone !== undefined ? dto.billingTimezone : existing.billingTimezone,
       ],
     );
 
@@ -329,99 +359,132 @@ export class SubscriptionService {
     return rows.length > 0;
   }
 
-  // ── 누적 결제 금액 ────────────────────────────────────────────
+  // ── 일정 계산용 입력 (가격 이력·해지/재개 포함) ──────────────────
 
-  async getCumulative(userId: string, id: string): Promise<CumulativeResult | null> {
+  async scheduleInput(sub: Subscription, history?: HistoryEvent[]): Promise<ScheduleInput> {
+    const all = history ?? (await this.getHistory(sub.id));
+    // 해지/재개는 두 곳에 남는다: 이력(price_history 의 cancelled/resumed — 화면이 직접 추가, 예전 기록은 여기만)과
+    // 상태 이력(subscription_status_history — PUT 으로 isActive 를 바꾸면 서버가 남김). 둘을 합치고 겹치는 것은 하나로.
+    // (단계 14 전에는 이력만 읽어서, 화면 밖에서 PUT 만 한 해지는 누적 비용에서 빠지지 않았음)
+    const seen = new Set<string>();
+    const statuses: ScheduleInput['statuses'] = [];
+    const push = (date: string, status: 'active' | 'cancelled') => {
+      const key = `${date}|${status}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      statuses.push({ date, status });
+    };
+    for (const h of all) {
+      if (h.eventType === 'cancelled' || h.eventType === 'resumed') push(h.effectiveDate, h.eventType === 'cancelled' ? 'cancelled' : 'active');
+    }
+    for (const st of await this.getStatusHistory(sub.id)) push(st.changedAt, st.status);
+    return {
+      billingDay: sub.billingDay,
+      billingCycle: sub.billingCycle,
+      startedAt: sub.startedAt,
+      nextPaymentDate: sub.nextPaymentDate,
+      isActive: sub.isActive,
+      cancelledAt: sub.cancelledAt,
+      currentAmount: sub.currentAmount,
+      currency: sub.currency,
+      prices: all
+        .filter((h) => (h.eventType === 'price_change' || h.eventType === 'plan_change') && h.amount !== null)
+        .map((h) => ({ effectiveDate: h.effectiveDate, amount: h.amount ?? 0, currency: h.currency ?? sub.currency })),
+      statuses,
+    };
+  }
+
+  /** 사용자 시간대 (개인 설정 → 서버) — 화면의 "오늘" */
+  async userZone(userId: string): Promise<string> {
+    const userTz = this.tzOf ? await this.tzOf(userId).catch(() => null) : null;
+    return isValidTimezone(userTz) ? userTz : serverTimezone();
+  }
+
+  /** 이 구독의 청구 시간대 (구독 → 사용자 → 서버) */
+  async billingZone(sub: Subscription): Promise<string> {
+    if (isValidTimezone(sub.billingTimezone)) return sub.billingTimezone;
+    const userTz = this.tzOf ? await this.tzOf(sub.userId).catch(() => null) : null;
+    return isValidTimezone(userTz) ? userTz : serverTimezone();
+  }
+
+  // ── 누적 결제 금액 ────────────────────────────────────────────
+  //
+  // "예상 누적": 시작일부터 오늘(청구 시간대)까지 일정상 결제됐어야 할 금액 (해지 기간 제외, 가격 이력 반영).
+  // "확인된 결제": 사용자가 결제됨을 누르거나 CSV 로 맞춘 결제만 (subscription_payments). 같은 결제는 한 줄뿐.
+
+  async getCumulative(userId: string, id: string, now = new Date()): Promise<CumulativeResult | null> {
     const sub = await this.findById(userId, id);
     if (!sub) return null;
 
     const allHistory = await this.getHistory(id);
-    const history = allHistory.filter(
-      (h) =>
-        (h.eventType === 'price_change' || h.eventType === 'plan_change') &&
-        h.amount !== null,
+    const input = await this.scheduleInput(sub, allHistory);
+    if (input.prices.length === 0) return null;
+
+    const today = todayIn(await this.billingZone(sub), now);
+    const occ = occurrences(input, sub.startedAt, today);
+    const windows = activeWindows(input);
+    const activeDays = windows.reduce((sum, w) => {
+      const end = w.to === null || w.to > today ? today : w.to;
+      return sum + Math.max(diffDays(w.from, end), 0);
+    }, 0);
+
+    const prices = [...input.prices].sort((a, b) => (a.effectiveDate < b.effectiveDate ? -1 : 1));
+    const periods: CumulativePeriod[] = prices.map((p, i) => {
+      const end = prices[i + 1]?.effectiveDate ?? null;
+      const inPeriod = occ.filter((o) => o.dueDate >= p.effectiveDate && (end === null || o.dueDate < end));
+      return {
+        effectiveDate: p.effectiveDate,
+        endDate: end,
+        amount: p.amount,
+        currency: p.currency as SubscriptionCurrency,
+        paymentCount: inPeriod.length,
+        periodTotal: inPeriod.reduce((s, o) => s + o.amount, 0),
+      };
+    });
+
+    const byCurrency = new Map<string, number>();
+    for (const o of occ) byCurrency.set(o.currency, (byCurrency.get(o.currency) ?? 0) + o.amount);
+    const totalSub = byCurrency.get(sub.currency) ?? 0;
+
+    const confirmedRows = await this.db.query<{ paid_amount: string | number | null; paid_currency: string | null }>(
+      `SELECT paid_amount, paid_currency FROM subscription_payments WHERE subscription_id = $1 AND status = $2`,
+      [id, 'paid'],
     );
-    if (history.length === 0) return null;
-
-    const startDate = parseLocalDate(sub.startedAt);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const daysSinceStart = Math.floor((today.getTime() - startDate.getTime()) / 86400000);
-
-    // 활성 기간 창 구성
-    // subscription_price_history의 cancelled/resumed 이벤트를 소스로 사용.
-    // subscription_status_history는 partial 데이터(최근 토글만 기록)일 수 있으므로
-    // 누적 계산에는 항상 완전한 이력을 보유한 price_history를 기준으로 함.
-    const statusEvents: StatusHistoryEntry[] = allHistory
-      .filter((h) => h.eventType === 'cancelled' || h.eventType === 'resumed')
-      .map((h) => ({
-        id: h.id,
-        subscriptionId: h.subscriptionId,
-        status: (h.eventType === 'cancelled' ? 'cancelled' : 'active') as SubscriptionStatus,
-        changedAt: h.effectiveDate,
-        reason: h.reason,
-        createdAt: h.createdAt,
-      }));
-
-    const activeWindows = buildActiveWindows(sub.startedAt, today, statusEvents);
-    const activeDays = activeWindows.reduce(
-      (sum, w) => sum + Math.floor((w.to.getTime() - w.from.getTime()) / 86400000),
-      0,
-    );
-
-    const periods: CumulativePeriod[] = [];
-    let totalKrw = 0;
-
-    for (let i = 0; i < history.length; i++) {
-      const h = history[i];
-      const periodStart = parseLocalDate(h.effectiveDate);
-      const periodEnd = history[i + 1] ? parseLocalDate(history[i + 1].effectiveDate) : today;
-
-      const paymentCount = countPaymentsInWindows(
-        sub.billingCycle,
-        sub.billingDay,
-        periodStart,
-        periodEnd,
-        activeWindows,
-      );
-      const periodTotal = paymentCount * (h.amount ?? 0);
-
-      periods.push({
-        effectiveDate: h.effectiveDate,
-        endDate: history[i + 1]?.effectiveDate ?? null,
-        amount: h.amount,
-        currency: h.currency,
-        paymentCount,
-        periodTotal,
-      });
-
-      totalKrw += periodTotal;
+    const confirmed = new Map<string, number>();
+    for (const r of confirmedRows) {
+      const c = r.paid_currency ?? sub.currency;
+      confirmed.set(c, (confirmed.get(c) ?? 0) + Number(r.paid_amount ?? 0));
     }
 
-    // 현재 가격 구간 누적
-    const lastPeriod = periods[periods.length - 1];
-    const currentPricePaid = lastPeriod?.periodTotal ?? 0;
-
+    const daysSinceStart = Math.max(diffDays(sub.startedAt, today), 0);
     const activeMonths = Math.max(activeDays / 30, 1);
-    const averageMonthly = Math.round(totalKrw / activeMonths);
+    const lastPeriod = periods[periods.length - 1];
 
     return {
       subscriptionId: id,
       currency: sub.currency,
-      totalPaid: Math.round(totalKrw),
-      currentPricePaid: Math.round(currentPricePaid),
-      priceChangeCount: Math.max(history.length - 1, 0),
-      averageMonthly,
+      totalPaid: Math.round(totalSub),
+      currentPricePaid: Math.round(lastPeriod?.periodTotal ?? 0),
+      priceChangeCount: Math.max(prices.length - 1, 0),
+      averageMonthly: Math.round(totalSub / activeMonths),
       daysSinceStart,
       activeDays,
       periods,
+      expectedCount: occ.length,
+      mixedCurrencies: byCurrency.size > 1,
+      expectedByCurrency: [...byCurrency].map(([currency, amount]) => ({ currency, amount })),
+      confirmedCount: confirmedRows.length,
+      confirmedByCurrency: [...confirmed].map(([currency, amount]) => ({ currency, amount })),
     };
   }
 
   // ── 요약 통계 ────────────────────────────────────────────────
+  //
+  // 월 합계는 원통화별로 더한 뒤, 표시 통화로 최신 환율 환산해서 합친다 (예전: 통화 상관없이 KRW 로 그냥 더함).
+  // 환산하지 못한 통화는 합계에 넣지 않고 unconverted 에 따로 둔다.
 
-  async getSummary(userId: string): Promise<SubscriptionSummary> {
+  async getSummary(userId: string, opts: { currency?: string; rates?: RatesLike } = {}): Promise<SubscriptionSummary> {
+    const target = (opts.currency ?? 'KRW').toUpperCase();
     const rows = await this.db.query<Record<string, unknown>>(
       `SELECT * FROM subscription_services WHERE user_id = $1`,
       [userId],
@@ -431,24 +494,46 @@ export class SubscriptionService {
     const active = subs.filter((s) => s.isActive);
     const inactive = subs.filter((s) => !s.isActive);
 
-    let totalMonthlyKrw = 0;
+    const monthlyBy = new Map<string, number>();
     for (const s of active) {
       const monthly = s.billingCycle === 'monthly' ? s.currentAmount : s.currentAmount / 12;
-      totalMonthlyKrw += monthly;
+      monthlyBy.set(s.currency, (monthlyBy.get(s.currency) ?? 0) + monthly);
+    }
+
+    let totalMonthly = 0;
+    const byCurrency: SubscriptionSummary['byCurrency'] = [];
+    const unconverted: SubscriptionSummary['unconverted'] = [];
+    for (const [currency, monthly] of monthlyBy) {
+      if (currency === target) {
+        totalMonthly += monthly;
+        byCurrency.push({ currency, monthly, converted: monthly, rate: 1, rateDate: null, source: 'same' });
+        continue;
+      }
+      try {
+        if (!opts.rates) throw new Error('환율 서비스 없음');
+        const c = await opts.rates.convert(monthly, currency, target, null);
+        totalMonthly += c.amount;
+        byCurrency.push({ currency, monthly, converted: c.amount, rate: c.quote.rate, rateDate: c.quote.rateDate, source: c.quote.source });
+      } catch {
+        unconverted.push({ currency, monthly });
+        byCurrency.push({ currency, monthly, converted: null, rate: null, rateDate: null, source: null });
+      }
     }
 
     // 가장 가까운 결제일
-    const sorted = [...active].sort(
-      (a, b) => parseLocalDate(a.nextPaymentDate).getTime() - parseLocalDate(b.nextPaymentDate).getTime(),
-    );
+    const sorted = [...active].sort((a, b) => (a.nextPaymentDate < b.nextPaymentDate ? -1 : a.nextPaymentDate > b.nextPaymentDate ? 1 : 0));
     const nextDate = sorted[0]?.nextPaymentDate ?? null;
-    const nextServices = nextDate
-      ? sorted.filter((s) => s.nextPaymentDate === nextDate).map((s) => s.serviceName)
-      : [];
+    const nextServices = nextDate ? sorted.filter((s) => s.nextPaymentDate === nextDate).map((s) => s.serviceName) : [];
+
+    const digits = target === 'KRW' || target === 'JPY' ? 0 : 2;
+    const round = (n: number) => Math.round(n * 10 ** digits) / 10 ** digits;
 
     return {
-      totalMonthlyKrw: Math.round(totalMonthlyKrw),
-      totalYearlyKrw: Math.round(totalMonthlyKrw * 12),
+      currency: target,
+      totalMonthly: round(totalMonthly),
+      totalYearly: round(totalMonthly * 12),
+      byCurrency,
+      unconverted,
       activeCount: active.length,
       inactiveCount: inactive.length,
       nextPaymentDate: nextDate,
@@ -456,23 +541,56 @@ export class SubscriptionService {
     };
   }
 
-  // ── 결제 예정 알림용: 오늘부터 days일 뒤까지 결제일인 켜진 구독 ──
+  // ── 결제 예정 알림용: 사용자 시간대의 오늘부터 days일 뒤까지 결제일인 켜진 구독 ──
   // (날짜는 문자열 YYYY-MM-DD 비교 — PostgreSQL DATE·SQLite TEXT 둘 다 같은 순서)
-  async findUpcoming(days: number, from = new Date()): Promise<Subscription[]> {
-    const start = toDateString(from);
-    const endDate = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
-    const end = toDateString(endDate);
+  // 사람마다 "오늘"이 다르므로 하루씩 넓게 가져온 뒤 사람별로 거른다.
+  async findUpcoming(days: number, from = new Date()): Promise<Array<Subscription & { daysLeft: number; userToday: string }>> {
+    const serverToday = todayIn(null, from);
     const rows = await this.db.query<Record<string, unknown>>(
       `SELECT * FROM subscription_services
        WHERE next_payment_date >= $1 AND next_payment_date <= $2 AND is_active = $3
        ORDER BY next_payment_date, service_name`,
-      [start, end, true],
+      [addDays(serverToday, -2), addDays(serverToday, days + 2), true],
     );
-    return rows.map((r) => this.mapRow(r));
+    const out: Array<Subscription & { daysLeft: number; userToday: string }> = [];
+    const tzCache = new Map<string, string | null>();
+    for (const r of rows) {
+      const sub = this.mapRow(r);
+      if (!tzCache.has(sub.userId)) tzCache.set(sub.userId, this.tzOf ? await this.tzOf(sub.userId).catch(() => null) : null);
+      const userToday = todayIn(tzCache.get(sub.userId), from);
+      const daysLeft = diffDays(userToday, sub.nextPaymentDate);
+      if (daysLeft >= 0 && daysLeft <= days) out.push({ ...sub, daysLeft, userToday });
+    }
+    return out;
   }
 
-  // ── 결제일 도래 구독 조회 (Scheduler용) ──────────────────────
+  // ── 다음 결제일 갱신 (Scheduler용) ────────────────────────────
+  //
+  // 예정일이 청구 시간대의 오늘보다 앞이면 다음 예정일로 옮긴다. **지출을 만들지 않는다** (결제 예정과 실제 지출 분리 —
+  // 실제 결제는 사용자가 "결제됨"을 누르거나 가계부 CSV 로 맞출 때만).
+  async advanceOverdue(now = new Date()): Promise<number> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM subscription_services WHERE is_active = $1 AND next_payment_date < $2`,
+      // 시간대가 서버보다 하루 앞선 사용자를 위해 하루 넓게 가져온 뒤 사람별로 판단
+      [true, addDays(todayIn(null, now), 2)],
+    );
+    let moved = 0;
+    for (const r of rows) {
+      const sub = this.mapRow(r);
+      const today = todayIn(await this.billingZone(sub), now);
+      if (sub.nextPaymentDate >= today) continue;
+      const next = dueDatesBetween(sub, today, addDays(today, 400))[0];
+      if (!next || next === sub.nextPaymentDate) continue;
+      await this.db.query(
+        `UPDATE subscription_services SET next_payment_date = $1, updated_at = $2 WHERE id = $3`,
+        [next, new Date().toISOString(), sub.id],
+      );
+      moved += 1;
+    }
+    return moved;
+  }
 
+  /** @deprecated 단계 14부터 쓰지 않음 (advanceOverdue). 예전 호출용으로 남김 */
   async findDueToday(): Promise<Subscription[]> {
     const today = toDateString(new Date());
     const rows = await this.db.query<Record<string, unknown>>(
@@ -483,7 +601,7 @@ export class SubscriptionService {
     return rows.map((r) => this.mapRow(r));
   }
 
-  /** 결제 처리 후 다음 결제일 갱신 */
+  /** 결제일 하나 앞으로 (예전 동작, 시험용) */
   async advanceNextPaymentDate(id: string): Promise<void> {
     const rows = await this.db.query<Record<string, unknown>>(
       `SELECT billing_day, billing_cycle, next_payment_date FROM subscription_services WHERE id = $1`,
@@ -544,6 +662,7 @@ export class SubscriptionService {
       billingDay: Number(r['billing_day']),
       startedAt: parseDateField(r['started_at']),
       nextPaymentDate: parseDateField(r['next_payment_date']),
+      billingTimezone: (r['billing_timezone'] as string | null | undefined) ?? null,
       isActive: Boolean(r['is_active']),
       cancelledAt: r['cancelled_at'] ? parseDateField(r['cancelled_at']) : null,
       category: (r['category'] as string) ?? null,
@@ -593,78 +712,4 @@ export class SubscriptionService {
       createdAt: r['created_at'] as string,
     };
   }
-}
-
-// ── 활성 기간 창 구성 ─────────────────────────────────────────────
-
-function buildActiveWindows(
-  startedAt: string,
-  today: Date,
-  statusHistory: StatusHistoryEntry[],
-): Array<{ from: Date; to: Date }> {
-  const windows: Array<{ from: Date; to: Date }> = [];
-
-  // 구독은 항상 startedAt부터 활성 상태로 시작
-  let windowStart: Date | null = parseLocalDate(startedAt);
-
-  for (const entry of statusHistory) {
-    const date = parseLocalDate(entry.changedAt);
-    if (entry.status === 'cancelled' && windowStart !== null) {
-      // 활성 구간 종료 (역순·중복 이벤트 방어: date가 windowStart보다 커야 유효)
-      if (date > windowStart) {
-        windows.push({ from: windowStart, to: date });
-      }
-      windowStart = null;
-    } else if (entry.status === 'active' && windowStart === null) {
-      // 비활성 구간 종료 → 새 활성 구간 시작
-      windowStart = date;
-    }
-    // 이미 같은 상태인 중복 이벤트는 무시
-  }
-
-  if (windowStart !== null) {
-    windows.push({ from: windowStart, to: today });
-  }
-
-  return windows;
-}
-
-function countPaymentsInWindows(
-  cycle: BillingCycle,
-  billingDay: number,
-  periodStart: Date,
-  periodEnd: Date,
-  activeWindows: Array<{ from: Date; to: Date }>,
-): number {
-  let count = 0;
-  for (const window of activeWindows) {
-    const from = new Date(Math.max(periodStart.getTime(), window.from.getTime()));
-    const to = new Date(Math.min(periodEnd.getTime(), window.to.getTime()));
-    if (from < to) {
-      count += countPayments(cycle, billingDay, from, to);
-    }
-  }
-  return count;
-}
-
-// ── 결제 횟수 계산 ────────────────────────────────────────────────
-
-function countPayments(
-  cycle: BillingCycle,
-  billingDay: number,
-  from: Date,
-  to: Date,
-): number {
-  let count = 0;
-  const cursor = new Date(from.getFullYear(), from.getMonth(), billingDay);
-
-  while (cursor <= to) {
-    if (cursor >= from) count++;
-    if (cycle === 'monthly') {
-      cursor.setMonth(cursor.getMonth() + 1);
-    } else {
-      cursor.setFullYear(cursor.getFullYear() + 1);
-    }
-  }
-  return count;
 }

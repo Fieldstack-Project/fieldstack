@@ -1,13 +1,34 @@
 import express, { Router } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 
-import type { SubscriptionService } from './service.js';
+import { PaymentError, type PaymentService } from './payments.js';
+import type { RatesLike, SubscriptionService } from './service.js';
 import {
+  confirmPaymentSchema,
   createHistoryEventSchema,
   createNoteSchema,
   createSubscriptionSchema,
+  dueDateSchema,
+  monthQuerySchema,
+  rangeQuerySchema,
   updateSubscriptionSchema,
 } from './validation.js';
+
+/** express 5 형식에서 경로 값은 string | string[] — 하나로 */
+function param(req: Request, name: string): string {
+  const v = (req.params as Record<string, string | string[] | undefined>)[name];
+  return Array.isArray(v) ? v[0] ?? '' : v ?? '';
+}
+
+function sendPaymentError(res: Response, err: unknown): void {
+  if (err instanceof PaymentError) {
+    res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    return;
+  }
+  res.status(500).json({ success: false, error: 'Internal server error' });
+}
+
+const CURRENCY_QUERY = new Set(['KRW', 'USD', 'EUR', 'JPY', 'GBP']);
 import { ImportFileError, parseSubscriptionFile } from './file-import.js';
 
 /** 지원하지 않는 형식·깨진 파일은 400, 그 밖의 오류는 500 */
@@ -52,6 +73,7 @@ export function createSubscriptionRouter(
   service: SubscriptionService,
   jwtManager: JwtManager,
   onImported?: ImportResultHook,
+  extras: { payments?: PaymentService; rates?: RatesLike } = {},
 ): Router {
   const router = Router();
   const auth = makeAuth(jwtManager);
@@ -87,7 +109,7 @@ export function createSubscriptionRouter(
   router.get('/services/:id', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const sub = await service.findById(userId, req.params['id']);
+      const sub = await service.findById(userId, param(req, 'id'));
       if (!sub) { res.status(404).json({ success: false, error: 'Not found' }); return; }
       res.json({ success: true, data: sub });
     } catch {
@@ -103,7 +125,7 @@ export function createSubscriptionRouter(
         res.status(400).json({ success: false, error: parsed.error.message });
         return;
       }
-      const sub = await service.update(userId, req.params['id'], parsed.data);
+      const sub = await service.update(userId, param(req, 'id'), parsed.data);
       if (!sub) { res.status(404).json({ success: false, error: 'Not found' }); return; }
       res.json({ success: true, data: sub });
     } catch {
@@ -114,7 +136,7 @@ export function createSubscriptionRouter(
   router.delete('/services/:id', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const ok = await service.delete(userId, req.params['id']);
+      const ok = await service.delete(userId, param(req, 'id'));
       if (!ok) { res.status(404).json({ success: false, error: 'Not found' }); return; }
       res.json({ success: true });
     } catch {
@@ -126,7 +148,8 @@ export function createSubscriptionRouter(
   router.get('/summary', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const summary = await service.getSummary(userId);
+      const q = String(req.query['currency'] ?? '').toUpperCase();
+      const summary = await service.getSummary(userId, { currency: CURRENCY_QUERY.has(q) ? q : 'KRW', rates: extras.rates });
       res.json({ success: true, data: summary });
     } catch {
       res.status(500).json({ success: false, error: 'Internal server error' });
@@ -142,7 +165,7 @@ export function createSubscriptionRouter(
         res.status(400).json({ success: false, error: parsed.error.message });
         return;
       }
-      const event = await service.addHistoryEvent(userId, req.params['id'], parsed.data);
+      const event = await service.addHistoryEvent(userId, param(req, 'id'), parsed.data);
       res.status(201).json({ success: true, data: event });
     } catch (err) {
       const isForbidden = err instanceof Error && err.message === 'Forbidden';
@@ -153,7 +176,7 @@ export function createSubscriptionRouter(
   router.delete('/services/:id/history/:historyId', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const ok = await service.deleteHistoryEvent(userId, req.params['id'], req.params['historyId']);
+      const ok = await service.deleteHistoryEvent(userId, param(req, 'id'), param(req, 'historyId'));
       if (!ok) { res.status(404).json({ success: false, error: 'Not found' }); return; }
       res.json({ success: true });
     } catch (err) {
@@ -165,9 +188,9 @@ export function createSubscriptionRouter(
   router.get('/services/:id/history', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const sub = await service.findById(userId, req.params['id']);
+      const sub = await service.findById(userId, param(req, 'id'));
       if (!sub) { res.status(404).json({ success: false, error: 'Not found' }); return; }
-      const history = await service.getHistory(req.params['id']);
+      const history = await service.getHistory(param(req, 'id'));
       res.json({ success: true, data: history });
     } catch {
       res.status(500).json({ success: false, error: 'Internal server error' });
@@ -178,9 +201,9 @@ export function createSubscriptionRouter(
   router.get('/services/:id/notes', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const sub = await service.findById(userId, req.params['id']);
+      const sub = await service.findById(userId, param(req, 'id'));
       if (!sub) { res.status(404).json({ success: false, error: 'Not found' }); return; }
-      const notes = await service.getNotes(req.params['id']);
+      const notes = await service.getNotes(param(req, 'id'));
       res.json({ success: true, data: notes });
     } catch {
       res.status(500).json({ success: false, error: 'Internal server error' });
@@ -190,14 +213,14 @@ export function createSubscriptionRouter(
   router.post('/services/:id/notes', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const sub = await service.findById(userId, req.params['id']);
+      const sub = await service.findById(userId, param(req, 'id'));
       if (!sub) { res.status(404).json({ success: false, error: 'Not found' }); return; }
       const parsed = createNoteSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ success: false, error: parsed.error.message });
         return;
       }
-      const note = await service.addNote(req.params['id'], parsed.data);
+      const note = await service.addNote(param(req, 'id'), parsed.data);
       res.status(201).json({ success: true, data: note });
     } catch {
       res.status(500).json({ success: false, error: 'Internal server error' });
@@ -207,9 +230,9 @@ export function createSubscriptionRouter(
   router.delete('/services/:id/notes/:noteId', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const sub = await service.findById(userId, req.params['id']);
+      const sub = await service.findById(userId, param(req, 'id'));
       if (!sub) { res.status(404).json({ success: false, error: 'Not found' }); return; }
-      const ok = await service.deleteNote(req.params['id'], req.params['noteId']);
+      const ok = await service.deleteNote(param(req, 'id'), param(req, 'noteId'));
       if (!ok) { res.status(404).json({ success: false, error: 'Not found' }); return; }
       res.json({ success: true });
     } catch {
@@ -221,9 +244,9 @@ export function createSubscriptionRouter(
   router.get('/services/:id/status-history', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const sub = await service.findById(userId, req.params['id']);
+      const sub = await service.findById(userId, param(req, 'id'));
       if (!sub) { res.status(404).json({ success: false, error: 'Not found' }); return; }
-      const history = await service.getStatusHistory(req.params['id']);
+      const history = await service.getStatusHistory(param(req, 'id'));
       res.json({ success: true, data: history });
     } catch {
       res.status(500).json({ success: false, error: 'Internal server error' });
@@ -234,13 +257,85 @@ export function createSubscriptionRouter(
   router.get('/services/:id/cumulative', auth, async (req, res) => {
     try {
       const userId = (req as AuthRequest).userId;
-      const result = await service.getCumulative(userId, req.params['id']);
+      const result = await service.getCumulative(userId, param(req, 'id'));
       if (!result) { res.status(404).json({ success: false, error: 'Not found' }); return; }
       res.json({ success: true, data: result });
     } catch {
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   });
+
+  // ── 결제 예정 / 확정 / 캘린더 (단계 14) ─────────────────────────
+  //
+  // 예정일이 됐다고 지출을 만들지 않는다. "결제됨"(confirm) 또는 가계부 CSV 매칭 때만 결제가 확정되고,
+  // 같은 (구독, 예정일)은 한 번만 남는다.
+  const payments = extras.payments;
+  if (payments) {
+    router.get('/payments', auth, async (req, res) => {
+      const parsed = rangeQuerySchema.safeParse(req.query);
+      if (!parsed.success) { res.status(400).json({ success: false, error: parsed.error.message }); return; }
+      try {
+        const list = await payments.listOccurrences((req as AuthRequest).userId, parsed.data.from, parsed.data.to);
+        res.json({ success: true, data: list });
+      } catch (err) { sendPaymentError(res, err); }
+    });
+
+    router.get('/payments/pending', auth, async (req, res) => {
+      try {
+        res.json({ success: true, data: await payments.pending((req as AuthRequest).userId) });
+      } catch (err) { sendPaymentError(res, err); }
+    });
+
+    router.get('/calendar', auth, async (req, res) => {
+      const parsed = monthQuerySchema.safeParse(req.query);
+      if (!parsed.success) { res.status(400).json({ success: false, error: parsed.error.message }); return; }
+      try {
+        const data = await payments.calendar((req as AuthRequest).userId, parsed.data.month, parsed.data.currency ?? 'KRW');
+        res.json({ success: true, data });
+      } catch (err) { sendPaymentError(res, err); }
+    });
+
+    router.post('/services/:id/payments/confirm', auth, async (req, res) => {
+      const parsed = confirmPaymentSchema.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({ success: false, error: parsed.error.message }); return; }
+      try {
+        const result = await payments.confirm((req as AuthRequest).userId, param(req, 'id'), parsed.data);
+        res.json({ success: true, data: result });
+      } catch (err) { sendPaymentError(res, err); }
+    });
+
+    router.post('/services/:id/payments/skip', auth, async (req, res) => {
+      const parsed = dueDateSchema.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({ success: false, error: parsed.error.message }); return; }
+      try {
+        res.json({ success: true, data: await payments.skip((req as AuthRequest).userId, param(req, 'id'), parsed.data.dueDate) });
+      } catch (err) { sendPaymentError(res, err); }
+    });
+
+    router.post('/services/:id/payments/undo', auth, async (req, res) => {
+      const parsed = dueDateSchema.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({ success: false, error: parsed.error.message }); return; }
+      try {
+        res.json({ success: true, data: await payments.undo((req as AuthRequest).userId, param(req, 'id'), parsed.data.dueDate) });
+      } catch (err) { sendPaymentError(res, err); }
+    });
+
+    router.get('/services/:id/payments/candidates', auth, async (req, res) => {
+      const parsed = dueDateSchema.safeParse(req.query);
+      if (!parsed.success) { res.status(400).json({ success: false, error: parsed.error.message }); return; }
+      const amount = req.query['amount'] !== undefined ? Number(req.query['amount']) : undefined;
+      const currency = typeof req.query['currency'] === 'string' ? req.query['currency'].toUpperCase() : undefined;
+      const date = typeof req.query['date'] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query['date']) ? req.query['date'] : undefined;
+      try {
+        const data = await payments.ledgerCandidates((req as AuthRequest).userId, param(req, 'id'), parsed.data.dueDate, {
+          amount: amount !== undefined && Number.isFinite(amount) && amount > 0 ? amount : undefined,
+          currency: currency && CURRENCY_QUERY.has(currency) ? currency : undefined,
+          date,
+        });
+        res.json({ success: true, data });
+      } catch (err) { sendPaymentError(res, err); }
+    });
+  }
 
   // ── 파일 가져오기 ─────────────────────────────────────────────
 

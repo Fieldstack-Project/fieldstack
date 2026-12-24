@@ -26,6 +26,8 @@ import { errorHandler } from './middleware/error';
 import { requestLogger } from './middleware/logger';
 import { EventBus } from './event-bus';
 import { FRANKFURTER_INTEGRATION } from './exchange-rate/frankfurter';
+import { ExchangeRateService } from './exchange-rate/rates';
+import { readPrefs } from './user-prefs';
 import { SecretBox } from './integrations/secret-box';
 import { IntegrationService } from './integrations/service';
 import { ModuleRegistry } from './module-registry';
@@ -87,6 +89,10 @@ export interface AppServices {
   backups: BackupManager;
   // 인앱 알림함 (단계 13). 모듈은 registerEvent 후 notifyUser / notifyAdmins 로 알린다 (외부 푸시·이메일 없음).
   notifications: NotificationService;
+  // 환율 환산 (단계 14). 날짜별 ECB 환율(Frankfurter)을 DB에 저장해 다시 쓴다. 외부 요청은 integrations 를 거친다.
+  exchangeRates: ExchangeRateService;
+  // 사용자 개인 설정 읽기 (단계 14 — 모듈이 사용자 시간대·표시 통화를 알아야 할 때)
+  prefs: { get(userId: string): Promise<{ timezone: string | null; currency: string | null }> };
 }
 
 export interface InitServicesOptions {
@@ -352,5 +358,13 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
   // 서버가 꺼져 있던 동안·알림을 넣지 못한 최근 백업 실패를 알림함에 맞춘다 (같은 기록은 한 번만)
   await notifications.safe('backup-sync', () => syncBackupFailures(notifications, backups.history()));
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications };
+  const exchangeRates = new ExchangeRateService(db, integrations);
+  const prefs = {
+    get: async (userId: string) => {
+      const p = await readPrefs(db, userId);
+      return { timezone: p.timezone, currency: p.currency };
+    },
+  };
+
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs };
 }

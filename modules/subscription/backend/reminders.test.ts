@@ -73,4 +73,18 @@ describe('구독 결제 예정 알림', () => {
     expect(await remindUpcomingPayments(svc, n, new Date(2027, 0, 25, 9))).toBe(1);
     expect((await n.list(USER))[0]!.title).toContain('오늘');
   });
+  it('"오늘"은 사용자 시간대 기준 (서버 시간대와 상관없이)', async () => {
+    const tz: Record<string, string> = { [USER]: 'Asia/Seoul', [OTHER]: 'America/Los_Angeles' };
+    const svc = new SubscriptionService(db, async (id) => tz[id] ?? null);
+    for (const user of [USER, OTHER]) {
+      await svc.create(user, { serviceName: '시간대 시험', currentAmount: 1000, currency: 'KRW', billingCycle: 'monthly', billingDay: 25, startedAt: '2026-01-25' });
+    }
+    await db.query('UPDATE subscription_services SET next_payment_date = $1 WHERE service_name = $2', ['2026-12-25', '시간대 시험']);
+    // 2026-12-24 16:30 UTC = 서울 12-25 01:30 (결제 당일), 로스앤젤레스 12-24 08:30 (하루 전)
+    const now = new Date(Date.UTC(2026, 11, 24, 16, 30));
+    const up = (await svc.findUpcoming(3, now)).filter((s) => s.serviceName === '시간대 시험');
+    const byUser = Object.fromEntries(up.map((s) => [s.userId, s]));
+    expect(byUser[USER]).toMatchObject({ daysLeft: 0, userToday: '2026-12-25' });
+    expect(byUser[OTHER]).toMatchObject({ daysLeft: 1, userToday: '2026-12-24' });
+  });
 });

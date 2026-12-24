@@ -5,15 +5,42 @@ import { EventEmitter } from 'node:events';
 // 새 이벤트 추가 시 이 인터페이스에만 추가하면 emit/on/once 전체에 자동 반영.
 
 export interface EventPayloads {
-  /** 구독 결제일 도래 — Scheduler가 매일 자정 발행 */
+  /**
+   * 구독 결제 **확정** (단계 14) — 사용자가 "결제됨"을 눌렀을 때만 발행한다. 예정일이 됐다고 발행하지 않는다.
+   * 가계부가 받아서 sourceKey 로 한 건만 만들거나(이미 있으면 그대로) linkEntryId 거래에 연결한다.
+   * 같은 내용을 다시 보내도(재전송·재실행) 결과는 같다. 응답: { entryId, created, linked }.
+   */
   'subscription:payment': {
+    /** 같은 결제의 고정 식별자 'subscription:<subscriptionId>:<dueDate>' */
+    sourceKey: string;
     subscriptionId: string;
     userId: string;
     serviceName: string;
+    /** 실제 결제 금액·통화 (원통화) */
     amount: number;
     currency: string;
-    date: string;           // YYYY-MM-DD
+    /** 실제 결제일 YYYY-MM-DD */
+    date: string;
+    /** 예정일 YYYY-MM-DD (청구 시간대 기준 날짜) */
+    dueDate: string;
+    /** 새로 만들지 않고 이 가계부 거래에 연결 */
+    linkEntryId?: string | null;
     priceHistoryId: string | null;
+  };
+  /** 가계부가 CSV 거래를 구독 결제에 맞췄을 때 — 구독 모듈이 그 결제를 "결제됨"으로 표시 */
+  'ledger:subscription-matched': {
+    sourceKey: string;
+    userId: string;
+    entryId: string;
+    date: string;
+    amount: number;
+    currency: string;
+  };
+  /** 가계부 거래가 지워짐 — 연결된 구독 결제의 연결을 끊는다 */
+  'ledger:entry-deleted': {
+    entryId: string;
+    userId: string;
+    sourceKey: string | null;
   };
   /** 구독 가격 변경 */
   'subscription:price-changed': {
@@ -33,7 +60,7 @@ export interface EventPayloads {
 
 export type EventName = keyof EventPayloads;
 
-type Handler<K extends EventName> = (payload: EventPayloads[K]) => void;
+type Handler<K extends EventName> = (payload: EventPayloads[K]) => unknown;
 
 // ── EventBus 싱글턴 ───────────────────────────────────────────────
 //
@@ -62,6 +89,19 @@ export class EventBus {
   /** 이벤트 발행 */
   public emit<K extends EventName>(event: K, payload: EventPayloads[K]): void {
     this.emitter.emit(event, payload);
+  }
+
+  /**
+   * 이벤트를 보내고 모든 받는 쪽이 끝날 때까지 기다린다 (단계 14).
+   * 받는 쪽의 반환값을 순서대로 돌려준다. 하나가 실패하면 그 오류로 실패한다(나머지는 끝까지 돈다).
+   * 받는 쪽이 없으면 빈 배열 — 부르는 쪽이 "아직 기록 안 됨"으로 다룬다.
+   */
+  public async emitAsync<K extends EventName>(event: K, payload: EventPayloads[K]): Promise<unknown[]> {
+    const handlers = this.emitter.listeners(event) as ((p: EventPayloads[K]) => unknown)[];
+    const settled = await Promise.allSettled(handlers.map(async (h) => h(payload)));
+    const failed = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed) throw failed.reason;
+    return settled.map((r) => (r as PromiseFulfilledResult<unknown>).value);
   }
 
   /**

@@ -129,7 +129,7 @@ describe('SQLite에서 가계부', () => {
     );
     expect(rows).toEqual([
       { module: 'core', n: fs.readdirSync(MIGRATIONS.core).filter((f) => f.endsWith('.sql')).length },
-      { module: 'ledger', n: 3 },
+      { module: 'ledger', n: 4 },
     ]);
   });
 

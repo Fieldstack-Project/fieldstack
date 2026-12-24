@@ -3,7 +3,7 @@ import type { Router } from 'express';
 import type { DbProvider } from '@fieldstack/core' with { "resolution-mode": "import" };
 
 import type { FileStore } from './file-store.js';
-import { LedgerService } from './service.js';
+import { LedgerService, type RatesLike, type SubscriptionPaymentsLike } from './service.js';
 import { createLedgerRouter } from './routes.js';
 
 // ── Module Loader 계약 ────────────────────────────────────────
@@ -30,16 +30,75 @@ interface ModuleServices {
       input: { event: string; title: string; body?: string; level?: 'info' | 'ok' | 'warn' | 'error'; link?: string | null },
     ): Promise<unknown>;
   };
+  // 단계 14 — 없는 예전 Core 에서도 돌게 선택
+  eventBus?: {
+    on(event: string, handler: (payload: unknown) => unknown): () => void;
+    emit(event: string, payload: unknown): void;
+    emitAsync?(event: string, payload: unknown): Promise<unknown[]>;
+  };
+  serviceRegistry?: {
+    register(name: string, service: unknown): void;
+    unregister(name: string): boolean;
+    getService<T>(name: string): T | undefined;
+  };
+  exchangeRates?: RatesLike;
+  prefs?: { get(userId: string): Promise<{ timezone: string | null; currency: string | null }> };
 }
+
+/** 구독 모듈이 결제 확인 창에서 쓰는 후보 조회 (ServiceRegistry 'ledger.links') */
+export interface LedgerLinksApi {
+  candidates: LedgerService['linkCandidates'];
+}
+
+interface SubscriptionPaymentEvent {
+  sourceKey: string;
+  userId: string;
+  serviceName: string;
+  amount: number;
+  currency: string;
+  date: string;
+  dueDate?: string;
+  linkEntryId?: string | null;
+}
+
+let unsubscribers: Array<() => void> = [];
 
 export function createRouter(services: ModuleServices): Router {
   // 새 영수증은 Core 저장소에 쓴다 (기본: 로컬 = <데이터 루트>/uploads/ledger/receipts).
   // 예전 위치(실행 폴더) 영수증은 실행 폴더 기준으로 읽기만 한다.
+  const bus = services.eventBus;
   const service = new LedgerService(
     services.db,
     { dataRoot: services.dataPaths.root, legacyBaseDir: services.dataPaths.legacy.workDir },
     services.storage,
+    {
+      rates: services.exchangeRates,
+      currencyOf: services.prefs ? async (userId) => (await services.prefs!.get(userId)).currency : undefined,
+      subscriptionPayments: () => services.serviceRegistry?.getService<SubscriptionPaymentsLike>('subscription.payments'),
+      emit: async (event, payload) => {
+        if (!bus) return;
+        if (bus.emitAsync) await bus.emitAsync(event, payload);
+        else bus.emit(event, payload);
+      },
+    },
   );
+
+  // ── 구독 결제 확정 → 가계부 한 건 (재전송·재실행에도 한 건, sourceKey) ──
+  // 예정일이 됐다고 오는 이벤트는 없다 (구독 모듈은 "결제됨" 확인 때만 보냄).
+  for (const u of unsubscribers) u();
+  unsubscribers = [];
+  if (bus) {
+    unsubscribers.push(
+      bus.on('subscription:payment', (p) => {
+        const e = p as SubscriptionPaymentEvent;
+        if (!e || typeof e.sourceKey !== 'string' || !e.userId) return undefined;
+        return service.recordExternalPayment(e);
+      }),
+    );
+  }
+  const links: LedgerLinksApi = { candidates: (userId, q) => service.linkCandidates(userId, q) };
+  services.serviceRegistry?.register('ledger.links', links);
+
   services.storage.registerKind({
     module: 'ledger',
     kind: 'receipt',
@@ -56,4 +115,11 @@ export function createRouter(services: ModuleServices): Router {
       link: '#ledger',
     });
   });
+}
+
+/** 모듈 언로드 시 (이벤트 받기·서비스 등록 해제) */
+export function shutdown(services: Pick<ModuleServices, 'serviceRegistry'>): void {
+  for (const u of unsubscribers) u();
+  unsubscribers = [];
+  services.serviceRegistry?.unregister('ledger.links');
 }

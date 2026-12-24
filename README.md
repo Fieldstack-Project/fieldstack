@@ -378,13 +378,29 @@ and does not write the URL into the settings file.
 - **Personal settings** (⚙ Settings): language, time zone (default: this device), display currency, theme and the
   first screen after sign-in are saved to your account, so they follow you to other devices. Times (created,
   backups, notices) use the time zone; dates such as an entry date or a payment date are never shifted. Ledger
-  amounts have no currency of their own, so they are shown in the display currency **without conversion**.
+  entries keep their own currency; totals are converted to the display currency (see below).
 - **Add to home screen (PWA):** the app can be installed from the browser menu. The service worker caches only the
   app shell (HTML·JS·CSS·icons from the build) — never sign-in responses, API responses, receipts or ledger data.
   Without a connection you only see an empty shell. Signing out removes the session and any other cache. When a new
   version is deployed, a "new version" bar appears; press refresh (or close all tabs) to switch.
   Browsers allow this only on `https://` or `http://127.0.0.1` — on a phone, use Tailscale (`tailscale serve`) or
   another HTTPS proxy; plain `http://<LAN IP>` works but cannot be installed.
+
+### Subscription payments, ledger and currencies
+
+- **Scheduled is not spent.** Reaching a due date never creates a ledger expense. A payment becomes real only when you
+  press "Paid" (in "payments to confirm" or the **payment calendar** — create one expense / link an existing entry /
+  don't record) or when a ledger CSV row is matched to it. You can also mark "not charged this time" or undo.
+- **Each payment counts once:** one subscription + due date is one payment, even after a double click, re-importing the
+  same CSV or a re-sent event. Separate transactions with the same amount and date are only shown as "similar" candidates
+  in the CSV preview and never merged automatically (linking is the default only when the description matches or the
+  subscription name matches; you can change each row).
+- **Currency:** entries and subscriptions keep their original currency (older entries were filled with the user's display
+  currency on update). Ledger totals use the ECB rate of the entry date (Frankfurter, Admin → Integrations), subscription
+  monthly totals the latest rate; the rate and its date are shown. Amounts that could not be converted are listed
+  separately, not added. Budget limits are not converted (display currency).
+- **Time zone:** each subscription can have a billing time zone (default: your personal time zone); payment-due notices
+  and "to confirm" use "today" in that zone.
 
 ### Network access (default: this computer only)
 

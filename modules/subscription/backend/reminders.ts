@@ -3,9 +3,9 @@ import type { SubscriptionService } from './service.js';
 // ── 구독 결제 예정 알림 (단계 13) ──────────────────────────────────
 //
 // - Core 알림함(services.notifications)에 "결제 예정"만 남긴다. 예정일이 됐다고 지출을 만들지 않는다
-//   (결제 예정과 실제 지출 분리 — 가계부 연동은 단계 14).
+//   (결제 예정과 실제 지출 분리 — 실제 지출은 "결제됨" 확인 또는 가계부 CSV 매칭 때만, 단계 14).
 // - 결제일 REMIND_DAYS일 전부터 결제일 당일까지 한 번 알린다. 같은 구독·같은 결제일은 한 번만 (dedupeKey).
-// - 날짜는 서버 시간 기준 (findDueToday 와 같음).
+// - "오늘"은 사용자 시간대 기준 (단계 14 — 예전에는 서버 시간대). 시간대를 정하지 않은 사용자는 서버 시간대.
 // - 알림 서비스가 없는 예전 Core 에서도 모듈이 돌도록 덕 타이핑 + 선택.
 
 export const PAYMENT_DUE_EVENT = 'subscription.payment_due';
@@ -41,13 +41,6 @@ export function registerPaymentDueEvent(n: NotificationsLike): void {
   });
 }
 
-function daysBetween(from: Date, ymd: string): number {
-  const [y, m, d] = ymd.split('-').map(Number);
-  const a = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
-  const b = Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1);
-  return Math.round((b - a) / 86_400_000);
-}
-
 const SYMBOLS: Record<string, string> = { KRW: '₩', USD: '$', EUR: '€', JPY: '¥', GBP: '£' };
 
 function money(amount: number, currency: string): string {
@@ -62,13 +55,13 @@ export async function remindUpcomingPayments(service: SubscriptionService, n: No
   const subs = await service.findUpcoming(REMIND_DAYS, now);
   let made = 0;
   for (const sub of subs) {
-    const left = daysBetween(now, sub.nextPaymentDate);
+    const left = sub.daysLeft;
     const when = left <= 0 ? '오늘' : left === 1 ? '내일' : `${left}일 뒤`;
     const created = await n.notifyUser(sub.userId, {
       event: PAYMENT_DUE_EVENT,
       level: 'info',
       title: `${sub.serviceName} 결제 예정 — ${when} (${sub.nextPaymentDate})`,
-      body: `${money(sub.currentAmount, sub.currency)} · ${sub.billingCycle === 'yearly' ? '연간' : '월간'} 결제 예정입니다. 예정일 뿐이며 가계부에 지출로 기록하지 않았습니다.`,
+      body: `${money(sub.currentAmount, sub.currency)} · ${sub.billingCycle === 'yearly' ? '연간' : '월간'} 결제 예정입니다. 예정일 뿐이며 가계부에 지출로 기록하지 않았습니다. 결제가 되면 구독 화면에서 "결제됨"을 눌러 주세요.`,
       link: '#subscription',
       dedupeKey: `subscription:${sub.id}:${sub.nextPaymentDate}`,
     });

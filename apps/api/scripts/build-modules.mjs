@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // 기능 모듈(modules/*)을 배포본(apps/api/dist/modules)에 넣는다.
 //
-// - backend/*.ts → JS로 변환 (tsconfig.modules.json, 형 검사 없이 변환만)
-//   모듈 백엔드는 아직 형 검사를 통과하지 못하는 곳이 있어 --noCheck로 변환만 한다.
+// - backend/*.ts → JS로 변환 (tsconfig.modules.json, 형 검사 없이 변환만 — 형 검사는 pnpm typecheck 가 함, 단계 14)
+//   빌드 시간을 줄이려고 여기서는 --noCheck로 변환만 한다.
 // - module.json, backend/migrations/*.sql 복사
 //
 // 실행 시 src/modules-dir.ts가 dist/modules가 있으면 그쪽을 읽는다.
