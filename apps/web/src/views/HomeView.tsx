@@ -9,6 +9,7 @@ import { apiFetch } from "../lib/apiFetch";
 const MODULE_ICONS: Record<string, string> = {
   ledger: "💰",
   subscription: "📅",
+  media: "🎬",
   todo: "✅",
   project: "📊",
 };

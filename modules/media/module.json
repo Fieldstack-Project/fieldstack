@@ -1,0 +1,19 @@
+{
+  "name": "media",
+  "version": "1.0.0",
+  "displayName": "media:displayName",
+  "description": "media:description",
+  "enabled": true,
+  "dependencies": [],
+  "icon": "🎬",
+  "routes": {
+    "frontend": "/media",
+    "api": "/api/media"
+  },
+  "repository": "",
+  "author": {
+    "name": "",
+    "email": "",
+    "url": ""
+  }
+}

@@ -1,0 +1,243 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import "./media.css";
+
+import { Alert, Button, EmptyState, SearchInput, Spinner } from "@fieldstack/controls";
+
+import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
+
+import {
+  KIND_LABEL,
+  STATUS_LABEL,
+  entryName,
+  mainTitle,
+  mediaApi,
+  progressText,
+  type MediaCategory,
+  type MediaEntry,
+  type MediaWorkSummary,
+  type WatchStatus,
+  type WorkKind,
+} from "./api";
+import { MediaDetail } from "./MediaDetail";
+import { CategoryModal, PosterImg, UndoBar, WorkFormModal, type UndoState } from "./MediaParts";
+import koLocale from "./locales/ko.json";
+import enLocale from "./locales/en.json";
+
+registerModuleLocale("media", koLocale, enLocale);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function MediaView({ subRoute }: { subRoute: string }) {
+  const workId = UUID.test(subRoute) ? subRoute : null;
+  if (workId) return <MediaDetail workId={workId} onBack={() => (window.location.hash = "#media")} />;
+  return <MediaList />;
+}
+
+type StatusFilter = WatchStatus | "all";
+const FILTERS: StatusFilter[] = ["all", "watching", "planned", "on_hold", "waiting_sequel", "completed"];
+
+function MediaList() {
+  const [works, setWorks] = useState<MediaWorkSummary[] | null>(null);
+  const [categories, setCategories] = useState<MediaCategory[]>([]);
+  const [q, setQ] = useState("");
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const [kind, setKind] = useState<WorkKind | "all">("all");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [undo, setUndo] = useState<UndoState | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [showCats, setShowCats] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [list, cats] = await Promise.all([
+        mediaApi.listWorks({ q: query || undefined, status: status === "all" ? undefined : status, kind: kind === "all" ? undefined : kind }),
+        mediaApi.listCategories(),
+      ]);
+      setWorks(list);
+      setCategories(cats);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [query, status, kind]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // 시청 중인 항목 (빠른 +1화)
+  const watching = useMemo(() => {
+    const out: { work: MediaWorkSummary; entry: MediaEntry }[] = [];
+    for (const w of works ?? []) for (const e of w.entries) if (e.status === "watching") out.push({ work: w, entry: e });
+    return out;
+  }, [works]);
+
+  const replaceEntry = (entry: MediaEntry) => {
+    setWorks((list) => list?.map((w) => (w.id === entry.workId ? { ...w, entries: w.entries.map((e) => (e.id === entry.id ? entry : e)) } : w)) ?? null);
+  };
+
+  /** 빠른 기록 하나 → 목록의 그 항목만 바꾸고, 아래 띠에 결과와 "되돌리기" */
+  const quick = async (entryId: string, fn: () => Promise<{ entry: MediaEntry; message: string }>) => {
+    setBusy(entryId);
+    setError(null);
+    try {
+      const r = await fn();
+      replaceEntry(r.entry);
+      setUndo({ entryId, message: r.message, canUndo: r.entry.lastAction !== null });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+
+  return (
+    <div className="media-page">
+      <div className="media-header">
+        <h2>미디어 기록</h2>
+        <div className="media-header-actions">
+          <Button variant="ghost" size="sm" onClick={() => setShowCats(true)}>
+            추천 분류
+          </Button>
+          <Button variant="primary" className="media-add-btn" onClick={() => setShowForm(true)}>
+            + 작품
+          </Button>
+        </div>
+      </div>
+
+      <SearchInput
+        className="media-search"
+        placeholder="제목·별칭 검색 (한·일·영, 띄어쓰기 무시)"
+        aria-label="제목·별칭 검색"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onSearch={setQuery}
+        onClear={() => setQ("")}
+      />
+
+      <div className="media-filters" role="group" aria-label="상태로 거르기">
+        {FILTERS.map((f) => (
+          <button key={f} type="button" className={`media-chip ${status === f ? "on" : ""}`} aria-pressed={status === f} onClick={() => setStatus(f)}>
+            {f === "all" ? "전체" : STATUS_LABEL[f]}
+          </button>
+        ))}
+        <span className="media-filter-sep" aria-hidden="true" />
+        {(["all", "series", "movie"] as const).map((k) => (
+          <button key={k} type="button" className={`media-chip ${kind === k ? "on" : ""}`} aria-pressed={kind === k} onClick={() => setKind(k)}>
+            {k === "all" ? "시리즈·영화" : KIND_LABEL[k]}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <Alert variant="error" onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
+
+      {works === null ? (
+        <div className="media-loading">
+          <Spinner />
+        </div>
+      ) : (
+        <>
+          {watching.length > 0 && status !== "completed" && (
+            <section className="media-section" aria-label="시청 중">
+              <h3 className="media-section-title">시청 중 · 다음 화 기록</h3>
+              <ul className="media-quick-list">
+                {watching.map(({ work, entry }) => (
+                  <li key={entry.id} className="media-quick">
+                    <a className="media-quick-title" href={`#media/${work.id}`}>
+                      <span className="media-quick-work">{mainTitle(work)}</span>
+                      <span className="media-quick-entry">{entryName(entry)}</span>
+                    </a>
+                    <span className="media-quick-progress">{progressText(entry)}</span>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="media-next-btn"
+                      loading={busy === entry.id}
+                      aria-label={`${mainTitle(work)} ${entryName(entry)} 다음 화 기록`}
+                      onClick={() => void quick(entry.id, () => mediaApi.next(entry.id))}
+                    >
+                      +1화
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {works.length === 0 ? (
+            <EmptyState
+              icon="🎬"
+              title={query || status !== "all" || kind !== "all" ? "찾는 작품이 없습니다" : "아직 기록한 작품이 없습니다"}
+              description={query ? "다른 제목·별칭으로 찾아보세요." : "애니메이션 시리즈나 영화를 추가해 보세요."}
+              action={query || status !== "all" || kind !== "all" ? undefined : { label: "+ 작품 추가", onClick: () => setShowForm(true) }}
+            />
+          ) : (
+            <ul className="media-list">
+              {works.map((w) => (
+                <li key={w.id}>
+                  <a className="media-card" href={`#media/${w.id}`}>
+                    {w.hasPoster ? <PosterImg workId={w.id} version={w.updatedAt} title={mainTitle(w)} className="media-card-poster" /> : <div className="media-poster media-poster-empty media-card-poster" aria-hidden="true">{w.kind === "movie" ? "🎞" : "📺"}</div>}
+                    <div className="media-card-body">
+                      <div className="media-card-title">
+                        <span className="media-card-name">{mainTitle(w)}</span>
+                        <span className="media-badge">{KIND_LABEL[w.kind]}</span>
+                        {w.categoryIds.map((id) => {
+                          const c = catById.get(id);
+                          return c ? (
+                            <span key={id} className="media-cat-badge" style={{ borderColor: c.color ?? undefined, color: c.color ?? undefined }}>
+                              {c.name}
+                            </span>
+                          ) : null;
+                        })}
+                      </div>
+                      {(w.titleJa || w.titleEn) && w.titleKo && (
+                        <div className="media-card-sub">{[w.titleJa, w.titleEn].filter(Boolean).join(" · ")}</div>
+                      )}
+                      <div className="media-card-entries">
+                        {w.entries.map((e) => (
+                          <span key={e.id} className={`media-entry-chip st-${e.status}`}>
+                            {entryName(e)} · {STATUS_LABEL[e.status]}
+                            {e.completedCount > 1 ? ` ×${e.completedCount}` : ""}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="media-card-meta">
+                        {w.reviewCount > 0 && <span>후기 {w.reviewCount}</span>}
+                        {w.ownedCount > 0 && <span>소장 {w.ownedCount}</span>}
+                        {w.tags.length > 0 && <span>#{w.tags.join(" #")}</span>}
+                      </div>
+                    </div>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
+      <UndoBar
+        state={undo}
+        onClose={() => setUndo(null)}
+        onUndo={(entryId) => void quick(entryId, () => mediaApi.undo(entryId))}
+      />
+      <WorkFormModal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        categories={categories}
+        onSaved={(w) => {
+          setShowForm(false);
+          window.location.hash = `#media/${w.id}`;
+        }}
+      />
+      <CategoryModal open={showCats} onClose={() => setShowCats(false)} categories={categories} onChanged={() => void load()} />
+    </div>
+  );
+}

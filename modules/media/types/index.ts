@@ -1,0 +1,148 @@
+// ── 미디어 기록 모듈 공통 타입 (백엔드·화면이 함께 씀) ─────────────────
+//
+// 날짜는 'YYYY-MM-DD' 글자, null 이면 "미상". 화수·수량도 null = 미상.
+
+export const WORK_KINDS = ['series', 'movie'] as const;
+export type WorkKind = (typeof WORK_KINDS)[number];
+
+/** 항목 종류: 시즌(n기)·파트(쿨)·OVA·OAD·극장판/영화·스페셜·기타 */
+export const ENTRY_TYPES = ['season', 'part', 'ova', 'oad', 'movie', 'special', 'other'] as const;
+export type EntryType = (typeof ENTRY_TYPES)[number];
+
+/** 항목의 시청 상태: 예정·시청 중·완료·보류·후속작 대기 */
+export const WATCH_STATUSES = ['planned', 'watching', 'completed', 'on_hold', 'waiting_sequel'] as const;
+export type WatchStatus = (typeof WATCH_STATUSES)[number];
+
+/** 시청 회차의 상태 (재시청마다 회차 하나) */
+export const RUN_STATUSES = ['watching', 'completed', 'on_hold', 'stopped'] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
+
+export const OWNED_TYPES = ['episodes', 'paper_book', 'ebook', 'goods', 'disc', 'other'] as const;
+export type OwnedType = (typeof OWNED_TYPES)[number];
+
+export const LINK_TYPES = ['ott', 'original', 'wiki', 'official', 'other'] as const;
+export type LinkType = (typeof LINK_TYPES)[number];
+
+export interface MediaCategory {
+  id: string;
+  name: string;
+  color: string | null;
+  sortOrder: number;
+}
+
+export interface WatchRun {
+  id: string;
+  entryId: string;
+  runNumber: number;
+  status: RunStatus;
+  startedOn: string | null;
+  finishedOn: string | null;
+  lastEpisode: number | null;
+  memo: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MediaEntry {
+  id: string;
+  workId: string;
+  entryType: EntryType;
+  seqNumber: number | null;
+  label: string | null;
+  title: string | null;
+  totalEpisodes: number | null;
+  status: WatchStatus;
+  sortOrder: number;
+  memo: string | null;
+  sourceRef: string | null;
+  /** 첫 시청부터 지금까지 (회차 번호 순) */
+  runs: WatchRun[];
+  /** 끝낸 회차 수 (재시청 포함) */
+  completedCount: number;
+  /** 되돌릴 수 있는 마지막 빠른 기록 (없으면 null) */
+  lastAction: ProgressAction | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProgressAction {
+  id: string;
+  action: 'next_episode' | 'set_status' | 'rewatch';
+  /** 사람이 읽는 설명 (예: '3화 기록', '완료로 바꿈') */
+  summary: string;
+  createdAt: string;
+}
+
+export interface MediaReview {
+  id: string;
+  workId: string;
+  entryId: string | null;
+  body: string | null;
+  memo: string | null;
+  sourceRef: string | null;
+  userEditedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OwnedItem {
+  id: string;
+  workId: string;
+  entryId: string | null;
+  itemType: OwnedType;
+  label: string | null;
+  quantity: number | null;
+  owned: boolean;
+  store: string | null;
+  memo: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MediaLink {
+  id: string;
+  workId: string;
+  entryId: string | null;
+  linkType: LinkType;
+  label: string | null;
+  version: string | null;
+  url: string;
+  sortOrder: number;
+}
+
+export interface MediaWork {
+  id: string;
+  kind: WorkKind;
+  titleKo: string | null;
+  titleJa: string | null;
+  titleEn: string | null;
+  aliases: string[];
+  tags: string[];
+  memo: string | null;
+  hasPoster: boolean;
+  sourceRef: string | null;
+  categoryIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 목록 한 줄: 작품 + 항목(회차 포함) + 개수 */
+export interface MediaWorkSummary extends MediaWork {
+  entries: MediaEntry[];
+  reviewCount: number;
+  ownedCount: number;
+}
+
+/** 상세: 작품 + 항목 + 후기 + 소장 + 링크 */
+export interface MediaWorkDetail extends MediaWorkSummary {
+  reviews: MediaReview[];
+  owned: OwnedItem[];
+  links: MediaLink[];
+}
+
+/** 빠른 기록(다음 화·상태·재시청·되돌리기)의 결과 */
+export interface ProgressResult {
+  entry: MediaEntry;
+  /** 사람이 읽는 결과 (예: '3화까지 봤습니다', '마지막 화 — 완료로 바꿨습니다') */
+  message: string;
+}

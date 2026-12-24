@@ -31,7 +31,7 @@ import { BackupError, createBackup, listBackups, readHistory, writeBackupSetting
 
 const REPO = path.resolve(__dirname, '..', '..', '..', '..');
 const DIRS = { coreDir: path.join(__dirname, '..', 'migrations', 'core'), modulesDir: path.join(REPO, 'modules') };
-const MODULES = ['ledger', 'subscription'] as const;
+const MODULES = ['ledger', 'subscription', 'media'] as const;
 const FAKE_ACCESS = 'FAKEACCESSKEY0055667788';
 const FAKE_SECRET = 'fake-s3-secret-for-backup-test-000111';
 
@@ -236,6 +236,10 @@ async function makeSource(provider: Provider): Promise<Source> {
       [crypto.randomUUID(), userId, s.name, s.amount, s.cycle, s.day, '2027-01-05', s.active],
     );
   }
+  // 미디어 기록 (단계 15): 재시청 회차·후속작 대기·후기·소장, 포스터는 NAS 저장소
+  await storage.setRule('media:poster', nasId);
+  await addMedia(db, storage, userId, files);
+  await storage.setRule('media:poster', null);
   // 예전(6단계) 키 'uploads/…' — 표에 기록이 없는 로컬 파일도 백업에 들어가야 한다
   const legacy = Buffer.from('legacy receipt bytes');
   fs.mkdirSync(path.join(env.paths.uploadsDir, 'ledger', 'receipts'), { recursive: true });
@@ -243,6 +247,50 @@ async function makeSource(provider: Provider): Promise<Source> {
   files.set('uploads/ledger/receipts/legacy-1.png', legacy);
 
   return { env, db, box, storage, nasDir, s3, files, backupDir: path.join(env.paths.root, 'backups', 'app') };
+}
+
+/** 미디어 기록 시험 데이터 — 모듈 서비스로 만든다 (모듈은 워크스페이스 밖이라 경로로 불러옴) */
+async function addMedia(db: DbProvider, storage: StorageService, userId: string, files: Map<string, Buffer>): Promise<void> {
+  // 모듈 파일은 api 형 검사 범위 밖이라 쓰는 부분만 모양을 적는다
+  type Entry = { id: string };
+  interface MediaSvc {
+    createWork(userId: string, input: unknown): Promise<{ id: string; entries: Entry[] }>;
+    nextEpisode(userId: string, entryId: string): Promise<unknown>;
+    startRewatch(userId: string, entryId: string): Promise<unknown>;
+    setStatus(userId: string, entryId: string, status: string): Promise<unknown>;
+    addReview(userId: string, workId: string, input: unknown): Promise<unknown>;
+    addOwned(userId: string, workId: string, input: unknown): Promise<unknown>;
+    setPoster(userId: string, workId: string, data: Buffer, name: string): Promise<unknown>;
+  }
+  const { MediaService } = (await import(path.join(DIRS.modulesDir, 'media', 'backend', 'service.ts'))) as {
+    MediaService: new (db: DbProvider, files: StorageService, opts: { todayOf: () => Promise<string> }) => MediaSvc;
+  };
+  const svc = new MediaService(db, storage, { todayOf: async () => '2026-12-20' });
+  const work = await svc.createWork(userId, {
+    kind: 'series',
+    titleKo: '가짜 애니',
+    titleJa: 'ニセアニメ',
+    aliases: ['가애'],
+    entries: [
+      { entryType: 'season', seqNumber: 1, label: '1기', totalEpisodes: 2 },
+      { entryType: 'season', seqNumber: 2, label: '2기', totalEpisodes: 2 },
+    ],
+  });
+  const [s1, s2] = work.entries;
+  await svc.nextEpisode(userId, s1!.id);
+  await svc.nextEpisode(userId, s1!.id); // 완료
+  await svc.startRewatch(userId, s1!.id); // 2회차
+  await svc.nextEpisode(userId, s1!.id);
+  await svc.setStatus(userId, s2!.id, 'completed');
+  await svc.setStatus(userId, s2!.id, 'waiting_sequel');
+  await svc.addReview(userId, work.id, { body: '가짜 후기 — 복원 대조용', memo: '메모' });
+  await svc.addOwned(userId, work.id, { itemType: 'paper_book', quantity: 7, owned: true });
+  await svc.addOwned(userId, work.id, { itemType: 'goods', quantity: 1, owned: false });
+  const poster = crypto.randomBytes(3000);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(poster);
+  await svc.setPoster(userId, work.id, poster, 'poster.png');
+  const ref = (await db.query<{ poster_ref: string }>('SELECT poster_ref FROM media_works WHERE id = $1', [work.id]))[0]!.poster_ref;
+  files.set(ref, poster);
 }
 
 function ctxOf(src: Source, over: Partial<BackupContext> = {}): BackupContext {
@@ -270,12 +318,22 @@ async function snapshot(db: DbProvider) {
     'SELECT service_name, current_amount, billing_cycle, billing_day, is_active FROM subscription_services ORDER BY service_name',
   );
   const users = await db.query<{ email: string }>('SELECT email FROM users ORDER BY email');
+  const media = await db.query<{ title_ko: string; label: string; status: string; run_number: unknown; run_status: string | null; last_episode: unknown; finished_on: string | null }>(
+    `SELECT w.title_ko, e.label, e.status, r.run_number, r.status AS run_status, r.last_episode, r.finished_on
+       FROM media_works w JOIN media_entries e ON e.work_id = w.id LEFT JOIN media_watch_runs r ON r.entry_id = e.id
+      ORDER BY e.label, r.run_number`,
+  );
+  const reviews = await db.query<{ body: string; memo: string }>('SELECT body, memo FROM media_reviews ORDER BY body');
+  const owned = await db.query<{ item_type: string; quantity: unknown; owned: unknown }>('SELECT item_type, quantity, owned FROM media_owned ORDER BY item_type');
   const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
   return {
     ledger: ledger.map((r) => ({ date: day(r.date), amount: Number(r.amount).toFixed(2), type: r.type, description: r.description, receipt: r.receipt_path })),
     total: ledger.reduce((n, r) => n + Math.round(Number(r.amount) * 100), 0),
     subs: subs.map((r) => ({ name: r.service_name, amount: Number(r.current_amount).toFixed(2), cycle: r.billing_cycle, day: Number(r.billing_day), active: Boolean(r.is_active) })),
     users: users.map((u) => u.email),
+    media: media.map((r) => [r.title_ko, r.label, r.status, Number(r.run_number), r.run_status, Number(r.last_episode), r.finished_on]),
+    reviews: reviews.map((r) => [r.body, r.memo]),
+    owned: owned.map((r) => [r.item_type, Number(r.quantity), Boolean(r.owned)]),
   };
 }
 
@@ -319,7 +377,16 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
     const m = inspected.manifest!;
     expect(m.db.provider).toBe(provider);
     expect(m.app.version).toBeTruthy();
-    expect(m.modules.map((x) => x.name)).toEqual(expect.arrayContaining(['ledger', 'subscription']));
+    expect(m.modules.map((x) => x.name)).toEqual(expect.arrayContaining(['ledger', 'subscription', 'media']));
+    expect(m.db.migrations.some((x) => x.module === 'media')).toBe(true);
+    // 미디어 기록이 원본에 실제로 들어 있음 (재시청 2회차·후속작 대기·후기·보유/미보유)
+    expect(original.media).toEqual([
+      ['가짜 애니', '1기', 'watching', 1, 'completed', 2, '2026-12-20'],
+      ['가짜 애니', '1기', 'watching', 2, 'watching', 1, null],
+      ['가짜 애니', '2기', 'waiting_sequel', 1, 'completed', 2, '2026-12-20'],
+    ]);
+    expect(original.reviews).toEqual([['가짜 후기 — 복원 대조용', '메모']]);
+    expect(original.owned).toEqual([['goods', 1, false], ['paper_book', 7, true]]);
     expect(m.db.migrations.some((x) => x.module === 'ledger')).toBe(true);
     expect(m.files).toHaveLength(src.files.size);
     expect(new Set(m.files.map((f) => f.backendKind))).toEqual(new Set(['local', 'nas', 's3']));

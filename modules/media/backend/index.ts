@@ -1,0 +1,63 @@
+import type { Router } from 'express';
+
+import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+
+import type { FileStore } from './file-store.js';
+import { createMediaRouter } from './routes.js';
+import { MediaService } from './service.js';
+
+// ── 미디어 기록 모듈 (단계 15) ─────────────────────────────────────
+//
+// module-registry.ts 가 이 파일을 불러 createRouter(services) 로 Express Router 를 얻는다.
+// apps/api 코드는 import 하지 않는다 — 필요한 Core 기능은 services 로 받는다 (DB·인증·파일 저장소·개인 설정·ServiceRegistry).
+// 마이그레이션은 module-registry 가 backend/migrations 를 돌린다.
+
+interface ModuleServices {
+  db: DbProvider;
+  jwtManager: { verifyAccessToken(token: string): Promise<{ userId: string; email: string }> };
+  /** Core 파일 저장소 (포스터) — 없는 예전 Core 에서는 포스터만 안 됨 */
+  storage?: FileStore;
+  prefs?: { get(userId: string): Promise<{ timezone: string | null }> };
+  serviceRegistry?: {
+    register(name: string, service: unknown): void;
+    unregister(name: string): boolean;
+  };
+}
+
+/** 다른 모듈·가져오기 도구가 쓰는 가벼운 조회 (ServiceRegistry 'media.library') */
+export interface MediaLibraryApi {
+  findWorks: MediaService['findWorks'];
+}
+
+function todayIn(timezone: string | null): string {
+  const opts: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit' };
+  try {
+    return new Intl.DateTimeFormat('en-CA', timezone ? { ...opts, timeZone: timezone } : opts).format(new Date());
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', opts).format(new Date());
+  }
+}
+
+export function createRouter(services: ModuleServices): Router {
+  const service = new MediaService(services.db, services.storage ?? null, {
+    // "오늘"(시작·완료 날짜 기본값)은 사용자 시간대
+    todayOf: services.prefs ? async (userId) => todayIn((await services.prefs!.get(userId)).timezone) : undefined,
+  });
+
+  services.storage?.registerKind({
+    module: 'media',
+    kind: 'poster',
+    label: '미디어 포스터',
+    folder: 'posters',
+    listRefs: () => service.listPosterRefs(),
+  });
+
+  const library: MediaLibraryApi = { findWorks: (userId, q) => service.findWorks(userId, q) };
+  services.serviceRegistry?.register('media.library', library);
+
+  return createMediaRouter(service, services.jwtManager);
+}
+
+export function shutdown(services: Pick<ModuleServices, 'serviceRegistry'>): void {
+  services.serviceRegistry?.unregister('media.library');
+}

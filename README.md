@@ -27,7 +27,7 @@ Fieldstack is an open-source, self-hosted modular framework for personal product
 
 Fieldstack is being **refactored** so that a single person can install it on their own server and use it every day, with data and attachments preserved across updates and server moves.
 
-- Working in code today: core auth (email/password, TOTP 2FA, admin PIN), setup wizard, module system, **Ledger** and **Subscription** modules.
+- Working in code today: core auth (email/password, TOTP 2FA, admin PIN), setup wizard, module system, **Ledger**, **Subscription** and **Media log** modules.
 - Next up: a clean-install baseline, data-location cleanup, Docker deployment, and migration of existing installs.
 - Progress percentages are no longer tracked here. The current plan, steps, and done-criteria live in a single plan document maintained outside this repo:
   `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md`
@@ -401,6 +401,16 @@ and does not write the URL into the settings file.
   separately, not added. Budget limits are not converted (display currency).
 - **Time zone:** each subscription can have a billing time zone (default: your personal time zone); payment-due notices
   and "to confirm" use "today" in that zone.
+
+### Media log (anime series and movies)
+
+- A work has Korean/Japanese/English titles and aliases (search ignores spaces, case and katakana/hiragana) and entries
+  for seasons, parts, OVA/OAD and movies. Each entry has a status: planned, watching, completed, on hold, waiting for sequel.
+- **Rewatches keep history:** every watch is a separate run (1st, 2nd, …) with its own dates and last episode. Unknown
+  dates stay empty. "+1 ep" records the next episode in one tap and can be undone (several steps).
+- Reviews (text, memo), user-editable categories (TOP Pick / Middle Pick / HOT by default), tags, a collection list
+  separate from watching (paper books, ebooks, goods, with quantity) and links (OTT, version, original, wiki).
+- Posters go through the file storage (Admin → Storage, kind `media:poster`). Nothing is filled from outside services.
 
 ### Network access (default: this computer only)
 

@@ -4,6 +4,8 @@ import ledgerKoLocale from "../../../modules/ledger/frontend/locales/ko.json";
 import ledgerEnLocale from "../../../modules/ledger/frontend/locales/en.json";
 import subscriptionKoLocale from "../../../modules/subscription/frontend/locales/ko.json";
 import subscriptionEnLocale from "../../../modules/subscription/frontend/locales/en.json";
+import mediaKoLocale from "../../../modules/media/frontend/locales/ko.json";
+import mediaEnLocale from "../../../modules/media/frontend/locales/en.json";
 
 // 모듈 서브 네비게이션 항목 정의.
 // key: "" 이면 모듈 기본 화면, "import" 같은 값이면 #module/import 형태로 이동한다.
@@ -35,6 +37,7 @@ interface ModuleDefinition {
 // 동적 import 함수는 lazy 로더와 preload 양쪽에서 재사용한다.
 const loadLedgerModule = () => import("../../../modules/ledger/frontend/LedgerView");
 const loadSubscriptionModule = () => import("../../../modules/subscription/frontend/SubscriptionView");
+const loadMediaModule = () => import("../../../modules/media/frontend/MediaView");
 
 const LedgerModuleView = lazy(async () => {
   const module = await loadLedgerModule();
@@ -48,6 +51,13 @@ const SubscriptionModuleView = lazy(async () => {
   const module = await loadSubscriptionModule();
   const SubscriptionRouteComponent: ModuleViewComponent = () => <module.SubscriptionView />;
   return { default: SubscriptionRouteComponent };
+});
+
+// 미디어 기록: #media 는 목록, #media/<작품 id> 는 상세
+const MediaModuleView = lazy(async () => {
+  const module = await loadMediaModule();
+  const MediaRouteComponent: ModuleViewComponent = ({ subRoute }) => <module.MediaView subRoute={subRoute} />;
+  return { default: MediaRouteComponent };
 });
 
 export const MODULE_REGISTRY: Record<string, ModuleDefinition> = {
@@ -67,6 +77,15 @@ export const MODULE_REGISTRY: Record<string, ModuleDefinition> = {
     locale: {
       ko: subscriptionKoLocale,
       en: subscriptionEnLocale,
+    },
+  },
+  media: {
+    load: loadMediaModule,
+    component: MediaModuleView,
+    subNav: [],
+    locale: {
+      ko: mediaKoLocale,
+      en: mediaEnLocale,
     },
   },
 };

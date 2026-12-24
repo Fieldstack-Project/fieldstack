@@ -282,7 +282,7 @@ describe('초기화 범위', () => {
   async function runModuleMigrations() {
     const { FileMigrationRunner } = await import('@fieldstack/core');
     const db = s.runtime.appServices!.db;
-    for (const name of ['ledger', 'subscription']) {
+    for (const name of ['ledger', 'subscription', 'media']) {
       await new FileMigrationRunner(db, name, `${resolveModulesDir()}/${name}/backend/migrations`).run();
     }
   }
@@ -301,6 +301,12 @@ describe('초기화 범위', () => {
     expect(found['subscription']).toEqual(
       expect.arrayContaining(['subscription_services', 'subscription_price_history', 'subscription_notes', 'subscription_status_history']),
     );
+    expect(found['media']).toEqual(
+      expect.arrayContaining(['media_works', 'media_entries', 'media_watch_runs', 'media_reviews', 'media_owned', 'media_links', 'media_categories']),
+    );
+    const media = found['media']!;
+    expect(media.indexOf('media_watch_runs')).toBeLessThan(media.indexOf('media_entries'));
+    expect(media.indexOf('media_entries')).toBeLessThan(media.indexOf('media_works'));
     // 참조하는 표(이력)가 참조되는 표(구독)보다 먼저 지워진다
     const sub = found['subscription']!;
     expect(sub.indexOf('subscription_price_history')).toBeLessThan(sub.indexOf('subscription_services'));
@@ -315,13 +321,17 @@ describe('초기화 범위', () => {
       "INSERT INTO subscription_services (user_id, service_name, current_amount, billing_cycle, billing_day, next_payment_date) VALUES ($1, 'fake-sub', 1000, 'monthly', 1, '2027-01-01')",
       [userId],
     );
+    const workId = (await h.pg.query<{ id: string }>("INSERT INTO media_works (user_id, kind, title_ko) VALUES ($1, 'series', 'fake-work') RETURNING id", [userId])).rows[0]!.id;
+    const entryId = (await h.pg.query<{ id: string }>("INSERT INTO media_entries (user_id, work_id, entry_type) VALUES ($1, $2, 'season') RETURNING id", [userId, workId])).rows[0]!.id;
+    await h.pg.query("INSERT INTO media_watch_runs (user_id, entry_id, run_number, status) VALUES ($1, $2, 1, 'completed')", [userId, entryId]);
+    await h.pg.query("INSERT INTO media_reviews (user_id, work_id, body) VALUES ($1, $2, 'fake-review')", [userId, workId]);
 
     const token = (await login(s.url, ADMIN.email, ADMIN.password))!;
     const reset = await sendJson(s.url, 'POST', '/admin/factory-reset', { pin: ADMIN.pin }, { token });
     expect(reset.status).toBe(200);
     expect(reset.body.data?.['failedTables']).toBeUndefined();
 
-    for (const t of ['ledger_categories', 'ledger_entries', 'subscription_services', 'subscription_status_history', 'users', 'auth_attempts', '_migrations']) {
+    for (const t of ['ledger_categories', 'ledger_entries', 'subscription_services', 'subscription_status_history', 'media_works', 'media_watch_runs', 'media_reviews', 'users', 'auth_attempts', '_migrations']) {
       expect(await tableExists(t), t).toBe(false);
     }
 
@@ -333,6 +343,8 @@ describe('초기화 범위', () => {
     expect(n.rows[0]?.n).toBe(0);
     const m = await h.pg.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM subscription_services');
     expect(m.rows[0]?.n).toBe(0);
+    const w = await h.pg.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM media_works');
+    expect(w.rows[0]?.n).toBe(0);
   });
 
   it('부분 초기화는 공유 링크만 비우고 모듈 데이터·계정은 남긴다', async () => {
