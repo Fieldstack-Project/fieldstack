@@ -491,7 +491,7 @@ describe('결제 예정 → 확정 → CSV 재입력 → 이벤트 재실행 (�
     try {
       await scenario(h);
       await settledScenario(h);
-      const v = await db.query<{ v: string }>('SHOW server_version');
+      const v = await db.query<{ v: string }>("SELECT current_setting('server_version') AS v");
       console.log(`[payment-flow] 실제 PostgreSQL ${v[0]?.v} 에서 통과`);
     } finally {
       await h.close();
