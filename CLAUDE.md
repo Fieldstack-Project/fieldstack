@@ -10,8 +10,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md` (옵시디언 볼트, 저장소 밖)
 
-- 이 파일에는 단계(Phase) 번호를 적지 않습니다. 작업 전에 기준 문서를 먼저 읽으세요.
-- 볼트의 `v2_FINANCIAL-LEDGER/` 문서와 `TODO.md`는 **지난 계획**입니다. 참고만 하고, 그 안의 Phase 번호·체크 표시를 작업 지시로 따르지 마세요.
+- 이 파일에는 진행 단계(Phase·단계 번호)를 따로 적지 않고 기준 문서를 가리킵니다(Current_Plan 7장). 작업 전에 기준 문서를 먼저 읽으세요.
+- 볼트의 `v2_FINANCIAL-LEDGER/` 문서는 **원래 계획이자 설계 문서**이고, 지금 코드와 결정에 맞게 제자리에서 고쳐 쓰는 중입니다. 결정 목록은 `v2_FINANCIAL-LEDGER/architecture/01-decisions.md`. 아직 고치지 않은 문서는 지금 코드와 다를 수 있고, 그 안의 Phase 번호·체크 표시는 작업 지시가 아닙니다 — 진행 순서·완료 기준은 `Current_Plan.md`를 따르세요.
+- 예전 `TODO.md`는 볼트 `history/TODO.md`로 옮겨졌고(끝난 기록, 고치지 않음), 남은 항목은 Current_Plan 3-2에 있습니다.
 - 웹 앱은 `@fieldstack/core/browser`로 import 해야 합니다 (아래 Architecture 참고).
 
 ---
@@ -53,8 +54,8 @@ apps/
   api/     — Node.js + tsx dev server (@fieldstack/api)
 packages/
   core/    — 공유 타입·계약·유틸 (@fieldstack/core)
-  controls/— UI 컴포넌트 (@fieldstack/controls, P0/P0.5 구현 완료)
-modules/   — 기능 모듈 (ledger, subscription)
+  controls/— UI 컴포넌트 (@fieldstack/controls, P0/P0.5 구현 — combobox만 아직)
+modules/   — 기능 모듈 (ledger, subscription, media)
 ```
 
 **모듈 템플릿**: `D:\5. Development\A. Project\Fieldstack-Project\module-template` (WSL: `/mnt/d/5. Development/A. Project/Fieldstack-Project/module-template`) — 프로젝트 루트 외부에 별도 존재. `module.json` 스펙 변경 시 함께 업데이트.
@@ -63,10 +64,10 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 
 ### apps/web — 라우팅 & 상태
 
-- **Hash 기반 라우팅**: `#login` `#otp` `#forgot-password` `#home` `#marketplace` `#admin` `#change-password`
+- **Hash 기반 라우팅**: 코어 `#login` `#forgot-password` `#change-password` `#home` `#marketplace` `#admin` `#notifications`(`apps/web/src/routeConfig.ts`) + 모듈 라우트 `#ledger` `#subscription` `#media`(`moduleRegistry.tsx`, `#ledger/import`처럼 서브 라우트). TOTP 입력은 별도 라우트 없이 로그인 화면 안에서, 설정은 라우트가 아니라 창(`#settings`는 `#home`으로).
 - 모든 라우트 상태 머신은 `apps/web/src/main.tsx`의 `App` 컴포넌트에서 관리 (`effectiveRoute` useMemo).
 - 인증 상태는 `sessionStorage`에 `fs_` 접두사 키로 저장 (`fs_auth`, `fs_admin`, `fs_pin_verified` 등).
-- **AppShell** (`src/components/AppShell.tsx`): 220px 고정 사이드바 레이아웃. login/otp/forgot-password/change-password는 shell 없이 전체 화면.
+- **AppShell** (`src/components/AppShell.tsx`): 220px 고정 사이드바 레이아웃. login(TOTP 포함)/forgot-password/change-password는 shell 없이 전체 화면.
 - **`@fieldstack/core` import 규칙**: 웹 앱(`apps/web`)에서는 반드시 `@fieldstack/core/browser`로 import. `@fieldstack/core` 직접 import는 Node.js 전용 패키지(jsonwebtoken 등)를 끌어들여 Vite 번들링 오류 발생.
 
 ### apps/api — 모듈 로더
@@ -90,19 +91,19 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 
 ### packages/core
 
-- `auth/` — TOTP, JWT, Whitelist, admin PIN, 비밀번호 복구 계약
-- `db/` — DB provider 추상 인터페이스 + PostgreSQL·SQLite·Supabase·MongoDB scaffold + 마이그레이션
+- `auth/` — TOTP, JWT, Whitelist, admin PIN, 비밀번호 복구 계약. 비밀번호·관리자 PIN 해시는 `bcryptjs`(`auth/services/password.ts`·`admin-pin-service.ts`, Argon2 아님)
+- `db/` — DB provider 추상 인터페이스 + 마이그레이션. 실제로 동작하는 것은 PostgreSQL·SQLite뿐. Supabase·MongoDB는 이후 목표이고 지금은 "not yet implemented" 뼈대(`db/providers/supabase.ts`·`mongodb.ts`, 볼트 결정 #24)
 - `types/` — API·User·Module·Integration 공통 타입
 - `utils/` — 날짜·포맷·검증·암호화
 
 ### packages/controls
 
-TypeScript 계약(`ControlDescriptor`, `CONTROL_DESCRIPTORS`)과 P0/P0.5 React 컴포넌트(`packages/controls/src/components/`)가 있음. 다크 모드 CSS 토큰 시스템 기반. 예전 Control 목록은 볼트의 `Fieldstack Project\v2_FINANCIAL-LEDGER\ui\03-control-backlog.md`(지난 계획, 참고용)에 있음.
+TypeScript 계약(`ControlDescriptor`, `CONTROL_DESCRIPTORS`)과 P0/P0.5 React 컴포넌트(`packages/controls/src/components/`)가 있음. 다크 모드 CSS 토큰 시스템 기반. Control 목록·계획은 볼트의 `Fieldstack Project\v2_FINANCIAL-LEDGER\ui\03-control-backlog.md`(원래 계획, 제자리에서 고쳐 쓰는 중)에 있음.
 
 ### 스타일
 
 - CSS 커스텀 프로퍼티 기반 다크 모드 디자인 토큰 (`apps/web/src/styles/global.css`).
-- 현재 Tailwind 미적용 (계획 중). 현재는 각 View별 CSS 파일 직접 작성.
+- Tailwind는 쓰지 않음 — 화면(View)별 CSS 파일 + `global.css` CSS 변수(볼트 결정 #25, 지금은 넣지 않기로 정함).
 
 **CSS 변수명 — 반드시 `global.css` 기준을 사용할 것. `--fs-*` 접두사는 존재하지 않음.**
 
@@ -141,7 +142,9 @@ TypeScript 계약(`ControlDescriptor`, `CONTROL_DESCRIPTORS`)과 P0/P0.5 React �
 
 기존 `docs/` 폴더는 저장소에서 빠졌고 문서는 옵시디언 볼트(`D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\`)로 옮겨졌습니다.
 
-- `Current_Plan.md` — **유일한 기준 문서**: 목표·원칙·현재 상태·리팩토링 단계와 완료 기준·열린 질문
-- `Fieldstack_Refactoring_Claude.md` — 기준 문서의 근거인 리팩토링 요청서 (읽기만, 수정 금지)
-- `v2_FINANCIAL-LEDGER/` — 지난 계획·설계 문서 (참고용. 예: `technical/00-tech-stack.md` 기술 스택 결정 내역)
+- `README.md` (볼트 맨 위) — 볼트 안내: 읽는 순서와 규칙
+- `Current_Plan.md` — **유일한 기준 문서**: 목표·원칙·현재 상태·리팩토링 단계와 완료 기준·열린 질문·문서 운영 규칙(7장)
+- `Fieldstack_Refactoring_Claude.md` — 리팩토링 요청서 (읽기만, 수정 금지). 참고 자료이며 절대 기준이 아님 — 요청서와 오너 결정이 다르면 오너 결정을 따름
+- `v2_FINANCIAL-LEDGER/` — 원래 계획이자 설계 문서, 지금 코드에 맞게 제자리에서 고쳐 쓰는 중 (예: `architecture/01-decisions.md` 결정 목록, `technical/00-tech-stack.md` 기술 스택)
+- `history/` — 끝난 기록만(끝난 리팩토링 단계 기록, `legacy_archive/`, 예전 `TODO.md`). 고치지 않음
 - `AGENTS.md` (이 저장소) — 추가 코드 스타일 및 아키텍처 가이드라인

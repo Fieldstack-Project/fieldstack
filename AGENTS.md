@@ -3,8 +3,10 @@
 This file provides high-signal, repo-specific guidance for AI agents working in the Fieldstack repository. Read this before taking action to avoid architectural mistakes.
 
 ## Project Status & Environment
-- **Current Plan (single source of truth, since 2026-12-22)**: `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md` (Obsidian vault, outside this repo). Read it before starting work. It holds goals, principles, verified current state, refactoring steps with done-criteria, and open questions. Phase numbers are no longer tracked in this file.
-- **Old plans**: The former `docs/` folder was moved to the vault. Everything under the vault's `v2_FINANCIAL-LEDGER/` and its `TODO.md` is a **past plan** — reference only; do not follow its Phase numbers or checkboxes as instructions.
+- **Current Plan (single source of truth, since 2026-12-22)**: `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md` (Obsidian vault, outside this repo). Read it before starting work. It holds goals, principles, verified current state, refactoring steps with done-criteria, and open questions. Progress steps (Phase or step numbers) are not tracked in this file — point to the plan instead (Current_Plan chapter 7).
+- **Design docs (vault)**: The former `docs/` folder was moved to the vault. The vault's `v2_FINANCIAL-LEDGER/` is the **original plan and design**, being corrected in place to match the current code and decisions (decision list: `v2_FINANCIAL-LEDGER/architecture/01-decisions.md`). Docs not yet corrected may differ from the code, and their Phase numbers and checkboxes are not instructions — order and done-criteria come from `Current_Plan.md`.
+- **Finished records (vault `history/`)**: records of finished refactoring steps, `legacy_archive/` and the old `TODO.md` (now `history/TODO.md`; its open items moved to Current_Plan 3-2). Not edited.
+- **Refactoring request** (`Fieldstack_Refactoring_Claude.md`, vault): reference material, not the final word — owner decisions win where they differ.
 - **Workspace**: pnpm 11 workspace (version pinned in root `package.json` `packageManager`, Node.js 22+). pnpm settings live in `pnpm-workspace.yaml` (`nodeLinker: hoisted`, `allowBuilds`) — pnpm 11 ignores non-auth settings in `.npmrc`. Hoisting is required: `modules/*` are not workspace packages and resolve dependencies from the root `node_modules`.
 - **References**: `CLAUDE.md` (this repo), `Current_Plan.md` (vault), design tokens in `apps/web/src/styles/global.css`.
 
@@ -23,12 +25,12 @@ This file provides high-signal, repo-specific guidance for AI agents working in 
 - `pnpm typecheck` — Run TypeScript compiler checks. Run `pnpm build` first: workspace packages resolve `@fieldstack/core`/`controls` from their `dist/`.
 - `pnpm build` — Builds core → controls → web → api, then copies the web build to `apps/api/public` via `scripts/copy-frontend.js`. The api build also copies core migrations to `dist/migrations/core` and compiles `modules/*/backend` into `apps/api/dist/modules` (`apps/api/scripts/build-modules.mjs`, transpile-only — module backends do not pass a type check yet).
 - Module backend tests (`modules/*/backend/**/*.test.ts`) run as part of `apps/api` tests.
-- CI (`.github/workflows/ci.yml`) runs install → build → typecheck → test. Lint is not in CI yet (existing lint errors).
+- CI (`.github/workflows/ci.yml`) runs install → build → typecheck → test → Proxmox helper test (`deploy/proxmox/test-preview.sh`, fake commands). Lint is not in CI yet (existing lint errors).
 
 ## Architecture Quirks
 
 ### Frontend (`apps/web`)
-- **Hash Routing**: Uses Hash-based routing (`#login`, `#home`, `#admin`) managed by a custom state machine in `apps/web/src/main.tsx` (`effectiveRoute`).
+- **Hash Routing**: Uses Hash-based routing (`#login`, `#home`, `#admin`, `#notifications`, module routes such as `#ledger/import`) managed by a custom state machine in `apps/web/src/main.tsx` (`effectiveRoute`); route lists in `apps/web/src/routeConfig.ts` and `moduleRegistry.tsx`.
 - **Auth State**: Authentication and session state are persisted in `sessionStorage` using the `fs_` prefix (e.g., `fs_auth`, `fs_admin`).
 - **No dev accounts**: There are no built-in or mock accounts; login always goes through the real API. Never add shared dev/demo accounts or passwords.
 - **`@fieldstack/core` import rule**: Web app must always import from `@fieldstack/core/browser`, never from `@fieldstack/core` directly. The default entry pulls in Node.js-only packages (jsonwebtoken, bcryptjs, otplib) which break Vite bundling. The `/browser` entry exports only browser-safe modules (types, utils).
@@ -36,7 +38,7 @@ This file provides high-signal, repo-specific guidance for AI agents working in 
 ### Backend (`apps/api`)
 - **Dynamic Module Loading**: Backend modules are dynamically scanned and loaded via `apps/api/src/loader/index.ts`.
 - **Module Requirements**: A backend module will only be loaded if it has a valid `module.json` manifest with `"enabled": true`.
-- **Auth Routes**: `POST /auth/login`, `/auth/totp/verify`, `/auth/pin/verify`, `/auth/password/change`, `/auth/password/recovery/issue`, `/auth/password/recovery/confirm`, `/auth/refresh`, `/auth/logout`.
+- **Auth Routes**: `POST /auth/login`, `/auth/totp/verify`, `/auth/pin/verify`, `/auth/password/change`, `/auth/password/recovery/issue`, `/auth/password/recovery/confirm`, `/auth/refresh`, `/auth/logout`, `/auth/totp/enroll`, `/auth/totp/confirm`. Passwords and the admin PIN are hashed with `bcryptjs` (not Argon2).
 - **Shared Link Routes**: `POST|GET /core/share`, `DELETE /core/share/:token`, `GET|PATCH /core/share/settings`, `GET /s/:token` (public).
 - **Settings & data location**: Read settings only through `src/config/settings.ts` (env var > `<data dir>/fieldstack.config.json` > default; each value records its source). All persistent data goes under the data dir (`FIELDSTACK_DATA_DIR`, default `~/.fieldstack`, see `src/config/data-paths.ts`) — never write to `process.cwd()` or the repo. Modules get locations via `services.dataPaths`. Files in the old locations are read-only; the migration tool `pnpm fieldstack migrate-data` (`src/migrate/legacy-data.ts`, `src/cli/fieldstack.ts`) moves them, after which (`legacy-migration.json` in the data dir) the app stops reading old locations (`paths.legacyRetired`).
 - **Default listen address**: API and web dev server listen on `127.0.0.1` (`FIELDSTACK_HOST` to change).
@@ -49,8 +51,9 @@ This file provides high-signal, repo-specific guidance for AI agents working in 
 - **CJS/ESM interop**: `apps/api` is CJS (`module: Node16`). Import types from `@fieldstack/core` using `import type ... with { "resolution-mode": "import" }`. Value imports use dynamic `import('@fieldstack/core')`.
 
 ### Shared & UI Packages
-- **`packages/controls`**: All P0/P0.5 components are fully implemented (`ready: true`). Styled with `fs-` prefixed CSS classes and design tokens. Use `@fieldstack/controls` in `apps/web` — do not write inline component styles in views.
-- **`packages/core`**: Has two entry points — `@fieldstack/core` (full, server-only) and `@fieldstack/core/browser` (browser-safe subset). Always use the correct entry for the target environment.
+- **`packages/controls`**: All P0/P0.5 components are implemented (`ready: true`) except `combobox` (`Select` covers single choice), plus `data-table` (P1) — see `CONTROL_DESCRIPTORS`. Styled with `fs-` prefixed CSS classes and design tokens. Use `@fieldstack/controls` in `apps/web` — do not write inline component styles in views.
+- **`packages/core`**: Has two entry points — `@fieldstack/core` (full, server-only) and `@fieldstack/core/browser` (browser-safe subset). Always use the correct entry for the target environment. Working DB providers are PostgreSQL and SQLite only; Supabase and MongoDB are later goals and only "not yet implemented" stubs for now (vault decision #24).
+- **Styling**: no Tailwind — per-view CSS files plus the CSS variables in `apps/web/src/styles/global.css` (vault decision #25). Variable names come from `global.css`; there are no `--fs-*` variables.
 - **Inter-module Communication**: Direct module-to-module imports are strictly forbidden. All cross-module communication must use the Event Bus.
 
 ## Strict Code Rules

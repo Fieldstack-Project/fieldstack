@@ -27,9 +27,9 @@ Fieldstack은 개인 생산성과 재무 관리를 위한 오픈소스 기반의
 
 Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데이트나 서버 이전 후에도 기록과 첨부파일이 그대로 남도록 **리팩토링 중**입니다.
 
-- 지금 코드에 있는 것: 기본 인증(이메일·비밀번호, TOTP 2단계 인증, 관리자 PIN), 설치 마법사, 모듈 시스템, **가계부(Ledger)**·**구독 관리(Subscription)**·**미디어 기록(Media)** 모듈
-- 다음 작업: 새로 설치해도 돌아가는 최소 기준, 데이터 위치 정리, Docker 배포, 기존 설치 이전
-- 진행률 표는 더 이상 여기서 관리하지 않습니다. 현재 계획·단계·완료 기준은 저장소 밖의 기준 문서 한 곳에서 관리합니다:
+- 지금 코드에 있는 것: 기본 인증(이메일·비밀번호, TOTP 2단계 인증, 관리자 PIN), 설치 마법사, 모듈 시스템, Docker·리눅스
+  설치, 파일 저장소(로컬·NAS·S3 호환), 백업·복원, 앱 안 알림, **가계부(Ledger)**·**구독 관리(Subscription)**·**미디어 기록(Media)** 모듈
+- 진행 상황(단계·순서·완료 기준)은 이 README에 적지 않습니다. 저장소 밖의 기준 문서 한 곳에서 관리합니다:
   `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md`
 
 ---
@@ -41,14 +41,14 @@ Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데�
 | 프론트엔드 | React 19, Vite, TypeScript (strict) |
 | 백엔드 | Node.js, Express 5, tsx |
 | 데이터베이스 | PostgreSQL 16 (1순위) · SQLite (`better-sqlite3`) |
-| 인증 | JWT, TOTP 2FA, Argon2id |
+| 인증 | JWT, TOTP 2FA, bcrypt(`bcryptjs`, 비밀번호·관리자 PIN) |
 | 국제화 | i18next · react-i18next (ko / en) |
 | 스케줄러 | node-cron (DB 로그 포함 Core Scheduler) |
 | 환율 | Frankfurter API (DB 캐시) |
 | 모노레포 | pnpm workspaces |
 | 테스트 | Vitest |
 | UI 컴포넌트 | `@fieldstack/controls` (내부 패키지), Storybook |
-| 스타일링 | CSS 커스텀 프로퍼티 (디자인 토큰 시스템) |
+| 스타일링 | CSS 커스텀 프로퍼티 (디자인 토큰 시스템) + 화면별 CSS, Tailwind 안 씀 |
 | 터널링 | Cloudflare Tunnel (Quick / Named) |
 
 ---

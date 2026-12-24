@@ -27,9 +27,10 @@ Fieldstack is an open-source, self-hosted modular framework for personal product
 
 Fieldstack is being **refactored** so that a single person can install it on their own server and use it every day, with data and attachments preserved across updates and server moves.
 
-- Working in code today: core auth (email/password, TOTP 2FA, admin PIN), setup wizard, module system, **Ledger**, **Subscription** and **Media log** modules.
-- Next up: a clean-install baseline, data-location cleanup, Docker deployment, and migration of existing installs.
-- Progress percentages are no longer tracked here. The current plan, steps, and done-criteria live in a single plan document maintained outside this repo:
+- Working in code today: core auth (email/password, TOTP 2FA, admin PIN), setup wizard, module system, Docker and
+  Linux installs, file storage (local, NAS, S3-compatible), backup and restore, in-app notifications, and the
+  **Ledger**, **Subscription** and **Media log** modules.
+- Progress (steps, order, done-criteria) is not tracked in this README. It lives in a single plan document maintained outside this repo:
   `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md`
 
 ---
@@ -41,14 +42,14 @@ Fieldstack is being **refactored** so that a single person can install it on the
 | Frontend | React 19, Vite, TypeScript (strict) |
 | Backend | Node.js, Express 5, tsx |
 | Database | PostgreSQL 16 (primary) · SQLite via `better-sqlite3` |
-| Auth | JWT, TOTP 2FA, Argon2id |
+| Auth | JWT, TOTP 2FA, bcrypt (`bcryptjs`) for passwords and the admin PIN |
 | i18n | i18next · react-i18next (ko / en) |
 | Scheduler | node-cron (Core Scheduler with DB logging) |
 | Exchange rates | Frankfurter API (DB-cached) |
 | Monorepo | pnpm workspaces |
 | Testing | Vitest |
 | UI Components | `@fieldstack/controls` (internal), Storybook |
-| Styling | CSS custom properties (design token system) |
+| Styling | CSS custom properties (design token system) + per-view CSS, no Tailwind |
 | Tunneling | Cloudflare Tunnel (Quick / Named) |
 
 ---

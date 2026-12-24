@@ -12,7 +12,9 @@ import path from 'node:path';
 //     setup-state.json        설치 진행 기록 (설치가 끝나면 지움 — 중간에 끊긴 설치를 이어 가는 데 씀)
 //     fieldstack.config.json  설정 파일 (설치 마법사가 DB 설정을 저장, 직접 고쳐도 됨)
 //     tunnel.config.json      Cloudflare Tunnel 설정 (관리 화면에서 저장할 때만 생김)
-//     secret.key              외부 API 키를 DB에 암호화해 넣을 때 쓰는 키 (키를 처음 저장할 때 생김, 백업에 꼭 포함)
+//     secret.key              외부 API·S3 키를 DB에 암호화해 넣을 때 쓰는 키 (키를 처음 저장할 때 생김)
+//                             앱 백업 묶음에는 기본으로 넣지 않음(백업 설정 includeSecretKey를 켤 때만, backup/service.ts)
+//                             — 데이터 폴더와 함께 따로 안전하게 보관할 것. 잃으면 저장한 키만 다시 넣으면 됨
 //     db/fieldstack.db        SQLite 기본 위치 (SQLite를 쓸 때만)
 //     uploads/ledger/receipts 가계부 영수증
 //     modules/<모듈 이름>/     모듈 데이터
