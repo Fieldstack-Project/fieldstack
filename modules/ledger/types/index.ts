@@ -64,7 +64,11 @@ export interface LedgerEntry {
   sourceKey: string | null;
   /** CSV 에서 가져온 줄의 지문 (같은 줄을 다시 가져오지 않게) */
   importKey: string | null;
-  /** 표시 통화로 환산한 값 (요청에 currency 를 줬고 원통화가 다를 때만) */
+  /** 실제 청구된 금액 (해외 결제 — 카드사 환율·수수료 포함, 보통 표시 통화). 없으면 null */
+  settledAmount: number | null;
+  /** settledAmount 의 통화 (원통화와 다름) */
+  settledCurrency: string | null;
+  /** 표시 통화로 바꾼 값 (요청에 currency 를 줬고 원통화가 다를 때만) */
   converted?: EntryConversion | null;
   createdAt: string;
   updatedAt: string;
@@ -73,6 +77,9 @@ export interface LedgerEntry {
 export interface EntryConversion {
   amount: number;
   currency: string;
+  /** settled: 실제 청구 금액을 그대로 씀 / rate: 기준 환율 환산 / settled-rate: 실제 청구 금액(다른 통화)을 기준 환율로 환산 */
+  kind: 'settled' | 'rate' | 'settled-rate';
+  /** 원통화(실제 청구 금액이면 그 통화) 1 단위당 표시 통화 */
   rate: number;
   rateDate: string;
   source: string;
@@ -88,6 +95,10 @@ export interface CreateEntryDto {
   paymentMethodId?: string;
   notes?: string;
   tags?: string[];
+  /** 실제 청구된 금액 (선택, null 이면 지움). 원통화와 같은 통화면 무시 */
+  settledAmount?: number | null;
+  /** 실제 청구 금액의 통화 (없으면 표시 통화) */
+  settledCurrency?: string;
 }
 
 export interface UpdateEntryDto extends Partial<CreateEntryDto> {}
@@ -108,6 +119,8 @@ export interface LedgerSummary {
   byCurrency: Array<{ currency: string; income: number; expense: number; count: number }>;
   /** 쓴 환율 (원통화마다: 기준일 범위·환율 범위·건수) */
   conversions: Array<{ from: string; to: string; count: number; minRate: number; maxRate: number; fromDate: string; toDate: string; source: string }>;
+  /** 실제 청구 금액을 그대로 쓴 거래 (원통화별: 건수·원금액·청구 금액) */
+  settled: Array<{ from: string; to: string; count: number; original: number; amount: number }>;
   /** 환산하지 못해 합계에 넣지 않은 거래 (원통화별) */
   unconverted: Array<{ currency: string; income: number; expense: number; count: number }>;
 }

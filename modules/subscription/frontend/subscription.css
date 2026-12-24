@@ -607,3 +607,4 @@
   .pay-candidate { grid-template-columns: auto 1fr auto; }
   .pay-candidate-desc { grid-column: 2 / -1; }
 }
+.pay-settled { color: var(--text-muted); font-size: 0.8em; }

@@ -147,6 +147,9 @@ export interface PaymentOccurrence {
   paidDate: string | null;
   paidAmount: number | null;
   paidCurrency: string | null;
+  /** 실제 청구된 금액 (해외 결제, 보통 표시 통화). 없으면 null */
+  settledAmount: number | null;
+  settledCurrency: string | null;
   ledgerMode: 'create' | 'link' | 'none' | null;
   ledgerEntryId: string | null;
   confirmedVia: 'manual' | 'csv' | null;
@@ -160,6 +163,9 @@ export interface ConfirmPaymentDto {
   /** create: 가계부에 새 거래 한 건 / link: entryId 거래에 연결 / none: 가계부에 남기지 않음 */
   ledger: 'create' | 'link' | 'none';
   entryId?: string;
+  /** 실제 청구된 금액 (해외 결제, 선택) — 결제 통화와 같은 통화면 무시 */
+  settledAmount?: number;
+  settledCurrency?: SubscriptionCurrency;
 }
 
 export interface CumulativePeriod {

@@ -59,6 +59,9 @@ interface SubscriptionPaymentEvent {
   date: string;
   dueDate?: string;
   linkEntryId?: string | null;
+  /** 실제 청구된 금액 (해외 결제, 선택) */
+  settledAmount?: number | null;
+  settledCurrency?: string | null;
 }
 
 let unsubscribers: Array<() => void> = [];

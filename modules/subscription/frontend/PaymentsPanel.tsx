@@ -30,6 +30,9 @@ export interface PaymentOccurrence {
   paidDate: string | null;
   paidAmount: number | null;
   paidCurrency: string | null;
+  /** 실제 청구된 금액 (해외 결제 — 카드사 환율·수수료 포함) */
+  settledAmount: number | null;
+  settledCurrency: string | null;
   ledgerMode: "create" | "link" | "none" | null;
   ledgerEntryId: string | null;
   confirmedVia: "manual" | "csv" | null;
@@ -40,6 +43,8 @@ interface MoneyTotal {
   total: number;
   byCurrency: { currency: string; amount: number; converted: number | null; rate: number | null; rateDate: string | null }[];
   unconverted: { currency: string; amount: number }[];
+  /** 실제 청구 금액을 그대로 쓴 건수 (결제됨 합계) */
+  settledCount?: number;
 }
 
 interface CalendarData {
@@ -111,6 +116,9 @@ export function TotalLine({ label, total }: { label: string; total: MoneyTotal }
           {b.rate !== null && b.rateDate && ` (1 ${b.currency} = ${formatNumber(Math.round(b.rate * 100) / 100)} ${total.currency}, ${b.rateDate} 기준)`}
         </div>
       ))}
+      {(total.settledCount ?? 0) > 0 && (
+        <div className="pay-total-note">실제 청구 금액 {total.settledCount}건은 기준 환율 대신 그 금액으로 더함</div>
+      )}
       {total.unconverted.map((u) => (
         <div key={u.currency} className="pay-total-note pay-warn">
           {formatMoney(u.amount, u.currency)} — 환율을 받지 못해 합계에 넣지 않음
@@ -248,6 +256,9 @@ export function PaymentCalendar({ refreshKey, onOpen }: { refreshKey: number; on
                   {o.status === "paid" && o.paidAmount !== null
                     ? formatMoney(o.paidAmount, o.paidCurrency ?? o.expectedCurrency)
                     : formatMoney(o.expectedAmount, o.expectedCurrency)}
+                  {o.status === "paid" && o.settledAmount !== null && o.settledCurrency && (
+                    <span className="pay-settled"> · 실제 청구 {formatMoney(o.settledAmount, o.settledCurrency)}</span>
+                  )}
                   {o.status === "paid" && o.confirmedVia === "csv" && <span className="pay-muted"> · CSV로 맞춤</span>}
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => onOpen(o)}>
@@ -258,7 +269,7 @@ export function PaymentCalendar({ refreshKey, onOpen }: { refreshKey: number; on
           </ul>
         )}
         <div className="pay-muted pay-footnote">
-          날짜는 결제 시간대 기준 달력 날짜입니다. 예정 금액은 예정일 환율(미래는 최신 환율), 결제됨은 실제 결제일 환율로 환산합니다.
+          날짜는 결제 시간대 기준 달력 날짜입니다. 예정 금액은 예정일 환율(미래는 최신 환율), 결제됨은 실제 결제일 환율로 환산합니다. 해외 결제에 실제 청구 금액을 적었으면 그 금액을 씁니다.
         </div>
       </div>
     </div>
@@ -279,6 +290,8 @@ export function ConfirmPaymentModal({
   const [paidDate, setPaidDate] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("KRW");
+  const [settled, setSettled] = useState("");
+  const displayCurrency = effectiveCurrency();
   const [mode, setMode] = useState<"create" | "link" | "none">("create");
   const [entryId, setEntryId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<LedgerCandidate[] | null>(null);
@@ -291,6 +304,7 @@ export function ConfirmPaymentModal({
     setPaidDate(occurrence.paidDate ?? (occurrence.dueDate > today ? today : occurrence.dueDate));
     setAmount(String(occurrence.paidAmount ?? occurrence.expectedAmount));
     setCurrency(occurrence.paidCurrency ?? occurrence.expectedCurrency);
+    setSettled(occurrence.settledAmount != null ? String(occurrence.settledAmount) : "");
     setMode("create");
     setEntryId(null);
     setCandidates(null);
@@ -337,8 +351,13 @@ export function ConfirmPaymentModal({
     const n = Number(amount);
     if (!Number.isFinite(n) || n <= 0) { setError("금액을 확인해 주세요."); return; }
     if (mode === "link" && !entryId) { setError("연결할 가계부 거래를 골라 주세요."); return; }
+    // 실제 청구 금액: 결제 통화가 표시 통화와 다를 때만 (같으면 칸이 없음)
+    const foreign = currency !== displayCurrency;
+    const st = settled.trim() === "" ? null : Number(settled);
+    if (foreign && st !== null && (!Number.isFinite(st) || st <= 0)) { setError("실제 청구 금액을 확인해 주세요."); return; }
     const r = await post<ConfirmResult>("confirm", {
       dueDate: occurrence!.dueDate, paidDate, amount: n, currency, ledger: mode, ...(mode === "link" ? { entryId } : {}),
+      ...(foreign && st !== null ? { settledAmount: st, settledCurrency: displayCurrency } : {}),
     });
     if (r.ok && r.data) onDone(ledgerMessage(r.data));
   }
@@ -388,7 +407,12 @@ export function ConfirmPaymentModal({
             <span className={`pay-chip st-${occurrence.status}`}>{STATUS_LABELS[occurrence.status]}</span>
             {occurrence.status === "paid" && (
               <>
-                <div>결제일 {formatDate(occurrence.paidDate)} · {formatMoney(occurrence.paidAmount ?? occurrence.expectedAmount, occurrence.paidCurrency ?? occurrence.expectedCurrency)}</div>
+                <div>
+                  결제일 {formatDate(occurrence.paidDate)} · {formatMoney(occurrence.paidAmount ?? occurrence.expectedAmount, occurrence.paidCurrency ?? occurrence.expectedCurrency)}
+                  {occurrence.settledAmount !== null && occurrence.settledCurrency && (
+                    <> · 실제 청구 {formatMoney(occurrence.settledAmount, occurrence.settledCurrency)}</>
+                  )}
+                </div>
                 <div className="pay-muted">
                   {occurrence.confirmedVia === "csv" ? "가계부 CSV 가져오기에서 맞춘 결제" : "직접 확인한 결제"} ·{" "}
                   {occurrence.ledgerEntryId ? "가계부 거래와 연결됨" : "가계부 거래 없음"}
@@ -409,6 +433,21 @@ export function ConfirmPaymentModal({
                 <Select options={CURRENCY_OPTIONS} value={currency} onChange={(e) => setCurrency(e.target.value)} />
               </FormField>
             </div>
+            {currency !== displayCurrency && (
+              <FormField
+                label={`실제 청구된 금액 (${displayCurrency}, 선택)`}
+                helpText="카드사 환율·해외 결제 수수료가 들어간 금액입니다. 적으면 합계에 기준 환율(ECB) 환산 대신 이 금액을 씁니다."
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  step={displayCurrency === "KRW" || displayCurrency === "JPY" ? "1" : "0.01"}
+                  placeholder="카드 명세서에 찍힌 금액"
+                  value={settled}
+                  onChange={(e) => setSettled(e.target.value)}
+                />
+              </FormField>
+            )}
             <fieldset className="pay-modes">
               <legend>가계부</legend>
               <label><input type="radio" name="pay-mode" checked={mode === "create"} onChange={() => setMode("create")} /> 새 지출로 기록 (한 건)</label>

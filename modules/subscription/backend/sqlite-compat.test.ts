@@ -119,7 +119,7 @@ describe('SQLite에서 구독', () => {
     );
     expect(rows).toEqual([
       { module: 'core', n: fs.readdirSync(MIGRATIONS.core).filter((f) => f.endsWith('.sql')).length },
-      { module: 'subscription', n: 6 },
+      { module: 'subscription', n: 7 },
     ]);
   });
 

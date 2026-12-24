@@ -73,6 +73,8 @@ type EntryRow = {
   receipt_path: string | null;
   source_key: string | null;
   import_key: string | null;
+  settled_amount?: string | number | null;
+  settled_currency?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -117,6 +119,8 @@ function rowToEntry(row: EntryRow): LedgerEntry {
     receiptPath: row.receipt_path ?? null,
     sourceKey: row.source_key ?? null,
     importKey: row.import_key ?? null,
+    settledAmount: row.settled_amount != null && row.settled_currency ? Number(row.settled_amount) : null,
+    settledCurrency: row.settled_amount != null && row.settled_currency ? row.settled_currency.toUpperCase() : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -425,21 +429,57 @@ export class LedgerService {
       const target = opts.currency.toUpperCase();
       for (const e of items) {
         if (e.currency === target) continue;
-        e.converted = await this.convertEntry(e, target);
+        e.converted = await this.valueIn(e, target);
       }
     }
     return { items, total };
   }
 
-  /** 거래일 환율로 환산 (못 하면 null — 화면이 "환산 못 함"으로) */
-  private async convertEntry(e: LedgerEntry, target: string): Promise<EntryConversion | null> {
+  /**
+   * 거래 하나를 target 통화 값으로 (원통화가 target 이 아닐 때).
+   * 1) 실제 청구 금액이 target 통화로 적혀 있으면 그 금액 그대로 (kind 'settled')
+   * 2) 실제 청구 금액이 다른 통화면 그 금액을 거래일 기준 환율로 환산 (kind 'settled-rate' — 수수료가 들어간 금액이 실제 비용에 더 가까움)
+   * 3) 없으면 원금액을 거래일 기준 환율로 환산 (kind 'rate')
+   * 못 하면 null — 화면이 "환산 못 함"으로, 합계는 따로.
+   */
+  private async valueIn(
+    e: { amount: number; currency: string; date: string; settledAmount: number | null; settledCurrency: string | null },
+    target: string,
+  ): Promise<EntryConversion | null> {
+    if (e.settledAmount != null && e.settledCurrency === target) {
+      return {
+        amount: e.settledAmount,
+        currency: target,
+        kind: 'settled',
+        rate: e.amount > 0 ? e.settledAmount / e.amount : 0,
+        rateDate: e.date,
+        source: 'settled',
+      };
+    }
     if (!this.deps.rates) return null;
+    const [amount, from, kind] =
+      e.settledAmount != null && e.settledCurrency
+        ? ([e.settledAmount, e.settledCurrency, 'settled-rate'] as const)
+        : ([e.amount, e.currency, 'rate'] as const);
     try {
-      const c = await this.deps.rates.convert(e.amount, e.currency, target, e.date);
-      return { amount: c.amount, currency: c.currency, rate: c.quote.rate, rateDate: c.quote.rateDate, source: c.quote.source };
+      const c = await this.deps.rates.convert(amount, from, target, e.date);
+      return { amount: c.amount, currency: c.currency, kind, rate: c.quote.rate, rateDate: c.quote.rateDate, source: c.quote.source };
     } catch {
       return null;
     }
+  }
+
+  /** 실제 청구 금액 정리: 원통화와 같은 통화면 비움, 통화가 없으면 표시 통화 */
+  private async settledFor(
+    userId: string,
+    currency: string,
+    amount: number | null | undefined,
+    settledCurrency: string | null | undefined,
+  ): Promise<{ amount: number | null; currency: string | null }> {
+    if (amount == null) return { amount: null, currency: null };
+    const cur = (settledCurrency ?? (await this.defaultCurrency(userId))).toUpperCase();
+    if (cur === currency.toUpperCase()) return { amount: null, currency: null };
+    return { amount: roundMoney(amount, cur), currency: cur };
   }
 
   async getEntry(userId: string, entryId: string): Promise<LedgerEntry | null> {
@@ -461,10 +501,12 @@ export class LedgerService {
     const tagsStr = dto.tags && dto.tags.length > 0 ? dto.tags.join(',') : null;
 
     const currency = (dto.currency ?? (await this.defaultCurrency(userId))).toUpperCase();
+    const settled = await this.settledFor(userId, currency, dto.settledAmount, dto.settledCurrency);
     const rows = await this.db.query<{ id: string }>(
       `INSERT INTO ledger_entries
-         (user_id, date, amount, currency, type, category_id, description, payment_method_id, notes, tags)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         (user_id, date, amount, currency, type, category_id, description, payment_method_id, notes, tags,
+          settled_amount, settled_currency)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        RETURNING id`,
       [
         userId,
@@ -477,6 +519,8 @@ export class LedgerService {
         dto.paymentMethodId ?? null,
         dto.notes ?? null,
         tagsStr,
+        settled.amount,
+        settled.currency,
       ],
     );
 
@@ -503,6 +547,12 @@ export class LedgerService {
 
     // updated_at을 파라미터로 전달 (PostgreSQL NOW() / SQLite CURRENT_TIMESTAMP 대신)
     const now = new Date().toISOString();
+    const currency = (dto.currency ?? existing.currency).toUpperCase();
+    // 실제 청구 금액: 보내지 않으면 그대로(통화가 바뀌어 원통화와 같아지면 비움), null 이면 지움
+    const settled =
+      dto.settledAmount !== undefined
+        ? await this.settledFor(userId, currency, dto.settledAmount, dto.settledCurrency ?? existing.settledCurrency)
+        : await this.settledFor(userId, currency, existing.settledAmount, dto.settledCurrency ?? existing.settledCurrency);
 
     await this.db.query(
       `UPDATE ledger_entries SET
@@ -515,7 +565,9 @@ export class LedgerService {
          notes             = $7,
          tags              = $8,
          updated_at        = $9,
-         currency          = $12
+         currency          = $12,
+         settled_amount    = $13,
+         settled_currency  = $14
        WHERE id = $10 AND user_id = $11`,
       [
         dto.date ?? existing.date,
@@ -529,7 +581,9 @@ export class LedgerService {
         now,
         entryId,
         userId,
-        (dto.currency ?? existing.currency).toUpperCase(),
+        currency,
+        settled.amount,
+        settled.currency,
       ],
     );
 
@@ -987,6 +1041,9 @@ export class LedgerService {
     date: string;
     dueDate?: string;
     linkEntryId?: string | null;
+    /** 실제 청구된 금액 (해외 결제, 선택) */
+    settledAmount?: number | null;
+    settledCurrency?: string | null;
   }): Promise<{ entryId: string; created: boolean; linked: boolean }> {
     const find = async () =>
       (await this.db.query<{ id: string }>(`SELECT id FROM ledger_entries WHERE user_id = $1 AND source_key = $2`, [p.userId, p.sourceKey]))[0];
@@ -995,12 +1052,21 @@ export class LedgerService {
 
     const now = new Date().toISOString();
     if (p.linkEntryId) {
-      const upd = await this.db.query<{ id: string }>(
+      const upd = await this.db.query<{ id: string; currency: string; settled_amount: string | number | null }>(
         `UPDATE ledger_entries SET source_key = $1, updated_at = $2
-         WHERE id = $3 AND user_id = $4 AND source_key IS NULL AND type = 'expense' RETURNING id`,
+         WHERE id = $3 AND user_id = $4 AND source_key IS NULL AND type = 'expense' RETURNING id, currency, settled_amount`,
         [p.sourceKey, now, p.linkEntryId, p.userId],
       );
-      if (upd[0]) return { entryId: upd[0].id, created: false, linked: true };
+      if (upd[0]) {
+        // 기존 거래에 실제 청구 금액이 없으면 확인 창에 적은 것을 채운다 (있으면 거래 쪽 값을 그대로 둠)
+        if (upd[0].settled_amount == null && typeof p.settledAmount === 'number' && p.settledAmount > 0) {
+          const st = await this.settledFor(p.userId, upd[0].currency, p.settledAmount, p.settledCurrency ?? null);
+          if (st.amount != null) {
+            await this.db.query(`UPDATE ledger_entries SET settled_amount = $1, settled_currency = $2 WHERE id = $3`, [st.amount, st.currency, upd[0].id]);
+          }
+        }
+        return { entryId: upd[0].id, created: false, linked: true };
+      }
       const again = await find();
       if (again) return { entryId: again.id, created: false, linked: false };
       const target = await this.getEntry(p.userId, p.linkEntryId);
@@ -1009,12 +1075,19 @@ export class LedgerService {
       throw new Error('이 거래는 이미 다른 결제에 연결돼 있습니다.');
     }
 
+    const settled =
+      typeof p.settledAmount === 'number' && p.settledAmount > 0
+        ? await this.settledFor(p.userId, p.currency, p.settledAmount, p.settledCurrency ?? null)
+        : { amount: null, currency: null };
     const ins = await this.db.query<{ id: string }>(
-      `INSERT INTO ledger_entries (user_id, date, amount, currency, type, description, notes, source_key)
-       VALUES ($1,$2,$3,$4,'expense',$5,$6,$7)
+      `INSERT INTO ledger_entries (user_id, date, amount, currency, type, description, notes, source_key, settled_amount, settled_currency)
+       VALUES ($1,$2,$3,$4,'expense',$5,$6,$7,$8,$9)
        ON CONFLICT DO NOTHING
        RETURNING id`,
-      [p.userId, p.date, p.amount, p.currency.toUpperCase(), p.serviceName, `구독 결제${p.dueDate ? ` (예정일 ${p.dueDate})` : ''}`, p.sourceKey],
+      [
+        p.userId, p.date, p.amount, p.currency.toUpperCase(), p.serviceName,
+        `구독 결제${p.dueDate ? ` (예정일 ${p.dueDate})` : ''}`, p.sourceKey, settled.amount, settled.currency,
+      ],
     );
     if (ins[0]) return { entryId: ins[0].id, created: true, linked: false };
     // 동시에 들어온 같은 결제가 먼저 만듦
@@ -1151,8 +1224,11 @@ export class LedgerService {
       amount: string | number;
       currency: string;
       date: string | Date;
+      settled_amount: string | number | null;
+      settled_currency: string | null;
     }>(
-      `SELECT e.type, e.category_id, c.name AS category_name, e.amount, e.currency, e.date
+      `SELECT e.type, e.category_id, c.name AS category_name, e.amount, e.currency, e.date,
+              e.settled_amount, e.settled_currency
        FROM ledger_entries e
        LEFT JOIN ledger_categories c ON c.id = e.category_id
        WHERE e.user_id = $1 AND e.date >= $2 AND e.date < $3`,
@@ -1165,6 +1241,7 @@ export class LedgerService {
     const byCurrency = new Map<string, { currency: string; income: number; expense: number; count: number }>();
     const unconverted = new Map<string, { currency: string; income: number; expense: number; count: number }>();
     const conv = new Map<string, LedgerSummary['conversions'][number]>();
+    const settledStats = new Map<string, LedgerSummary['settled'][number]>();
 
     for (const r of rows) {
       const amount = Number(r.amount);
@@ -1176,24 +1253,41 @@ export class LedgerService {
       byCurrency.set(currency, bc);
 
       let value: number | null = currency === target ? amount : null;
-      if (value === null && this.deps.rates) {
-        const date = normalizeDate(r.date);
-        try {
-          const c = await this.deps.rates.convert(amount, currency, target, date);
+      if (value === null) {
+        const hasSettled = r.settled_amount != null && !!r.settled_currency;
+        const c = await this.valueIn(
+          {
+            amount,
+            currency,
+            date: normalizeDate(r.date),
+            settledAmount: hasSettled ? Number(r.settled_amount) : null,
+            settledCurrency: hasSettled ? String(r.settled_currency).toUpperCase() : null,
+          },
+          target,
+        );
+        if (c) {
           value = c.amount;
-          const k = `${currency}>${target}`;
-          const x = conv.get(k) ?? {
-            from: currency, to: target, count: 0, minRate: c.quote.rate, maxRate: c.quote.rate,
-            fromDate: c.quote.rateDate, toDate: c.quote.rateDate, source: c.quote.source,
-          };
-          x.count += 1;
-          x.minRate = Math.min(x.minRate, c.quote.rate);
-          x.maxRate = Math.max(x.maxRate, c.quote.rate);
-          if (c.quote.rateDate < x.fromDate) x.fromDate = c.quote.rateDate;
-          if (c.quote.rateDate > x.toDate) x.toDate = c.quote.rateDate;
-          conv.set(k, x);
-        } catch {
-          value = null;
+          if (c.kind === 'settled') {
+            const st = settledStats.get(currency) ?? { from: currency, to: target, count: 0, original: 0, amount: 0 };
+            st.count += 1;
+            st.original += amount;
+            st.amount += c.amount;
+            settledStats.set(currency, st);
+          } else {
+            // 기준 환율로 환산한 것 (실제 청구 금액을 다른 통화로 적었으면 그 통화에서)
+            const from = c.kind === 'settled-rate' ? String(r.settled_currency).toUpperCase() : currency;
+            const k = `${from}>${target}`;
+            const x = conv.get(k) ?? {
+              from, to: target, count: 0, minRate: c.rate, maxRate: c.rate,
+              fromDate: c.rateDate, toDate: c.rateDate, source: c.source,
+            };
+            x.count += 1;
+            x.minRate = Math.min(x.minRate, c.rate);
+            x.maxRate = Math.max(x.maxRate, c.rate);
+            if (c.rateDate < x.fromDate) x.fromDate = c.rateDate;
+            if (c.rateDate > x.toDate) x.toDate = c.rateDate;
+            conv.set(k, x);
+          }
         }
       }
       if (value === null) {
@@ -1224,6 +1318,7 @@ export class LedgerService {
       byCategory: [...cats.values()].map((c) => ({ ...c, total: round(c.total) })),
       byCurrency: [...byCurrency.values()],
       conversions: [...conv.values()],
+      settled: [...settledStats.values()].map((x) => ({ ...x, original: roundMoney(x.original, x.from), amount: round(x.amount) })),
       unconverted: [...unconverted.values()],
     };
   }

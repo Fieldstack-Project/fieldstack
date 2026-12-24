@@ -36,12 +36,14 @@ function addDays(s: string, n: number): string {
   return new Date(Date.UTC(y!, m! - 1, d! + n)).toISOString().slice(0, 10);
 }
 
-/** 가짜 환율 (외부 요청 없음): 날짜별 USD→KRW 1400, 최신 1450 */
+/** 가짜 환율 (외부 요청 없음): 날짜별 USD→KRW 1400 · EUR→KRW 1500, 최신 USD→KRW 1450 */
 function fakeFetcher(calls: string[]): RateFetcher {
+  const onDate = (base: string, target: string) =>
+    base === 'USD' && target === 'KRW' ? 1400 : base === 'EUR' && target === 'KRW' ? 1500 : 1 / 1400;
   return {
     forDate: async (date, base, target) => {
       calls.push(`date:${date}:${base}>${target}`);
-      return { amount: 1, base, date, rates: { [target]: base === 'USD' && target === 'KRW' ? 1400 : 1 / 1400 } };
+      return { amount: 1, base, date, rates: { [target]: onDate(base, target) } };
     },
     latest: async (base, target) => {
       calls.push(`latest:${base}>${target}`);
@@ -326,6 +328,122 @@ async function scenario(h: Harness) {
   return { D, Dprev };
 }
 
+// ── 단계 14 추가: 해외 결제의 실제 청구 금액 ─────────────────────────────
+// 카드사가 실제로 청구한 금액(카드사 환율·수수료 포함)이 적혀 있으면 합계·목록·캘린더가 기준 환율 환산 대신 그 금액을 쓴다.
+// 다른 달(2026-03·05·06·07)을 써서 위 시나리오 합계와 섞이지 않게 한다.
+
+type SettledEntry = Entry & {
+  settledAmount: number | null;
+  settledCurrency: string | null;
+  converted?: { amount: number; currency: string; kind: string } | null;
+};
+type LedgerSummaryLite = {
+  totalExpense: number;
+  settled: { from: string; to: string; count: number; original: number; amount: number }[];
+  conversions: { from: string; count: number }[];
+};
+
+async function settledScenario(h: Harness) {
+  const add = async (body: Record<string, unknown>) => {
+    const r = await h.call<{ entry: SettledEntry }>('POST', '/api/ledger/entries', { type: 'expense', ...body });
+    expect(r.status).toBe(201);
+    return r.json.data!.entry;
+  };
+  const put = async (id: string, body: Record<string, unknown>) =>
+    (await h.call<{ entry: SettledEntry }>('PUT', `/api/ledger/entries/${id}`, body)).json.data!.entry;
+  const get = async (id: string) => (await h.call<{ entry: SettledEntry }>('GET', `/api/ledger/entries/${id}`)).json.data!.entry;
+  const summaryOf = async (ym: string) => {
+    const [y, m] = ym.split('-').map(Number);
+    return (await h.call<{ summary: LedgerSummaryLite }>('GET', `/api/ledger/summary?year=${y}&month=${m}&currency=KRW`)).json.data!.summary;
+  };
+
+  // ── 1. 가계부: 실제 청구 금액 있음/없음 섞기 ──
+  const e1 = await add({ date: '2026-03-10', amount: 45.5, currency: 'USD', description: 'Figma', settledAmount: 62310, settledCurrency: 'KRW' });
+  const e2 = await add({ date: '2026-03-11', amount: 10, currency: 'USD', description: 'App' }); // 기준 환율 1400
+  await add({ date: '2026-03-12', amount: 5000, description: '커피' }); // KRW
+  // 실제 청구 금액을 표시 통화와 다른 통화(EUR)로 적음 → 그 금액을 기준 환율로 환산 (30 EUR × 1500)
+  const e4 = await add({ date: '2026-03-13', amount: 20, currency: 'USD', description: 'Hosting', settledAmount: 30, settledCurrency: 'EUR' });
+  // 원통화와 같은 통화로 적음 → 무시 (7 USD × 1400)
+  const e5 = await add({ date: '2026-03-14', amount: 7, currency: 'USD', description: 'Domain', settledAmount: 8, settledCurrency: 'USD' });
+  // 통화를 안 주면 표시 통화(KRW)
+  const e6 = await add({ date: '2026-03-15', amount: 3, currency: 'USD', description: 'Icon', settledAmount: 4400 });
+
+  expect(e1).toMatchObject({ settledAmount: 62310, settledCurrency: 'KRW' });
+  expect(e2).toMatchObject({ settledAmount: null, settledCurrency: null });
+  expect(e4).toMatchObject({ settledAmount: 30, settledCurrency: 'EUR' });
+  expect(e5).toMatchObject({ settledAmount: null, settledCurrency: null });
+  expect(e6).toMatchObject({ settledAmount: 4400, settledCurrency: 'KRW' });
+
+  let s = await summaryOf('2026-03');
+  expect(s.totalExpense).toBe(62310 + 14000 + 5000 + 45000 + 9800 + 4400);
+  expect(s.settled).toEqual([{ from: 'USD', to: 'KRW', count: 2, original: 48.5, amount: 62310 + 4400 }]);
+  expect(s.conversions.find((c) => c.from === 'USD')?.count).toBe(2); // e2·e5
+  expect(s.conversions.find((c) => c.from === 'EUR')?.count).toBe(1); // e4 (실제 청구 금액에서)
+
+  // 목록: 실제 청구 금액은 kind 'settled', 환산은 'rate'
+  const list = (await h.call<{ items: SettledEntry[] }>('GET', '/api/ledger/entries?year=2026&month=3&currency=KRW&limit=100')).json.data!.items;
+  const byId = new Map(list.map((e) => [e.id, e]));
+  expect(byId.get(e1.id)?.converted).toMatchObject({ amount: 62310, currency: 'KRW', kind: 'settled' });
+  expect(byId.get(e2.id)?.converted).toMatchObject({ amount: 14000, kind: 'rate' });
+  expect(byId.get(e4.id)?.converted).toMatchObject({ amount: 45000, kind: 'settled-rate' });
+
+  // 수정: 지우기(null) → 기준 환율로 돌아감 / 원통화를 청구 통화로 바꾸면 비워짐 / 다른 칸만 고치면 그대로
+  expect((await put(e1.id, { settledAmount: null }))).toMatchObject({ settledAmount: null });
+  expect((await put(e4.id, { currency: 'EUR' }))).toMatchObject({ currency: 'EUR', settledAmount: null });
+  expect((await put(e6.id, { description: 'Icons' }))).toMatchObject({ settledAmount: 4400 });
+  expect((await put(e2.id, { settledAmount: 14650, settledCurrency: 'KRW' }))).toMatchObject({ settledAmount: 14650 });
+  s = await summaryOf('2026-03');
+  expect(s.totalExpense).toBe(63700 + 14650 + 5000 + 30000 + 9800 + 4400);
+  expect(s.settled[0]).toMatchObject({ count: 2, amount: 14650 + 4400 });
+  expect((await h.call('POST', '/api/ledger/entries', { type: 'expense', date: '2026-03-16', amount: 1, currency: 'USD', settledAmount: -5 })).status).toBe(400);
+
+  // ── 2. 구독 "결제됨" 확인 창의 실제 청구 금액 → 가계부·캘린더 ──
+  const sub = await h.call<{ id: string }>('POST', '/api/subscription/services', {
+    serviceName: 'Figma Pro', currentAmount: 20, currency: 'USD', billingCycle: 'monthly', billingDay: 15, startedAt: '2026-04-15',
+  });
+  expect(sub.status).toBe(201);
+  const subId = sub.json.data!.id;
+  type Confirm = { ledger: { status: string; entryId: string | null }; occurrence: { settledAmount: number | null; settledCurrency: string | null } };
+  const confirm = (body: Record<string, unknown>) =>
+    h.call<Confirm>('POST', `/api/subscription/services/${subId}/payments/confirm`, body);
+  type Cal = { totals: { expected: { total: number }; paid: { total: number; settledCount: number; unconverted: unknown[] } } };
+  const cal = async (month: string) => (await h.call<Cal>('GET', `/api/subscription/calendar?month=${month}&currency=KRW`)).json.data!.totals;
+
+  // 5월: 표시 통화로 적음 → 가계부 거래에도 같이, 캘린더 결제됨 합계는 그 금액
+  const may = await confirm({ dueDate: '2026-05-15', ledger: 'create', settledAmount: 28900, settledCurrency: 'KRW' });
+  expect(may.status).toBe(200);
+  expect(may.json.data!.occurrence).toMatchObject({ settledAmount: 28900, settledCurrency: 'KRW' });
+  expect(may.json.data!.ledger.status).toBe('created');
+  const mayEntry = await get(may.json.data!.ledger.entryId!);
+  expect(mayEntry).toMatchObject({ amount: 20, currency: 'USD', settledAmount: 28900, settledCurrency: 'KRW' });
+  expect(await cal('2026-05')).toMatchObject({ expected: { total: 28000 }, paid: { total: 28900, settledCount: 1 } });
+  expect((await summaryOf('2026-05')).totalExpense).toBe(28900);
+  // 두 번 눌러도 한 건, 값은 처음 그대로
+  const mayAgain = await confirm({ dueDate: '2026-05-15', ledger: 'create', settledAmount: 99999, settledCurrency: 'KRW' });
+  expect(mayAgain.json.data!.occurrence.settledAmount).toBe(28900);
+
+  // 6월: 결제 통화와 같은 통화로 적음 → 무시, 기준 환율 (가계부에 안 남김)
+  const jun = await confirm({ dueDate: '2026-06-15', ledger: 'none', settledAmount: 21, settledCurrency: 'USD' });
+  expect(jun.json.data!.occurrence).toMatchObject({ settledAmount: null, settledCurrency: null });
+  expect(await cal('2026-06')).toMatchObject({ paid: { total: 28000, settledCount: 0 } });
+
+  // 7월: 표시 통화와 다른 통화(EUR)로 적음 → 그 금액을 기준 환율로 (19 EUR × 1500)
+  const jul = await confirm({ dueDate: '2026-07-15', ledger: 'create', settledAmount: 19, settledCurrency: 'EUR' });
+  expect(jul.json.data!.occurrence).toMatchObject({ settledAmount: 19, settledCurrency: 'EUR' });
+  expect(await cal('2026-07')).toMatchObject({ paid: { total: 28500, settledCount: 0 } });
+  expect((await summaryOf('2026-07')).totalExpense).toBe(28500);
+
+  // 통화 없이 금액만 → 400
+  expect((await confirm({ dueDate: '2026-08-15', ledger: 'none', settledAmount: 100 })).status).toBe(400);
+
+  // 8월: 기존 거래에 연결 — 거래에 실제 청구 금액이 없으면 확인 창 값을 채움
+  const aug = await add({ date: '2026-08-15', amount: 20, currency: 'USD', description: 'FIGMA' });
+  const augC = await confirm({ dueDate: '2026-08-15', ledger: 'link', entryId: aug.id, settledAmount: 29100, settledCurrency: 'KRW' });
+  expect(augC.json.data!.ledger).toMatchObject({ status: 'linked', entryId: aug.id });
+  expect(await get(aug.id)).toMatchObject({ settledAmount: 29100, settledCurrency: 'KRW' });
+  expect(await cal('2026-08')).toMatchObject({ paid: { total: 29100, settledCount: 1 } });
+}
+
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-payment-flow-'));
 afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
@@ -337,6 +455,7 @@ describe('결제 예정 → 확정 → CSV 재입력 → 이벤트 재실행 (�
     const h = await startHarness(db, path.join(tmpRoot, 'sqlite'));
     try {
       await scenario(h);
+      await settledScenario(h);
     } finally {
       await h.close();
       await db.disconnect();
@@ -350,6 +469,7 @@ describe('결제 예정 → 확정 → CSV 재입력 → 이벤트 재실행 (�
     const h = await startHarness(db, path.join(tmpRoot, 'pglite'));
     try {
       await scenario(h);
+      await settledScenario(h);
     } finally {
       await h.close();
       await pg.close();
@@ -370,6 +490,7 @@ describe('결제 예정 → 확정 → CSV 재입력 → 이벤트 재실행 (�
     const h = await startHarness(db, path.join(tmpRoot, 'pg'));
     try {
       await scenario(h);
+      await settledScenario(h);
       const v = await db.query<{ v: string }>('SHOW server_version');
       console.log(`[payment-flow] 실제 PostgreSQL ${v[0]?.v} 에서 통과`);
     } finally {

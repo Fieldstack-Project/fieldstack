@@ -44,6 +44,8 @@ type PaymentRow = {
   paid_date: unknown;
   paid_amount: string | number | null;
   paid_currency: string | null;
+  settled_amount?: string | number | null;
+  settled_currency?: string | null;
   ledger_mode: 'create' | 'link' | 'none';
   ledger_entry_id: string | null;
   confirmed_via: 'manual' | 'csv';
@@ -54,6 +56,20 @@ function d10(v: unknown): string {
     return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
   }
   return String(v).slice(0, 10);
+}
+
+/** 실제 청구 금액 정리 — 결제 통화와 같은 통화면 비움 (그냥 결제 금액이므로) */
+function settledOf(
+  paidCurrency: string,
+  amount: string | number | null | undefined,
+  currency: string | null | undefined,
+): { settledAmount: number | null; settledCurrency: string | null } {
+  if (amount == null || !currency) return { settledAmount: null, settledCurrency: null };
+  const cur = currency.toUpperCase();
+  const n = Number(amount);
+  if (cur === paidCurrency.toUpperCase() || !(n > 0)) return { settledAmount: null, settledCurrency: null };
+  const f = cur === 'KRW' || cur === 'JPY' ? 1 : 100;
+  return { settledAmount: Math.round(n * f) / f, settledCurrency: cur };
 }
 
 export class PaymentError extends Error {
@@ -116,6 +132,8 @@ export class PaymentService {
       paidDate: row?.paid_date ? d10(row.paid_date) : null,
       paidAmount: row?.paid_amount != null ? Number(row.paid_amount) : null,
       paidCurrency: row?.paid_currency ?? null,
+      settledAmount: row?.settled_amount != null && row.settled_currency ? Number(row.settled_amount) : null,
+      settledCurrency: row?.settled_amount != null && row.settled_currency ? row.settled_currency : null,
       ledgerMode: row?.ledger_mode ?? null,
       ledgerEntryId: row?.ledger_entry_id ?? null,
       confirmedVia: row?.confirmed_via ?? null,
@@ -179,21 +197,31 @@ export class PaymentService {
     const target = currency.toUpperCase();
 
     // 합계: 원통화별로 모은 뒤 환산 (예정은 예정일 환율, 미래면 최신 / 결제됨은 실제 결제일 환율)
+    // 결제됨에 실제 청구 금액(해외 결제)이 적혀 있으면: 합계 통화와 같은 통화면 그 금액 그대로, 다른 통화면 그 금액을 환산
     type Bucket = { currency: string; amount: number; converted: number | null; rateDate: string | null; rate: number | null };
-    const sum = async (items: { amount: number; currency: string; date: string }[]) => {
+    type Item = { amount: number; currency: string; date: string; settled?: { amount: number; currency: string } | null };
+    const sum = async (items: Item[]) => {
       let total = 0;
+      let settledCount = 0;
       const buckets = new Map<string, Bucket>();
       const unconverted: { currency: string; amount: number }[] = [];
       for (const it of items) {
         const b = buckets.get(it.currency) ?? { currency: it.currency, amount: 0, converted: 0, rateDate: null, rate: null };
         b.amount += it.amount;
         let converted: number | null = it.currency === target ? it.amount : null;
+        if (converted === null && it.settled && it.settled.currency === target) {
+          converted = it.settled.amount;
+          settledCount += 1;
+        }
         if (converted === null && this.deps.rates) {
+          const [amt, from] = it.settled ? [it.settled.amount, it.settled.currency] : [it.amount, it.currency];
           try {
-            const c = await this.deps.rates.convert(it.amount, it.currency, target, it.date);
+            const c = await this.deps.rates.convert(amt, from, target, it.date);
             converted = c.amount;
-            b.rate = c.quote.rate;
-            b.rateDate = c.quote.rateDate;
+            if (!it.settled) {
+              b.rate = c.quote.rate;
+              b.rateDate = c.quote.rateDate;
+            }
           } catch {
             converted = null;
           }
@@ -209,7 +237,7 @@ export class PaymentService {
         }
         buckets.set(it.currency, b);
       }
-      return { currency: target, total, byCurrency: [...buckets.values()], unconverted };
+      return { currency: target, total, byCurrency: [...buckets.values()], unconverted, settledCount };
     };
 
     const expected = await sum(
@@ -218,7 +246,12 @@ export class PaymentService {
     const paid = await sum(
       list
         .filter((o) => o.status === 'paid')
-        .map((o) => ({ amount: o.paidAmount ?? o.expectedAmount, currency: o.paidCurrency ?? o.expectedCurrency, date: o.paidDate ?? o.dueDate })),
+        .map((o) => ({
+          amount: o.paidAmount ?? o.expectedAmount,
+          currency: o.paidCurrency ?? o.expectedCurrency,
+          date: o.paidDate ?? o.dueDate,
+          settled: o.settledAmount != null && o.settledCurrency ? { amount: o.settledAmount, currency: o.settledCurrency } : null,
+        })),
     );
     return {
       month,
@@ -253,7 +286,7 @@ export class PaymentService {
   private async sendToLedger(
     sub: Subscription,
     occ: PaymentOccurrence,
-    paid: { date: string; amount: number; currency: string },
+    paid: { date: string; amount: number; currency: string; settledAmount?: number | null; settledCurrency?: string | null },
     linkEntryId: string | null,
   ): Promise<{ entryId: string | null; created: boolean; linked: boolean } | null> {
     const bus = this.deps.eventBus;
@@ -268,6 +301,8 @@ export class PaymentService {
       date: paid.date,
       dueDate: occ.dueDate,
       linkEntryId,
+      settledAmount: paid.settledAmount ?? null,
+      settledCurrency: paid.settledCurrency ?? null,
       priceHistoryId: null,
     };
     if (!bus.emitAsync) {
@@ -298,8 +333,14 @@ export class PaymentService {
           date: before?.paid_date ? d10(before.paid_date) : dto.dueDate,
           amount: Number(before?.paid_amount ?? occ.expectedAmount),
           currency: before?.paid_currency ?? occ.expectedCurrency,
+          ...settledOf(before?.paid_currency ?? occ.expectedCurrency, before?.settled_amount, before?.settled_currency),
         }
-      : { date: dto.paidDate ?? dto.dueDate, amount: dto.amount ?? occ.expectedAmount, currency: dto.currency ?? occ.expectedCurrency };
+      : {
+          date: dto.paidDate ?? dto.dueDate,
+          amount: dto.amount ?? occ.expectedAmount,
+          currency: dto.currency ?? occ.expectedCurrency,
+          ...settledOf(dto.currency ?? occ.expectedCurrency, dto.settledAmount, dto.settledCurrency),
+        };
 
     // 이미 결제됨 + 가계부 연결도 있음 → 아무것도 안 함
     if (alreadyPaid && before?.ledger_entry_id) {
@@ -313,11 +354,15 @@ export class PaymentService {
       const ins = await this.db.query<{ id: string }>(
         `INSERT INTO subscription_payments
            (subscription_id, user_id, due_date, status, expected_amount, expected_currency,
-            paid_date, paid_amount, paid_currency, ledger_mode, confirmed_via, created_at, updated_at)
-         VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8,$9,'manual',$10,$10)
+            paid_date, paid_amount, paid_currency, ledger_mode, confirmed_via, created_at, updated_at,
+            settled_amount, settled_currency)
+         VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8,$9,'manual',$10,$10,$11,$12)
          ON CONFLICT (subscription_id, due_date) DO NOTHING
          RETURNING id`,
-        [subscriptionId, userId, dto.dueDate, occ.expectedAmount, occ.expectedCurrency, paid.date, paid.amount, paid.currency, mode, stamp],
+        [
+          subscriptionId, userId, dto.dueDate, occ.expectedAmount, occ.expectedCurrency, paid.date, paid.amount, paid.currency, mode, stamp,
+          paid.settledAmount, paid.settledCurrency,
+        ],
       );
       inserted = ins.length > 0;
       if (!inserted) {
@@ -332,9 +377,9 @@ export class PaymentService {
       // 건너뜀 → 결제됨
       await this.db.query(
         `UPDATE subscription_payments SET status = 'paid', paid_date = $1, paid_amount = $2, paid_currency = $3,
-           ledger_mode = $4, confirmed_via = 'manual', updated_at = $5
+           ledger_mode = $4, confirmed_via = 'manual', updated_at = $5, settled_amount = $7, settled_currency = $8
          WHERE id = $6`,
-        [paid.date, paid.amount, paid.currency, mode, stamp, before.id],
+        [paid.date, paid.amount, paid.currency, mode, stamp, before.id, paid.settledAmount, paid.settledCurrency],
       );
     } else if (mode !== 'none' && before.ledger_mode === 'none') {
       // 결제됨인데 가계부 기록이 없음 → 이번에 기록
@@ -477,7 +522,12 @@ export class PaymentService {
       const result = await this.sendToLedger(
         sub,
         occ,
-        { date: r.paid_date ? d10(r.paid_date) : occ.dueDate, amount: Number(r.paid_amount ?? occ.expectedAmount), currency: r.paid_currency ?? occ.expectedCurrency },
+        {
+          date: r.paid_date ? d10(r.paid_date) : occ.dueDate,
+          amount: Number(r.paid_amount ?? occ.expectedAmount),
+          currency: r.paid_currency ?? occ.expectedCurrency,
+          ...settledOf(r.paid_currency ?? occ.expectedCurrency, r.settled_amount, r.settled_currency),
+        },
         null,
       ).catch(() => null);
       if (result?.entryId) {

@@ -77,8 +77,15 @@ export const confirmPaymentSchema = z
     currency: z.enum(CURRENCIES).optional(),
     ledger: z.enum(['create', 'link', 'none']).default('create'),
     entryId: z.string().uuid().optional(),
+    /** 실제 청구된 금액 (해외 결제 — 카드사 환율·수수료 포함, 선택) */
+    settledAmount: z.number().positive('실제 청구 금액은 0보다 커야 합니다').optional(),
+    settledCurrency: z.enum(CURRENCIES).optional(),
   })
-  .refine((v) => v.ledger !== 'link' || !!v.entryId, { message: '연결할 가계부 거래(entryId)를 고르세요.', path: ['entryId'] });
+  .refine((v) => v.ledger !== 'link' || !!v.entryId, { message: '연결할 가계부 거래(entryId)를 고르세요.', path: ['entryId'] })
+  .refine((v) => v.settledAmount === undefined || !!v.settledCurrency, {
+    message: '실제 청구 금액의 통화(settledCurrency)를 함께 보내세요.',
+    path: ['settledCurrency'],
+  });
 
 export const dueDateSchema = z.object({ dueDate: z.string().regex(DATE) });
 

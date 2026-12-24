@@ -79,8 +79,11 @@ interface LedgerEntry {
   sourceKey: string | null;
   /** CSV 가져오기 줄 지문 */
   importKey: string | null;
-  /** 표시 통화와 다르면 거래일 환율로 환산한 값 */
-  converted?: { amount: number; currency: string; rate: number; rateDate: string; source: string };
+  /** 실제 청구된 금액 (해외 결제 — 카드사 환율·수수료 포함, 보통 표시 통화) */
+  settledAmount: number | null;
+  settledCurrency: string | null;
+  /** 표시 통화와 다르면 표시 통화 값 — settled: 실제 청구 금액 그대로 / rate·settled-rate: 거래일 기준 환율 환산 */
+  converted?: { amount: number; currency: string; kind?: "settled" | "rate" | "settled-rate"; rate: number; rateDate: string; source: string } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -105,6 +108,8 @@ interface LedgerSummary {
   currency: string;
   byCurrency: { currency: string; income: number; expense: number; count: number }[];
   conversions: { from: string; to: string; count: number; minRate: number; maxRate: number; fromDate: string; toDate: string; source: string }[];
+  /** 실제 청구 금액을 그대로 쓴 거래 (원통화별) */
+  settled?: { from: string; to: string; count: number; original: number; amount: number }[];
   unconverted: { currency: string; income: number; expense: number; count: number }[];
 }
 
@@ -134,6 +139,11 @@ function formatAmount(amount: number, type: EntryType, currency?: string): strin
   return `${sign}${formatMoney(amount, currency)}`;
 }
 
+/** 목록·상세의 표시 통화 값: 실제 청구 금액이면 "실제 청구 ₩62,310", 환산값이면 "≈ ₩61,800" */
+function convertedLabel(c: NonNullable<LedgerEntry["converted"]>): string {
+  return c.kind === "settled" ? `실제 청구 ${formatMoney(c.amount, c.currency)}` : `≈ ${formatMoney(c.amount, c.currency)}`;
+}
+
 function isSubscriptionLink(e: Pick<LedgerEntry, "sourceKey">): boolean {
   return !!e.sourceKey && e.sourceKey.startsWith("subscription:");
 }
@@ -160,12 +170,14 @@ interface EntryFormData {
   paymentMethodId: string;
   notes: string;
   currency: string;
+  /** 실제 청구된 금액 (표시 통화, 원통화가 표시 통화와 다를 때만 칸이 보임) */
+  settled: string;
 }
 
 function emptyForm(): EntryFormData {
   // 개인 설정 시간대의 오늘 (예전: UTC 날짜라 한국 오전 9시 전에는 어제로 들어갔음)
   const today = todayString();
-  return { date: today, amount: "", type: "expense", categoryId: "", description: "", paymentMethodId: "", notes: "", currency: effectiveCurrency() };
+  return { date: today, amount: "", type: "expense", categoryId: "", description: "", paymentMethodId: "", notes: "", currency: effectiveCurrency(), settled: "" };
 }
 
 function entryToForm(entry: LedgerEntry): EntryFormData {
@@ -178,6 +190,7 @@ function entryToForm(entry: LedgerEntry): EntryFormData {
     paymentMethodId: entry.paymentMethodId ?? "",
     notes: entry.notes ?? "",
     currency: entry.currency ?? effectiveCurrency(),
+    settled: entry.settledAmount != null && entry.settledCurrency === effectiveCurrency() ? String(entry.settledAmount) : "",
   };
 }
 
@@ -210,6 +223,20 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
       setFormError("내용을 입력해 주세요.");
       return;
     }
+    const displayCur = effectiveCurrency();
+    const foreign = form.currency !== displayCur;
+    const settled = form.settled.trim() === "" ? null : parseFloat(form.settled);
+    if (foreign && settled !== null && (isNaN(settled) || settled <= 0)) {
+      setFormError("실제 청구 금액은 0보다 큰 수로 적어 주세요 (모르면 비워 두세요).");
+      return;
+    }
+    // 실제 청구 금액: 원통화가 표시 통화와 다를 때만. 비우면 지움(수정) — 다른 통화로 적힌 기존 값은 건드리지 않음
+    const keepOther = !!editing && editing.settledAmount != null && editing.settledCurrency !== displayCur && settled === null;
+    const settledBody = !foreign || keepOther
+      ? {}
+      : settled !== null
+        ? { settledAmount: settled, settledCurrency: displayCur }
+        : editing ? { settledAmount: null } : {};
 
     const body = {
       date: form.date,
@@ -220,6 +247,7 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
       paymentMethodId: form.paymentMethodId || undefined,
       notes: form.notes.trim() || undefined,
       currency: form.currency,
+      ...settledBody,
     };
 
     setSaving(true);
@@ -276,6 +304,22 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
             <p className="ledger-form-hint">구독 결제와 연결된 거래입니다. 금액을 고쳐도 구독 쪽 결제 기록은 그대로입니다.</p>
           )}
         </div>
+
+        {form.currency !== effectiveCurrency() && (
+          <div className="ledger-form-field">
+            <label className="ledger-form-label" htmlFor="entry-settled">실제 청구된 금액 ({effectiveCurrency()}, 선택)</label>
+            <input id="entry-settled" type="number" className="ledger-form-input"
+              placeholder="카드 명세서에 찍힌 금액" min="0.01"
+              step={effectiveCurrency() === "KRW" || effectiveCurrency() === "JPY" ? "1" : "0.01"}
+              value={form.settled} onChange={(e) => set("settled", e.target.value)} />
+            <p className="ledger-form-hint">
+              카드사 환율·해외 결제 수수료가 들어간 금액입니다. 적으면 합계에 기준 환율(ECB) 환산 대신 이 금액을 씁니다.
+              {editing && editing.settledAmount != null && editing.settledCurrency !== effectiveCurrency() && editing.settledCurrency
+                ? ` 지금 저장된 값: ${formatMoney(editing.settledAmount, editing.settledCurrency)}.`
+                : ""}
+            </p>
+          </div>
+        )}
 
         <div className="ledger-form-field">
           <label className="ledger-form-label" htmlFor="entry-desc">내용 *</label>
@@ -783,6 +827,7 @@ function SummaryCards({ summary, loading }: SummaryCardsProps) {
   const cur = summary?.currency;
   const conversions = summary?.conversions ?? [];
   const unconverted = summary?.unconverted ?? [];
+  const settledStats = summary?.settled ?? [];
   const rate = (n: number) => formatNumber(Math.round(n * 100) / 100);
   return (
     <>
@@ -800,8 +845,13 @@ function SummaryCards({ summary, loading }: SummaryCardsProps) {
           <p className="ledger-summary-value">{balance >= 0 ? "+" : ""}{formatMoney(balance, cur)}</p>
         </div>
       </div>
-      {(conversions.length > 0 || unconverted.length > 0) && (
+      {(conversions.length > 0 || unconverted.length > 0 || settledStats.length > 0) && (
         <div className="ledger-fx-note">
+          {settledStats.map((s) => (
+            <span key={`settled-${s.from}`}>
+              {s.from} 실제 청구 금액 {s.count}건은 적힌 금액 그대로 ({formatMoney(s.original, s.from)} → {formatMoney(s.amount, s.to)})
+            </span>
+          ))}
           {conversions.map((c) => (
             <span key={c.from}>
               {c.from} {c.count}건을 거래일 환율로 {c.to} 환산 (1 {c.from} = {rate(c.minRate)}
@@ -1187,9 +1237,14 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
           </p>
           {entry.converted && (
             <p className="ledger-panel-date">
-              ≈ {formatMoney(entry.converted.amount, entry.converted.currency)} ({entry.converted.rateDate} 환율{" "}
-              {formatNumber(Math.round(entry.converted.rate * 100) / 100)})
+              {convertedLabel(entry.converted)}
+              {entry.converted.kind === "settled"
+                ? ` (카드사 청구, 1 ${entry.currency} ≈ ${formatNumber(Math.round(entry.converted.rate * 100) / 100)})`
+                : ` (${entry.converted.rateDate} 기준 환율${entry.converted.kind === "settled-rate" ? ", 실제 청구 금액에서 환산" : ""} ${formatNumber(Math.round(entry.converted.rate * 100) / 100)})`}
             </p>
+          )}
+          {entry.settledAmount != null && entry.settledCurrency && entry.converted?.kind !== "settled" && (
+            <p className="ledger-panel-date">실제 청구 {formatMoney(entry.settledAmount, entry.settledCurrency)}</p>
           )}
           <p className="ledger-panel-date">{formatDate(entry.date)}</p>
         </div>
@@ -1975,8 +2030,11 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
           <span className={`ledger-cell-amount ${e.type}`}>
             {formatAmount(e.amount, e.type, e.currency)}
             {e.converted && (
-              <span className="ledger-cell-converted" title={`${e.converted.rateDate} 환율 ${e.converted.rate}`}>
-                ≈ {formatMoney(e.converted.amount, e.converted.currency)}
+              <span
+                className={`ledger-cell-converted${e.converted.kind === "settled" ? " settled" : ""}`}
+                title={e.converted.kind === "settled" ? "카드사가 실제로 청구한 금액" : `${e.converted.rateDate} 기준 환율 ${e.converted.rate}`}
+              >
+                {convertedLabel(e.converted)}
               </span>
             )}
           </span>

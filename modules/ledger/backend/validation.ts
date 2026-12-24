@@ -36,6 +36,9 @@ export const CreateEntrySchema = z.object({
   paymentMethodId: z.string().uuid().optional(),
   notes: z.string().max(1000).optional(),
   tags: z.array(z.string().max(30)).max(10).optional(),
+  /** 실제 청구된 금액 (해외 결제, 선택). null 이면 지움 */
+  settledAmount: z.number().positive('실제 청구 금액은 0보다 커야 합니다').nullable().optional(),
+  settledCurrency: z.enum(CURRENCIES).optional(),
 });
 
 // zod 4는 .partial() 안의 .default()도 적용하므로, 그대로 두면 description을 보내지 않은
