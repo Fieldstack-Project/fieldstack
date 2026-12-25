@@ -15,6 +15,7 @@ import { log } from '../middleware/logger';
 import { requireAdmin } from '../middleware/require-admin';
 import { requireAuth } from '../middleware/require-auth';
 import { checkAdminPin, PinInputSchema } from '../security/admin-pin';
+import { NewPasswordSchema, rejectWeakPassword } from '../security/password-rules';
 import { requestIp, sendLocked, type AttemptLimiter } from '../security/attempt-limiter';
 
 // ── Zod 입력 스키마 ────────────────────────────────────────────
@@ -36,7 +37,7 @@ const PinVerifyBody = z.object({
 const PasswordChangeBody = z.object({
   // 지금 비밀번호 (첫 로그인 강제 변경이면 임시 비밀번호) — 토큰만 훔친 사람이 비밀번호를 바꾸지 못하게
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(8),
+  newPassword: NewPasswordSchema, // 규칙은 rejectWeakPassword (core validatePassword)
   // 다른 기기(지금 쓰는 세션 말고)의 로그인을 모두 끊을지. 기본 켬 (화면도 켬으로 시작)
   logoutOtherSessions: z.boolean().optional(),
 });
@@ -48,7 +49,7 @@ const RecoveryIssueBody = z.object({
 
 const RecoveryConfirmBody = z.object({
   token: z.string().min(1),
-  newPassword: z.string().min(8),
+  newPassword: NewPasswordSchema, // 규칙은 rejectWeakPassword (core validatePassword)
   // 이 계정의 모든 기기 로그인을 끊을지. 기본 켬 — 남이 비밀번호를 알았을 수 있으므로
   logoutAllSessions: z.boolean().optional(),
 });
@@ -232,6 +233,9 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       return;
     }
 
+    // 새 비밀번호 규칙 — 지금 비밀번호를 확인하기 전에 본다 (규칙 위반으로 시도 횟수를 쓰지 않게)
+    if (await rejectWeakPassword(res, parsed.data.newPassword)) return;
+
     const { userId, sessionId } = req.auth!;
     const logoutOthers = parsed.data.logoutOtherSessions ?? true;
     try {
@@ -320,6 +324,9 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
       return;
     }
+
+    // 새 비밀번호 규칙 — 토큰을 쓰기 전에 본다 (규칙에 안 맞아 거절돼도 토큰은 그대로 다시 쓸 수 있게)
+    if (await rejectWeakPassword(res, parsed.data.newPassword)) return;
 
     const logoutAll = parsed.data.logoutAllSessions ?? true;
     let userId: string;

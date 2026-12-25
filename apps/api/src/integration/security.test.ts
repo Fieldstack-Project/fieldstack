@@ -243,7 +243,7 @@ describe('로그인·TOTP 시도 제한', () => {
 });
 
 describe('모듈 API 관리자 확인', () => {
-  const USER = { email: 'member@example.test', password: 'fake-password-9' };
+  const USER = { email: 'member@example.test', password: 'Fake-Password-9' };
   let adminToken: string;
   let userToken: string;
 

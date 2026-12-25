@@ -130,11 +130,11 @@ describe('단계별 재시도', () => {
     expect(await countUsers(h.pg)).toBe(1);
     expect((await getJson(s.url, '/setup/status')).body.data?.['state']).toBe('setup');
 
-    const retry = await postComplete(s.url, { admin: { ...ADMIN, password: 'fake-password-2' }, db: DB_INPUT });
+    const retry = await postComplete(s.url, { admin: { ...ADMIN, password: 'Fake-Password-2' }, db: DB_INPUT });
     expect(retry.events.some((e) => e.status === 'error')).toBe(false);
     expect(retry.events.find((e) => e.step === 'db_check' && e.status === 'done')?.message).toContain('이어서');
     expect(await countUsers(h.pg)).toBe(1);
-    expect(await login(s.url, ADMIN.email, 'fake-password-2')).toBeTruthy();
+    expect(await login(s.url, ADMIN.email, 'Fake-Password-2')).toBeTruthy();
     expect(await login(s.url, ADMIN.email, ADMIN.password)).toBeNull();
   });
 

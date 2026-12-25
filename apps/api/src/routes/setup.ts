@@ -6,6 +6,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 import { resolveSqlitePath } from '../config/data-paths';
 import { DB_AUTO_SETUP_ENV, getSettings, maskSecret } from '../config/settings';
 import { findEasyNewPin, NewPinSchema } from '../security/admin-pin';
+import { NewPasswordSchema, rejectWeakPassword } from '../security/password-rules';
 import { classifyDbError } from '../setup/db-errors';
 import {
   CONTAINER_NAME,
@@ -41,7 +42,7 @@ const DbTestBody = z.object({
 const SetupCompleteBody = z.object({
   admin: z.object({
     email: z.string().email(),
-    password: z.string().min(8),
+    password: NewPasswordSchema, // 규칙은 rejectWeakPassword (core validatePassword)
     pin: NewPinSchema,
   }),
   db: DbTestBody,
@@ -317,6 +318,7 @@ export function createSetupRouter(deps: SetupRouterDeps): Router {
       res.status(400).json({ success: false, code: 'INVALID_INPUT', error: parsed.error.flatten() });
       return;
     }
+    if (await rejectWeakPassword(res, parsed.data.admin.password)) return;
     const easyPin = await findEasyNewPin(parsed.data.admin.pin);
     if (easyPin) {
       res.status(400).json({ success: false, code: 'EASY_PIN', error: easyPin });

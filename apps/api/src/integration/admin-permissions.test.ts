@@ -23,7 +23,7 @@ let s: Server;
 let adminToken: string;
 let userToken: string;
 
-const USER = { email: 'member@example.test', password: 'fake-password-9' };
+const USER = { email: 'member@example.test', password: 'Fake-Password-9' };
 
 beforeEach(async () => {
   h = await createHarness();

@@ -18,7 +18,7 @@ import {
 // ── 알림함·개인 설정 API (단계 13) ───────────────────────────────────
 // 로그인한 사람 자기 것만, 관리자 알림(백업 실패)은 관리자에게만, 개인 설정은 한 곳에 저장·잘못된 값 거절.
 
-const USER = { email: 'member@example.test', password: 'fake-password-9' };
+const USER = { email: 'member@example.test', password: 'Fake-Password-9' };
 
 const AUTH_ONLY: [string, string, unknown][] = [
   ['GET', '/core/notifications', undefined],

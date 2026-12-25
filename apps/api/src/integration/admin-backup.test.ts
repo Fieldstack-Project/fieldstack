@@ -21,7 +21,7 @@ import {
 // 관리자만 쓰고, 응답·로그·백업 파일 어디에도 비밀값(DB 비밀번호·S3 키)이 없고,
 // 화면 복원은 미리보기 → PIN·이름 확인 → 복원 전 자동 백업 → 앱을 멈추고 바꿈 → 다시 시작 순서로 간다.
 
-const USER = { email: 'member@example.test', password: 'fake-password-9' };
+const USER = { email: 'member@example.test', password: 'Fake-Password-9' };
 const DB_PASSWORD_IN_URL = 'fs:fake-password@';
 const NAME = 'fieldstack-backup-20261222-000000-abcd.tar.gz';
 const GUARDED: [string, string, unknown][] = [

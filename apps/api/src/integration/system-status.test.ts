@@ -25,7 +25,7 @@ import {
 // 관리자만 보고, 비밀값은 응답·로그 어디에도 없고, 모듈 실패 이유·DB·데이터 폴더·외부 API 상태가 보인다.
 // 시작할 때 데이터 폴더에 못 쓰면 설치·앱 시작 전에 멈추고 이유를 알린다.
 
-const USER = { email: 'member@example.test', password: 'fake-password-9' };
+const USER = { email: 'member@example.test', password: 'Fake-Password-9' };
 const FAKE_JWT = 'fake-jwt-secret-0123456789-abcdefghijkl';
 const FAKE_REFRESH = 'fake-refresh-secret-0123456789-abcdefgh';
 const FAKE_SECRET_KEY = 'fake-secret-box-key-0123456789';

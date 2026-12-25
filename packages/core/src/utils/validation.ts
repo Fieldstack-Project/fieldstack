@@ -7,46 +7,167 @@ export function isEmail(value: string): boolean {
 }
 
 // ─── Password Policy ──────────────────────────────────────────
+/*
+ * 비밀번호 규칙 — 서버(검사)와 화면(입력하는 동안 ✓/✗)이 함께 쓰는 한 곳.
+ * 여기를 바꾸면 양쪽이 같이 바뀐다 (화면에 따로 베낀 규칙은 언젠가 어긋나므로 두지 않는다).
+ *
+ * 오너 결정 2026-12-26 (볼트 결정 #6): TREK(liketrek/TREK `shared/src/auth/password-policy.ts`) 방식,
+ * 길이는 Fieldstack 기준.
+ * - 12자 이상 128자 이하 (128은 너무 긴 입력만 막는 용도. 글자 수는 유니코드 글자 단위)
+ * - 영어 대문자·소문자·숫자·특수문자 각 1개 이상
+ * - 같은 글자만 반복(aaaaaaaaaaaa) 거부, 흔한 비밀번호 목록 거부(대소문자 무시)
+ * - 이미 있는 계정은 강제로 바꾸게 하지 않는다 (다음에 바꿀 때부터 이 규칙)
+ */
 export const PASSWORD_POLICY = {
   minLength: 12,
-  maxLength: 20,
+  maxLength: 128,
 } as const;
+
+/**
+ * 흔한 비밀번호 (소문자로 비교). TREK 목록(8자 이상)을 바탕으로, 12자 이상이면서
+ * 대문자·소문자·숫자·특수문자 규칙을 통과할 수 있어 규칙만으로는 걸러지지 않는 것 위주.
+ */
+const COMMON_PASSWORDS: ReadonlySet<string> = new Set([
+  'password1234',
+  'password123!',
+  'password!234',
+  'password@123',
+  'password#123',
+  'password1234!',
+  'password12345',
+  'password123456',
+  'p@ssword1234',
+  'p@ssw0rd1234',
+  'p@ssw0rd123!',
+  'p@$$w0rd1234',
+  'passw0rd1234',
+  'passw0rd123!',
+  'passwordpassword',
+  'qwerty123456',
+  'qwerty123456!',
+  'qwerty@12345',
+  'qwerty!23456',
+  'qwerty123!@#',
+  'qwertyuiop12',
+  'qwertyuiop1!',
+  'qwertyuiop123',
+  '1q2w3e4r5t6y',
+  '1q2w3e4r5t6y!',
+  'q1w2e3r4t5y6',
+  '1qaz2wsx3edc',
+  '1qaz@wsx3edc',
+  '1qaz!qaz1qaz',
+  'zaq12wsxcde3',
+  'zaq1@wsxcde3',
+  'abc123456789',
+  'abcd12345678',
+  'abc123!@#abc',
+  'iloveyou1234',
+  'iloveyou123!',
+  'welcome12345',
+  'welcome@1234',
+  'welcome123!@',
+  'admin1234567',
+  'admin@123456',
+  'admin123456!',
+  'administrator1',
+  'administrator1!',
+  'changeme1234',
+  'changeme123!',
+  'letmein12345',
+  'letmein123!@',
+  'trustno1trustno1',
+  'monkey123456',
+  'dragon123456',
+  'football1234',
+  'baseball1234',
+  'superman1234',
+  'sunshine1234',
+  'princess1234',
+  'starwars1234',
+  'whatever1234',
+  'fieldstack123',
+  'fieldstack1234',
+  'fieldstack123!',
+  'fieldstack@123',
+  'fieldstack!234',
+]);
+
+/** 화면이 새 비밀번호 아래에 보여 주는 규칙 (각각 통과·미통과) */
+export const PASSWORD_RULES = ['length', 'upper', 'lower', 'digit', 'special', 'notCommon'] as const;
+export type PasswordRule = (typeof PASSWORD_RULES)[number];
+
+/** 비밀번호를 거절하는 이유 — 화면이 번역할 수 있는 코드 */
+export type PasswordProblem =
+  | 'tooShort'
+  | 'tooLong'
+  | 'repetitive'
+  | 'common'
+  | 'noUpper'
+  | 'noLower'
+  | 'noDigit'
+  | 'noSpecial';
+
+/** 거절 이유의 한국어 문구 (서버 응답의 error, 번역 없는 곳의 기본 문구) */
+export const PASSWORD_PROBLEM_MESSAGES: Record<PasswordProblem, string> = {
+  tooShort: `${PASSWORD_POLICY.minLength}자 이상이어야 합니다.`,
+  tooLong: `${PASSWORD_POLICY.maxLength}자 이하여야 합니다.`,
+  repetitive: '같은 글자만 반복한 비밀번호는 쓸 수 없습니다.',
+  common: '너무 흔한 비밀번호입니다. 다른 비밀번호를 고르세요.',
+  noUpper: '영어 대문자를 포함해야 합니다.',
+  noLower: '영어 소문자를 포함해야 합니다.',
+  noDigit: '숫자를 포함해야 합니다.',
+  noSpecial: '특수문자를 포함해야 합니다.',
+};
+
+/** 글자 수 (유니코드 글자 단위 — 이모지·한글 한 글자도 1) */
+export function passwordLength(value: string): number {
+  return Array.from(value).length;
+}
+
+/** 거절 이유 목록 (통과하면 빈 배열). 순서: 길이 → 반복 → 흔함 → 글자 종류 */
+export function passwordProblems(value: string): PasswordProblem[] {
+  const problems: PasswordProblem[] = [];
+  const length = passwordLength(value);
+  if (length < PASSWORD_POLICY.minLength) problems.push('tooShort');
+  if (length > PASSWORD_POLICY.maxLength) problems.push('tooLong');
+  if (/^(.)\1+$/su.test(value)) problems.push('repetitive');
+  if (COMMON_PASSWORDS.has(value.toLowerCase())) problems.push('common');
+  if (!/[A-Z]/.test(value)) problems.push('noUpper');
+  if (!/[a-z]/.test(value)) problems.push('noLower');
+  if (!/\d/.test(value)) problems.push('noDigit');
+  if (!/[^a-zA-Z0-9]/.test(value)) problems.push('noSpecial');
+  return problems;
+}
+
+/** 규칙마다 통과했는지 — 화면이 입력하는 동안 ✓/✗로 보여 준다 (빈 값은 모두 미통과) */
+export function passwordRuleStates(value: string): Record<PasswordRule, boolean> {
+  const p = new Set(passwordProblems(value));
+  return {
+    length: !p.has('tooShort') && !p.has('tooLong'),
+    upper: !p.has('noUpper'),
+    lower: !p.has('noLower'),
+    digit: !p.has('noDigit'),
+    special: !p.has('noSpecial'),
+    notCommon: value.length > 0 && !p.has('repetitive') && !p.has('common'),
+  };
+}
 
 export interface PasswordValidationResult {
   valid: boolean;
+  /** 거절 이유 코드 (화면은 이것을 번역해서 보여 준다) */
+  problems: PasswordProblem[];
+  /** 거절 이유 한국어 문구 (problems와 같은 순서) */
   errors: string[];
 }
 
 /**
- * 비밀번호 정책 검사 — 상세 오류 목록 반환
- * 조건: 12~20자, 영어 대문자, 소문자, 숫자, 특수문자 각 1자 이상 포함
- *
- * 이메일 인증은 lazy 방식으로 처리 (비밀번호 복구 시점에만 검증).
- * 계정 생성/변경 시에는 이 함수로만 비밀번호 유효성을 검사한다.
+ * 비밀번호 규칙 검사. 서버는 비밀번호를 정하는 모든 곳(설치 마법사 관리자, 초대로 가입·복구 토큰으로
+ * 새 비밀번호, 비밀번호 변경)에서 이 함수로 검사하고, 화면은 같은 함수로 미리 보여 준다.
  */
 export function validatePassword(value: string): PasswordValidationResult {
-  const errors: string[] = [];
-
-  if (value.length < PASSWORD_POLICY.minLength) {
-    errors.push(`최소 ${PASSWORD_POLICY.minLength}자 이상이어야 합니다.`);
-  }
-  if (value.length > PASSWORD_POLICY.maxLength) {
-    errors.push(`최대 ${PASSWORD_POLICY.maxLength}자 이하여야 합니다.`);
-  }
-  if (!/[a-z]/.test(value)) {
-    errors.push("영어 소문자를 포함해야 합니다.");
-  }
-  if (!/[A-Z]/.test(value)) {
-    errors.push("영어 대문자를 포함해야 합니다.");
-  }
-  if (!/\d/.test(value)) {
-    errors.push("숫자를 포함해야 합니다.");
-  }
-  if (!/[^a-zA-Z0-9]/.test(value)) {
-    errors.push("특수문자를 포함해야 합니다.");
-  }
-
-  return { valid: errors.length === 0, errors };
+  const problems = passwordProblems(value);
+  return { valid: problems.length === 0, problems, errors: problems.map((p) => PASSWORD_PROBLEM_MESSAGES[p]) };
 }
 
 /** 단순 boolean 체크 — validatePassword 기반 */

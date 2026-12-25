@@ -18,7 +18,7 @@ import {
 // ── 저장소 관리 API (단계 11) ──────────────────────────────────
 // 관리자만 쓰고, S3 키는 응답·로그·상태 화면 어디에도 없으며, NAS가 끊기면 상태 화면에 저장소별 이유가 보인다.
 
-const USER = { email: 'member@example.test', password: 'fake-password-9' };
+const USER = { email: 'member@example.test', password: 'Fake-Password-9' };
 const FAKE_ACCESS = 'FAKEACCESSKEYID0099887766';
 const FAKE_SECRET = 'fake-s3-secret-access-key-abcdef-123456';
 
