@@ -8,6 +8,7 @@ import "../styles/admin.css";
 
 import { apiFetch } from "../lib/apiFetch";
 import { formatDate } from "../lib/displayPrefs";
+import { AdminAuditPanel } from "./AdminAuditPanel";
 import { AdminBackupPanel } from "./AdminBackupPanel";
 import { AdminStatusPanel } from "./AdminStatusPanel";
 import { AdminStoragePanel } from "./AdminStoragePanel";
@@ -65,31 +66,8 @@ const ADMIN_SECTIONS = [
   { id: "tunnel",   icon: "🌐", name: "터널",            desc: "Cloudflare Tunnel 외부 접근 설정" },
   { id: "system",   icon: "🗄️", name: "시스템 설정",     desc: "DB 설정, 업데이트" },
   { id: "security", icon: "🔐", name: "보안 설정",        desc: "PIN 변경, 세션 정책" },
-  { id: "audit",    icon: "📋", name: "감사 로그",        desc: "PIN 실패, 주요 설정 변경 이력" },
+  { id: "audit",    icon: "📋", name: "감사 로그",        desc: "로그인·계정·관리자 동작 기록" },
 ];
-
-type AuditType = "login" | "settings" | "pin";
-type AuditFilter = "all" | AuditType;
-
-const MOCK_AUDIT_LOG: { id: number; type: AuditType; text: string; time: string; dot: "ok" | "warn" | "info" }[] = [
-  { id: 1,  type: "login",    text: "관리자 로그인 성공",              time: "방금 전",   dot: "ok"   },
-  { id: 2,  type: "settings", text: "권한 변경 요청 감지",             time: "3분 전",   dot: "warn" },
-  { id: 3,  type: "settings", text: "설정 저장 이벤트",                time: "12분 전",  dot: "info" },
-  { id: 4,  type: "pin",      text: "PIN 인증 성공",                  time: "14분 전",  dot: "ok"   },
-  { id: 5,  type: "login",    text: "사용자 로그인 성공",               time: "28분 전",  dot: "ok"   },
-  { id: 6,  type: "pin",      text: "PIN 인증 실패 (1/5)",            time: "45분 전",  dot: "warn" },
-  { id: 7,  type: "settings", text: "모듈 설정 변경",                  time: "1시간 전", dot: "info" },
-  { id: 8,  type: "login",    text: "로그인 실패 — 잘못된 비밀번호",     time: "2시간 전", dot: "warn" },
-  { id: 9,  type: "settings", text: "테마 설정 변경 (dark)",           time: "3시간 전", dot: "info" },
-  { id: 10, type: "pin",      text: "관리자 세션 만료",                 time: "4시간 전", dot: "warn" },
-];
-
-const AUDIT_FILTER_LABELS: Record<AuditFilter, string> = {
-  all:      "전체",
-  login:    "로그인",
-  settings: "설정 변경",
-  pin:      "PIN",
-};
 
 type TunnelMode = "quick" | "named";
 type ActiveSection = "overview" | "storage" | "backup" | "users" | "modules" | "tunnel" | "system" | "security" | "audit";
@@ -148,7 +126,6 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
 
   // 감사 로그 필터
-  const [auditFilter, setAuditFilter] = useState<AuditFilter>("all");
 
   // PIN 변경 폼
   const [currentPin, setCurrentPin] = useState("");
@@ -640,7 +617,6 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
     // 주소도 맞춰 둔다 (새로 고침·알림 링크와 같은 모양)
     if (window.location.hash !== `#admin/${next}`) window.location.hash = `admin/${next}`;
     if (next !== "security") resetPinForm();
-    if (next !== "audit") setAuditFilter("all");
     if (next !== "system") resetResetFlow();
   };
 
@@ -746,10 +722,6 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
       </section>
     );
   }
-
-  const filteredAuditLog = auditFilter === "all"
-    ? MOCK_AUDIT_LOG
-    : MOCK_AUDIT_LOG.filter((item) => item.type === auditFilter);
 
   return (
     <div className="admin-page">
@@ -1398,41 +1370,7 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
         )}
 
         {/* 감사 로그 */}
-        {activeSection === "audit" && (
-          <>
-            <div className="admin-content-header">
-              <h1 className="admin-content-title">감사 로그 <span className="admin-status-pill admin-status-pill-muted">예시 — 실제 기록 아님</span></h1>
-              <div className="admin-audit-filters" role="group" aria-label="로그 필터">
-                {(["all", "login", "settings", "pin"] as AuditFilter[]).map((f) => (
-                  <button key={f} type="button" className="admin-audit-filter-btn"
-                    aria-pressed={auditFilter === f} onClick={() => setAuditFilter(f)}>
-                    {AUDIT_FILTER_LABELS[f]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {filteredAuditLog.length > 0 ? (
-              <ul className="admin-audit-list" aria-label="감사 로그 목록">
-                {filteredAuditLog.map((item) => (
-                  <li key={item.id} className="admin-audit-item">
-                    <span className={`admin-audit-dot admin-audit-dot-${item.dot}`} aria-hidden="true" />
-                    <span>
-                      {item.text}
-                      <br />
-                      <span className="admin-audit-time">{item.time}</span>
-                    </span>
-                    <span className="admin-audit-type-badge">
-                      {item.type === "login" ? "로그인" : item.type === "settings" ? "설정" : "PIN"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="admin-panel-empty">해당 필터에 맞는 로그가 없습니다.</p>
-            )}
-          </>
-        )}
+        {activeSection === "audit" && <AdminAuditPanel />}
 
       </div>
     </div>
