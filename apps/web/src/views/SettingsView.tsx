@@ -34,6 +34,8 @@ interface SettingsViewProps {
   onPreviewTheme: (theme: ThemeSetting) => void;
   onClose: () => void;
   onSaved: (next: ServerPrefs) => void;
+  /** 비밀번호 바꾸기 화면으로 (#change-password) */
+  onChangePassword?: () => void;
 }
 
 interface UserModule {
@@ -74,7 +76,7 @@ function draftFrom(p: ServerPrefs): Draft {
 
 const PREVIEW_AT = new Date("2026-12-23T05:07:00.000Z");
 
-export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, onClose, onSaved }: SettingsViewProps) {
+export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, onClose, onSaved, onChangePassword }: SettingsViewProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const initial = useMemo(() => draftFrom(prefs), [prefs]);
@@ -306,6 +308,18 @@ export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, on
           <p className="settings-preview" data-testid="settings-preview">
             <span className="settings-preview-label">{t("settings.preference.preview")}</span> {preview}
           </p>
+        </section>
+      )}
+
+      {tab === "general" && onChangePassword && (
+        <section className="settings-section" aria-labelledby="settings-account">
+          <p className="settings-section-label" id="settings-account">{t("settings.account.label")}</p>
+          <p className="settings-account-hint">{t("settings.account.changePasswordHint")}</p>
+          <div>
+            <Button type="button" size="sm" onClick={onChangePassword}>
+              {t("settings.account.changePassword")}
+            </Button>
+          </div>
         </section>
       )}
 

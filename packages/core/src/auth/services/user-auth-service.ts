@@ -122,6 +122,14 @@ export class UserAuthService {
 
   // ── 비밀번호 변경 ─────────────────────────────────────────────────
 
+  /** 지금 비밀번호가 맞는지 (비밀번호 바꾸기 전에 확인) */
+  public async verifyCurrentPassword(userId: string, password: string): Promise<boolean> {
+    type Row = { password_hash: string };
+    const [user] = await this.db.query<Row>('SELECT password_hash FROM users WHERE id = $1', [userId]);
+    if (!user) return false;
+    return verifyPassword(password, user.password_hash);
+  }
+
   public async changePassword(userId: string, newPassword: string): Promise<void> {
     const passwordHash = await hashPassword(newPassword);
     await this.db.query(
@@ -145,7 +153,8 @@ export class UserAuthService {
     return { adminToken: rawToken, userId };
   }
 
-  public async consumeRecoveryToken(rawToken: string, newPassword: string): Promise<void> {
+  /** 복구 토큰으로 새 비밀번호를 정한다. 성공하면 그 사용자 id를 돌려준다. */
+  public async consumeRecoveryToken(rawToken: string, newPassword: string): Promise<string> {
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
     type Row = { id: string; user_id: string; expires_at: string; used: boolean };
@@ -168,6 +177,7 @@ export class UserAuthService {
         [passwordHash, record.user_id],
       );
     });
+    return record.user_id;
   }
 
   // ── 관리자: 사용자 관리 ─────────────────────────────────────────
@@ -203,6 +213,12 @@ export class UserAuthService {
       [email],
     );
     return row?.id ?? null;
+  }
+
+  public async findUserEmail(userId: string): Promise<string | null> {
+    type Row = { email: string };
+    const [row] = await this.db.query<Row>('SELECT email FROM users WHERE id = $1', [userId]);
+    return row?.email ?? null;
   }
 
   public async isUserAdmin(userId: string): Promise<boolean> {

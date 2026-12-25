@@ -55,9 +55,13 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
    * - 삭제되거나 disabled된 모듈: 레지스트리에서 해제
    * - 이미 등록된 모듈: 변경 없음 (라우터 코드 핫리로드는 서버 재시작 필요)
    */
-  router.post('/modules/reload', adminGuard, async (_req, res) => {
+  router.post('/modules/reload', adminGuard, async (req, res) => {
     try {
       const { added, removed } = await reloadModules(modulesDir, services);
+      await services.audit.recordFor(req, {
+        action: 'admin.module.reload',
+        detail: `추가 ${added.length > 0 ? added.join(', ') : '없음'} / 해제 ${removed.length > 0 ? removed.join(', ') : '없음'}`,
+      });
       res.json({
         success: true,
         data: {
@@ -147,6 +151,7 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
         [req.auth!.userId, name, newEnabled],
       );
 
+      await services.audit.recordFor(req, { action: 'module.toggle', target: `module:${name}`, detail: newEnabled ? '켬' : '끔' });
       res.json({ success: true, data: { name, enabled: newEnabled } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -190,6 +195,11 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
         [req.auth!.userId, name],
       );
 
+      await services.audit.recordFor(req, {
+        action: 'admin.module.install',
+        target: `module:${name}`,
+        detail: wasAdded ? '새로 등록' : '이미 등록됨 — 내 모듈 켬',
+      });
       res.json({ success: true, data: { name, installed: true } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });

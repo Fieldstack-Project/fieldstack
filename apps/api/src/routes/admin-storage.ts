@@ -72,7 +72,11 @@ function sendError(res: Response, err: unknown, what: string): void {
 
 export function createAdminStorageRouter(services: AppServices, adminGuard: RequestHandler): Router {
   const router = Router();
-  const { storage, storageMoves } = services;
+  const { storage, storageMoves, audit } = services;
+  const backendTarget = async (id: string) => {
+    const b = (await storage.listBackends().catch(() => [])).find((x) => x.id === id);
+    return b ? `storage:${id} ${b.name}` : `storage:${id}`;
+  };
 
   const handle = (what: string, fn: (req: Request, res: Response) => Promise<void>): RequestHandler[] => [
     adminGuard,
@@ -112,6 +116,11 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
           });
     // 추가하면서 바로 시험 (NAS는 표시 파일을 남김). 실패해도 저장소는 남고 이유가 보인다.
     const test = await storage.testBackend(id, { initialize: true });
+    await audit.recordFor(req, {
+      action: 'admin.storage.add',
+      target: `storage:${id} ${b.name}`,
+      detail: `${b.kind === 'nas' ? 'NAS' : 'S3 호환'}, 시험 ${test.ok ? '통과' : '실패'}`,
+    });
     res.status(201).json({ success: true, data: { id, test, ...(await overview()) } });
   }));
 
@@ -141,6 +150,14 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
       ...(Object.keys(s3Patch).length > 0 ? { s3: s3Patch } : {}),
       ...(p.accessKeyId && p.secretAccessKey ? { credentials: { accessKeyId: p.accessKeyId, secretAccessKey: p.secretAccessKey } } : {}),
     });
+    // 키 값은 남기지 않고, 바꾼 칸 이름만
+    const changed = Object.keys(p).filter((k) => k !== 'secretAccessKey' && k !== 'accessKeyId');
+    if (p.accessKeyId) changed.push('접근 키');
+    await audit.recordFor(req, {
+      action: 'admin.storage.update',
+      target: await backendTarget(id.data),
+      detail: changed.length > 0 ? `바꾼 것: ${changed.join(', ')}` : null,
+    });
     res.json({ success: true, data: await overview() });
   }));
 
@@ -150,7 +167,9 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
       res.status(404).json({ success: false, code: 'STORAGE_UNKNOWN', error: '알 수 없는 저장소입니다.' });
       return;
     }
+    const target = await backendTarget(id.data);
     await storage.deleteBackend(id.data);
+    await audit.recordFor(req, { action: 'admin.storage.remove', target });
     res.json({ success: true, data: await overview() });
   }));
 
@@ -169,6 +188,11 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
     const parsed = RuleBody.safeParse(req.body);
     if (!parsed.success) return badInput(res, parsed.error);
     await storage.setRule(parsed.data.scope, parsed.data.backendId);
+    await audit.recordFor(req, {
+      action: 'admin.storage.rule',
+      target: `scope:${parsed.data.scope}`,
+      detail: parsed.data.backendId ? `저장소 ${parsed.data.backendId}` : '기본값으로',
+    });
     res.json({ success: true, data: await overview() });
   }));
 
@@ -182,6 +206,7 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
     const parsed = MoveBody.safeParse(req.body);
     if (!parsed.success) return badInput(res, parsed.error);
     const id = await storageMoves.start(parsed.data);
+    await audit.recordFor(req, { action: 'admin.storage.move', target: `move:${id}`, detail: JSON.stringify(parsed.data) });
     res.status(202).json({ success: true, data: { id, job: await storageMoves.get(id) } });
   }));
 
@@ -203,6 +228,7 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
     }
     const dryRun = (req.body as { dryRun?: unknown } | undefined)?.dryRun === true;
     const out = await storageMoves.cleanupSource(id.data, { dryRun });
+    if (!dryRun) await audit.recordFor(req, { action: 'admin.storage.cleanup', target: `move:${id.data}` });
     res.json({ success: true, data: { ...out, dryRun, job: await storageMoves.get(id.data) } });
   }));
 

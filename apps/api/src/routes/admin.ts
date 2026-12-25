@@ -11,6 +11,7 @@ import { dropAllTables, PARTIAL_RESET_TABLES } from '../setup/reset-tables';
 import { tunnelManager } from '../tunnel/cloudflare-tunnel';
 import type { AppServices } from '../app';
 import type { RuntimeInfoSource } from '../system-status';
+import { createAdminAuditRouter } from './admin-audit';
 import { createAdminBackupRouter } from './admin-backup';
 import { createAdminStorageRouter } from './admin-storage';
 import { createAdminSystemRouter } from './admin-system';
@@ -75,6 +76,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   const router = Router();
   // 관리자 API는 모두 로그인 + DB의 관리자 표시를 확인한다 (초기화·사용자 삭제는 PIN도 확인).
   const adminGuard = requireAdmin(services.jwtManager, services.userAuth);
+  const { audit } = services;
 
   // ── 서버 설정 출처 ─────────────────────────────────────────
 
@@ -92,6 +94,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   router.use(createAdminStorageRouter(services, adminGuard));
   // ── 백업·복원 (admin-backup.ts) ───────────────────────────────
   router.use(createAdminBackupRouter(services, adminGuard));
+  // ── 감사 로그 (admin-audit.ts) ───────────────────────────────
+  router.use(createAdminAuditRouter(services, adminGuard));
 
   // ── 사용자 관리 ─────────────────────────────────────────────
 
@@ -134,6 +138,13 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         // 새 사용자가 즉시 로그인할 수 있도록 룰을 추가한다.
         await services.whitelist.addRule({ type: 'email', value: email, enabled: true });
       }
+      await audit.recordFor(req, {
+        action: 'admin.user.create',
+        target: `user:${userId} ${email}`,
+        detail: [isAdmin ? '관리자' : '일반 사용자', '초대 토큰 발급(30분)', addToWhitelist ? '화이트리스트에 추가' : null]
+          .filter(Boolean)
+          .join(', '),
+      });
 
       res.json({
         success: true,
@@ -187,11 +198,14 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         }
       }
 
+      const target = await audit.userTarget(targetId);
       if (isActive !== undefined) {
         await services.userAuth.setUserActive(targetId, isActive);
+        await audit.recordFor(req, { action: 'admin.user.active', target, detail: isActive ? '켬' : '끔' });
       }
       if (isAdmin !== undefined) {
         await services.userAuth.setUserAdmin(targetId, isAdmin);
+        await audit.recordFor(req, { action: 'admin.user.role', target, detail: isAdmin ? '관리자로' : '일반 사용자로' });
       }
       res.json({ success: true });
     } catch (err) {
@@ -209,6 +223,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
 
     try {
       const { adminToken } = await services.userAuth.issueRecoveryToken(idParse.data);
+      await audit.recordFor(req, { action: 'admin.user.invite', target: await audit.userTarget(idParse.data), detail: '30분 유효' });
       res.json({ success: true, data: { inviteToken: adminToken, adminToken, expiresInMinutes: 30 } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -251,7 +266,9 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         }
       }
 
+      const deletedTarget = await audit.userTarget(targetId);
       await services.userAuth.deleteUser(targetId);
+      await audit.recordFor(req, { action: 'admin.user.delete', target: deletedTarget });
       // 알림함·알림 설정도 함께 지운다 (user_id 에 FK 가 없어 저절로 안 지워짐)
       await services.notifications.safe('remove-user', () => services.notifications.removeUser(targetId));
       res.json({ success: true });
@@ -261,6 +278,12 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   });
 
   // ── Whitelist 관리 ──────────────────────────────────────────
+
+  /** 감사 로그 대상 이름: 'email:a@b.c' (모르면 'rule:<id>') */
+  const whitelistTarget = async (id: string): Promise<string> => {
+    const rule = (await services.whitelist.listRules().catch(() => [])).find((r) => r.id === id);
+    return rule ? `${rule.type}:${rule.value}` : `rule:${id}`;
+  };
 
   /** GET /admin/whitelist — 룰 목록 */
   router.get('/whitelist', adminGuard, async (_req, res) => {
@@ -285,6 +308,11 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         value: parsed.data.value,
         enabled: parsed.data.enabled ?? true,
       });
+      await audit.recordFor(req, {
+        action: 'admin.whitelist.add',
+        target: `${rule.type}:${rule.value}`,
+        detail: rule.enabled ? '켬' : '끔',
+      });
       res.json({ success: true, data: { rule } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -305,6 +333,11 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     }
     try {
       await services.whitelist.setEnabled(idParse.data, parsed.data.enabled);
+      await audit.recordFor(req, {
+        action: 'admin.whitelist.update',
+        target: await whitelistTarget(idParse.data),
+        detail: parsed.data.enabled ? '켬' : '끔',
+      });
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -319,7 +352,9 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       return;
     }
     try {
+      const target = await whitelistTarget(idParse.data);
       await services.whitelist.removeRule(idParse.data);
+      await audit.recordFor(req, { action: 'admin.whitelist.remove', target });
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -348,6 +383,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       if (!(await checkAdminPin(services, req, res, parsed.data.currentPin, { status: 403, error: '현재 PIN이 올바르지 않습니다.' }))) return;
       await services.adminPin.setPin(parsed.data.newPin);
       log.info('admin', 'admin PIN changed');
+      await audit.recordFor(req, { action: 'admin.pin.change' });
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -476,6 +512,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         }
       }
 
+      await audit.recordFor(req, { action: 'admin.reset.partial', detail: `비운 표: ${PARTIAL_RESET_TABLES.join(', ')}` });
       res.json({ success: true, data: { message: '부분 초기화 완료.' } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -500,32 +537,41 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     token: z.string().optional(),
   });
 
-  router.put('/tunnel/config', adminGuard, (req, res) => {
+  router.put('/tunnel/config', adminGuard, async (req, res) => {
     const parsed = TunnelConfigBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
       return;
     }
     tunnelManager.setConfig(parsed.data);
+    // 토큰 값은 남기지 않고, 바꿨는지만
+    await audit.recordFor(req, {
+      action: 'admin.tunnel.config',
+      detail: `방식 ${parsed.data.mode}${parsed.data.token ? ', 토큰 바꿈' : ''}`,
+    });
     res.json({ success: true, data: tunnelManager.getPublicConfig() });
   });
 
   /** POST /admin/tunnel/start */
-  router.post('/tunnel/start', adminGuard, async (_req, res) => {
+  router.post('/tunnel/start', adminGuard, async (req, res) => {
     try {
       const { url } = await tunnelManager.start();
+      await audit.recordFor(req, { action: 'admin.tunnel.start', target: url ? `url:${url}` : null });
       res.json({ success: true, data: { url } });
     } catch (err) {
+      await audit.recordFor(req, { action: 'admin.tunnel.start', result: 'failure', detail: (err as Error).message });
       res.status(500).json({ success: false, error: (err as Error).message });
     }
   });
 
   /** POST /admin/tunnel/stop */
-  router.post('/tunnel/stop', adminGuard, (_req, res) => {
+  router.post('/tunnel/stop', adminGuard, async (req, res) => {
     try {
       tunnelManager.stop();
+      await audit.recordFor(req, { action: 'admin.tunnel.stop' });
       res.json({ success: true });
     } catch (err) {
+      await audit.recordFor(req, { action: 'admin.tunnel.stop', result: 'failure', detail: (err as Error).message });
       res.status(400).json({ success: false, error: (err as Error).message });
     }
   });

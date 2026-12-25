@@ -305,3 +305,11 @@
     white-space: normal;
   }
 }
+
+/* 계정 (비밀번호 바꾸기) */
+.settings-account-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}

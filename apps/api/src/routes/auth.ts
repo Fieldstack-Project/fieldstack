@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 
 import type {
@@ -10,6 +10,7 @@ import type {
   WhitelistServiceImpl,
 } from '@fieldstack/core' with { "resolution-mode": "import" };
 
+import type { AuditLogService } from '../audit/service';
 import { log } from '../middleware/logger';
 import { requireAuth } from '../middleware/require-auth';
 import { checkAdminPin, PinInputSchema } from '../security/admin-pin';
@@ -32,7 +33,11 @@ const PinVerifyBody = z.object({
 });
 
 const PasswordChangeBody = z.object({
+  // 지금 비밀번호 (첫 로그인 강제 변경이면 임시 비밀번호) — 토큰만 훔친 사람이 비밀번호를 바꾸지 못하게
+  currentPassword: z.string().min(1),
   newPassword: z.string().min(8),
+  // 다른 기기(지금 쓰는 세션 말고)의 로그인을 모두 끊을지. 기본 켬 (화면도 켬으로 시작)
+  logoutOtherSessions: z.boolean().optional(),
 });
 
 const RecoveryIssueBody = z.object({
@@ -43,6 +48,8 @@ const RecoveryIssueBody = z.object({
 const RecoveryConfirmBody = z.object({
   token: z.string().min(1),
   newPassword: z.string().min(8),
+  // 이 계정의 모든 기기 로그인을 끊을지. 기본 켬 — 남이 비밀번호를 알았을 수 있으므로
+  logoutAllSessions: z.boolean().optional(),
 });
 
 const RefreshBody = z.object({
@@ -59,16 +66,28 @@ export interface AuthRouterDeps {
   totpService: TotpServiceImpl;
   attempts: AttemptLimiter;
   db: DbProvider;
+  audit: AuditLogService;
 }
 
 // 로그인 실패로 세는 오류 (그 밖의 오류 — DB 장애 등 — 는 세지 않음)
 const LOGIN_FAILURES = new Set(['Email not allowed', 'Invalid credentials']);
 const TOTP_FAILURES = new Set(['Invalid or expired challenge', 'Invalid OTP code']);
+const RECOVERY_FAILURES: Record<string, string> = {
+  'Invalid or expired recovery token': '없는 토큰',
+  'Recovery token already used': '이미 쓴 토큰',
+  'Recovery token expired': '만료된 토큰',
+};
 
 export function createAuthRouter(deps: AuthRouterDeps): Router {
   const router = Router();
   // whitelist는 userAuth 내부에서 사용되므로 여기서 직접 참조 불필요
-  const { userAuth, jwtManager, totpService, attempts, db } = deps;
+  const { userAuth, jwtManager, totpService, attempts, db, audit } = deps;
+
+  /** 로그인 실패 기록: 입력한 이메일과, 그 계정이 있으면 사용자 id */
+  const loginFailed = async (req: Request, email: string, detail: string) => {
+    const userId = await userAuth.findUserIdByEmail(email).catch(() => null);
+    await audit.recordFor(req, { action: 'auth.login', result: 'failure', actor: { userId, email }, detail });
+  };
   const auth = requireAuth(jwtManager);
 
   // POST /auth/login
@@ -94,15 +113,18 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         }
       });
       if (outcome.status === 'locked') {
+        await loginFailed(req, email, '시도 제한으로 잠김');
         sendLocked(res, outcome.retryAfterSeconds);
         return;
       }
       if (outcome.status !== 'success') {
         log.warn('auth', `login failed`, { email });
         if (outcome.status === 'failure' && outcome.lockedForSeconds) {
+          await loginFailed(req, email, '비밀번호 틀림 또는 허용되지 않은 이메일 — 이번 실패로 잠김');
           sendLocked(res, outcome.lockedForSeconds);
           return;
         }
+        await loginFailed(req, email, '비밀번호 틀림 또는 허용되지 않은 이메일');
         // 허용 목록에 없는 이메일과 틀린 비밀번호를 같은 문구로 답한다
         res.status(401).json({ success: false, error: 'Invalid credentials' });
         return;
@@ -110,12 +132,17 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       const result = outcome.value;
       if (result.type === 'session') {
         log.success('auth', `login success`, { email });
+        const userId = await userAuth.findUserIdByEmail(email);
+        await audit.recordFor(req, { action: 'auth.login', actor: { userId, email }, detail: '비밀번호' });
       } else {
+        // 비밀번호는 맞았고 2단계 인증을 기다림 — 끝났을 때(/totp/verify) 남긴다
         log.info('auth', `login → TOTP required`, { email });
       }
       res.json({ success: true, data: result });
     } catch (err) {
       log.warn('auth', `login failed`, { email, reason: (err as Error).message });
+      const reason = (err as Error).message === 'Account is disabled' ? '꺼진(비활성) 계정' : '서버 오류';
+      await loginFailed(req, email, reason);
       res.status(401).json({ success: false, error: (err as Error).message });
     }
   });
@@ -137,6 +164,9 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         [challengeId],
       );
       const target = challenge ? `user:${challenge.user_id}` : `challenge:${challengeId}`;
+      const totpActor = challenge
+        ? { userId: challenge.user_id, email: await userAuth.findUserEmail(challenge.user_id) }
+        : null;
       const outcome = await attempts.run<Awaited<ReturnType<UserAuthService['completeTotpLogin']>>>('totp', requestIp(req), target, async () => {
         try {
           return { kind: 'success', value: await userAuth.completeTotpLogin(challengeId, code) };
@@ -146,11 +176,18 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         }
       });
       if (outcome.status === 'locked') {
+        await audit.recordFor(req, { action: 'auth.login', result: 'failure', actor: totpActor, detail: '2단계 인증 — 시도 제한으로 잠김' });
         sendLocked(res, outcome.retryAfterSeconds);
         return;
       }
       if (outcome.status !== 'success') {
         log.warn('auth', `TOTP verify failed`, { challengeId });
+        await audit.recordFor(req, {
+          action: 'auth.login',
+          result: 'failure',
+          actor: totpActor,
+          detail: challenge ? '2단계 인증 코드 틀림' : '2단계 인증 — 없거나 만료된 요청',
+        });
         if (outcome.status === 'failure' && outcome.lockedForSeconds) {
           sendLocked(res, outcome.lockedForSeconds);
           return;
@@ -159,6 +196,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         return;
       }
       log.success('auth', `TOTP verified — session issued`, { challengeId });
+      await audit.recordFor(req, { action: 'auth.login', actor: totpActor, detail: '비밀번호 + 2단계 인증' });
       res.json({ success: true, data: outcome.value });
     } catch (err) {
       log.warn('auth', `TOTP verify failed`, { challengeId, reason: (err as Error).message });
@@ -183,7 +221,8 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     }
   });
 
-  // POST /auth/password/change — 임시 비밀번호 강제 변경 (인증 필요)
+  // POST /auth/password/change — 비밀번호 변경 (인증 필요, 지금 비밀번호 확인)
+  // logoutOtherSessions(기본 true): 지금 쓰는 세션만 남기고 이 계정의 다른 기기 로그인을 모두 끊는다.
   router.post('/password/change', auth, async (req, res) => {
     const parsed = PasswordChangeBody.safeParse(req.body);
     if (!parsed.success) {
@@ -191,9 +230,48 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       return;
     }
 
+    const { userId, sessionId } = req.auth!;
+    const logoutOthers = parsed.data.logoutOtherSessions ?? true;
     try {
-      await userAuth.changePassword(req.auth!.userId, parsed.data.newPassword);
-      res.json({ success: true, data: { changed: true } });
+      // 지금 비밀번호 확인 — 로그인 시도 제한과 같은 장치 (계정 기준)
+      const outcome = await attempts.run('login', requestIp(req), `password-change:${userId}`, async () =>
+        (await userAuth.verifyCurrentPassword(userId, parsed.data.currentPassword))
+          ? { kind: 'success', value: true }
+          : { kind: 'failure' },
+      );
+      if (outcome.status !== 'success') {
+        await audit.recordFor(req, {
+          action: 'account.password.change',
+          result: 'failure',
+          detail: outcome.status === 'locked' ? '시도 제한으로 잠김' : '지금 비밀번호 틀림',
+        });
+        if (outcome.status === 'locked') {
+          sendLocked(res, outcome.retryAfterSeconds);
+          return;
+        }
+        if (outcome.status === 'failure' && outcome.lockedForSeconds) {
+          sendLocked(res, outcome.lockedForSeconds);
+          return;
+        }
+        res.status(403).json({ success: false, code: 'WRONG_PASSWORD', error: '지금 비밀번호가 올바르지 않습니다.' });
+        return;
+      }
+
+      await userAuth.changePassword(userId, parsed.data.newPassword);
+      const revoked = logoutOthers ? await jwtManager.revokeUserSessions(userId, sessionId) : 0;
+      await audit.recordFor(req, {
+        action: 'account.password.change',
+        detail: logoutOthers ? `다른 기기 로그아웃 켬 (${revoked}개 끊음)` : '다른 기기 로그아웃 끔',
+      });
+      if (revoked > 0) {
+        await audit.recordFor(req, {
+          action: 'account.sessions.revoke',
+          target: await audit.userTarget(userId),
+          detail: `비밀번호 변경 — 지금 기기만 남기고 ${revoked}개 끊음`,
+        });
+      }
+      log.info('auth', 'password changed', { userId, revokedSessions: revoked });
+      res.json({ success: true, data: { changed: true, revokedSessions: revoked } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }
@@ -214,8 +292,19 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       });
       if (!pinOk) return;
       const result = await userAuth.issueRecoveryToken(parsed.data.userId);
+      await audit.recordFor(req, {
+        action: 'account.recovery.issue',
+        target: await audit.userTarget(parsed.data.userId),
+        detail: '30분 유효',
+      });
       res.json({ success: true, data: result });
     } catch (err) {
+      await audit.recordFor(req, {
+        action: 'account.recovery.issue',
+        result: 'failure',
+        target: `user:${parsed.data.userId}`,
+        detail: '발급 실패 (없는 사용자 등)',
+      });
       res.status(500).json({ success: false, error: (err as Error).message });
     }
   });
@@ -228,11 +317,44 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       return;
     }
 
+    const logoutAll = parsed.data.logoutAllSessions ?? true;
+    let userId: string;
     try {
-      await userAuth.consumeRecoveryToken(parsed.data.token, parsed.data.newPassword);
-      res.json({ success: true, data: { reset: true } });
+      userId = await userAuth.consumeRecoveryToken(parsed.data.token, parsed.data.newPassword);
     } catch (err) {
-      res.status(400).json({ success: false, error: (err as Error).message });
+      const message = (err as Error).message;
+      await audit.recordFor(req, {
+        action: 'account.recovery.use',
+        result: 'failure',
+        actor: null,
+        detail: RECOVERY_FAILURES[message] ?? '서버 오류',
+      });
+      res.status(400).json({ success: false, error: message });
+      return;
+    }
+
+    try {
+      // 로그인 전 화면이라 남길 "지금 세션"이 없다 → 켜면 이 계정의 모든 세션을 끊고 새로 로그인하게 한다
+      const revoked = logoutAll ? await jwtManager.revokeUserSessions(userId) : 0;
+      const actor = { userId, email: await userAuth.findUserEmail(userId) };
+      await audit.recordFor(req, {
+        action: 'account.recovery.use',
+        actor,
+        detail: logoutAll ? `모든 기기 로그아웃 켬 (${revoked}개 끊음)` : '모든 기기 로그아웃 끔',
+      });
+      if (revoked > 0) {
+        await audit.recordFor(req, {
+          action: 'account.sessions.revoke',
+          actor,
+          target: await audit.userTarget(userId),
+          detail: `복구 토큰으로 비밀번호 재설정 — 모든 기기 ${revoked}개 끊음`,
+        });
+      }
+      res.json({ success: true, data: { reset: true, revokedSessions: revoked } });
+    } catch (err) {
+      // 비밀번호는 이미 바뀜 — 세션 끊기가 실패했으면 알린다
+      log.error('auth', 'recovery: revoking sessions failed', err);
+      res.status(500).json({ success: false, error: '비밀번호는 바뀌었지만 다른 기기 로그아웃에 실패했습니다. 다시 로그인한 뒤 비밀번호를 한 번 더 바꾸세요.' });
     }
   });
 
@@ -259,6 +381,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     try {
       await jwtManager.revokeSession(req.auth!.sessionId);
       log.info('auth', `logout`, { userId: req.auth!.userId });
+      await audit.recordFor(req, { action: 'auth.logout' });
       res.json({ success: true, data: { loggedOut: true } });
     } catch (err) {
       log.error('auth', `logout failed`, err);
@@ -287,9 +410,11 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     try {
       const ok = await totpService.confirmEnrollment(req.auth!.userId, parsed.data.code);
       if (!ok) {
+        await audit.recordFor(req, { action: 'account.totp.enable', result: 'failure', detail: '확인 코드 틀림' });
         res.status(400).json({ success: false, error: 'Invalid OTP code' });
         return;
       }
+      await audit.recordFor(req, { action: 'account.totp.enable' });
       res.json({ success: true, data: { enrolled: true } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });

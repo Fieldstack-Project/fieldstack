@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { AdminPinServiceImpl } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
+import type { AuditLogService } from '../audit/service';
 import { requestIp, sendLocked, type AttemptLimiter } from './attempt-limiter';
 
 // ── 관리자 PIN 규칙 (packages/core utils/validation의 ADMIN_PIN_POLICY와 같은 값) ──
@@ -35,12 +36,14 @@ const ADMIN_PIN_TARGET = 'admin_pin';
 export interface AdminPinDeps {
   adminPin: AdminPinServiceImpl;
   attempts: AttemptLimiter;
+  audit: AuditLogService;
 }
 
 /**
  * 시도 제한을 걸고 관리자 PIN을 확인한다.
  * 맞으면 true. 아니면 응답(틀림: wrongStatus, 잠금: 429)을 보내고 false.
  * DB 오류 등은 그대로 던진다 (호출한 쪽이 500으로 답함).
+ * 결과(성공·틀림·잠김)는 감사 로그에 남긴다 — 세부에는 어느 요청에서 확인했는지만 (PIN 값은 넣지 않음).
  */
 export async function checkAdminPin(
   deps: AdminPinDeps,
@@ -52,6 +55,13 @@ export async function checkAdminPin(
   const outcome = await deps.attempts.run('admin_pin', requestIp(req), ADMIN_PIN_TARGET, async () =>
     (await deps.adminPin.verifyPin(pin)) ? { kind: 'success', value: true } : { kind: 'failure' },
   );
+  const where = `${req.method} ${req.originalUrl.split('?')[0]}`;
+  const lockedNow = outcome.status === 'locked' || (outcome.status === 'failure' && Boolean(outcome.lockedForSeconds));
+  await deps.audit.recordFor(req, {
+    action: 'admin.pin.verify',
+    result: outcome.status === 'success' ? 'success' : 'failure',
+    detail: outcome.status === 'success' ? where : `${where} — ${lockedNow ? '시도 제한으로 잠김' : 'PIN 틀림'}`,
+  });
   if (outcome.status === 'success') return true;
   if (outcome.status === 'locked') {
     sendLocked(res, outcome.retryAfterSeconds);

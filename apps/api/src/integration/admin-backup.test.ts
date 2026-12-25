@@ -153,6 +153,21 @@ describe('관리자 백업 API', () => {
     expect(dl.status).toBe(200);
     expect(Buffer.from(await dl.arrayBuffer()).length).toBe(fs.statSync(file).size);
 
+    // 감사 로그 (F4): 복원으로 DB가 바뀌어도 백업 기록 파일에서 백업·복원 결과를 다시 채운다 (누가 했는지 포함)
+    type AuditRow = { action: string; result: string; actorEmail: string | null; target: string | null; detail: string | null };
+    const auditItems = async () =>
+      ((await getJson(s.url, '/admin/audit?category=backup&pageSize=50', adminToken)).body.data as unknown as { items: AuditRow[] }).items;
+    await waitFor(async () => (await auditItems()).some((i) => i.action === 'backup.restore'), 5_000);
+    const items = await auditItems();
+    expect(items.find((i) => i.action === 'backup.restore')).toMatchObject({ result: 'success', actorEmail: ADMIN.email, target: `backup:${name}` });
+    const creates = items.filter((i) => i.action === 'backup.create');
+    expect(creates.map((i) => i.detail).sort()).toEqual(['복원 전 자동', '직접']);
+    expect(creates.every((i) => i.actorEmail === ADMIN.email && i.result === 'success')).toBe(true);
+    expect(items.find((i) => i.action === 'backup.download')).toMatchObject({ target: `backup:${name}` });
+    // 같은 기록을 두 번 넣지 않음 (다시 켜도)
+    await s.runtime.appServices!.audit.syncHistory(s.runtime.appServices!.backups.history());
+    expect((await auditItems()).filter((i) => i.action === 'backup.create')).toHaveLength(2);
+
     // 응답·로그에 DB 비밀번호 없음
     const all = JSON.stringify(await overview()) + JSON.stringify(preview.body) + logs.join('\n');
     expect(all.includes(DB_PASSWORD_IN_URL)).toBe(false);

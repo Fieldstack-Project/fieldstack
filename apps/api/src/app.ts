@@ -17,6 +17,7 @@ import type {
 
 import type { SharedLinkRenderer } from '@fieldstack/core' with { "resolution-mode": "import" };
 
+import { activeAudit, AuditLogService, setActiveAudit } from './audit/service';
 import { BackupManager } from './backup/manager';
 import { restoreTargetFromSettings } from './backup/target';
 import type { DataPaths } from './config/data-paths';
@@ -93,6 +94,8 @@ export interface AppServices {
   exchangeRates: ExchangeRateService;
   // 사용자 개인 설정 읽기 (단계 14 — 모듈이 사용자 시간대·표시 통화를 알아야 할 때)
   prefs: { get(userId: string): Promise<{ timezone: string | null; currency: string | null }> };
+  // 감사 로그 (5부 F4) — 로그인·계정·관리자 동작. 비밀값은 넣지 않는다.
+  audit: AuditLogService;
 }
 
 export interface InitServicesOptions {
@@ -339,6 +342,9 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
   const procEnv = opts.env ?? process.env;
   const notifications = new NotificationService(db);
   registerCoreEvents(notifications);
+  const audit = new AuditLogService(db);
+  setActiveAudit(audit);
+  await audit.prune();
   const backups = new BackupManager({
     db,
     provider: appSettings.dbProvider.value,
@@ -352,11 +358,17 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
     modulesDir: dirs.modulesDir,
     env: procEnv,
     restoreTarget: () => restoreTargetFromSettings(getSettings(), procEnv, dirs),
-    onHistory: (entry) => notifications.safe('backup', () => notifyBackupHistory(notifications, entry)).then(() => undefined),
+    onHistory: async (entry) => {
+      await notifications.safe('backup', () => notifyBackupHistory(notifications, entry));
+      // 복원이 끝난 때는 앱이 새 서비스로 다시 시작한 뒤라, 지금 쓰는 감사 로그(새 DB 연결)에 남긴다
+      await (activeAudit() ?? audit).recordHistory(entry);
+    },
   });
   backups.applySchedule();
   // 서버가 꺼져 있던 동안·알림을 넣지 못한 최근 백업 실패를 알림함에 맞춘다 (같은 기록은 한 번만)
   await notifications.safe('backup-sync', () => syncBackupFailures(notifications, backups.history()));
+  // 백업·복원 기록 중 감사 로그에 아직 없는 것(복원으로 DB가 바뀐 뒤·서버가 꺼져 있던 동안)을 채운다
+  await audit.syncHistory(backups.history());
 
   const exchangeRates = new ExchangeRateService(db, integrations);
   const prefs = {
@@ -366,5 +378,5 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
     },
   };
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs };
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit };
 }

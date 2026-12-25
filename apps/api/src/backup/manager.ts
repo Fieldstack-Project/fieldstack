@@ -201,7 +201,7 @@ export class BackupManager {
   }
 
   /** 백업 하나 (끝날 때까지 기다림). 실패해도 던지지 않고 실패 기록을 돌려준다 (진행 중이면 BackupBusyError). */
-  public async runBackup(trigger: BackupTrigger): Promise<HistoryEntry> {
+  public async runBackup(trigger: BackupTrigger, by: HistoryEntry['by'] = null): Promise<HistoryEntry> {
     if (this.job) {
       if (trigger === 'scheduled') {
         log.warn('backup', `예약 백업을 건너뜀 — ${this.job.kind === 'backup' ? '다른 백업' : '복원'}이 진행 중`);
@@ -211,24 +211,24 @@ export class BackupManager {
     const startedAt = new Date().toISOString();
     this.job = { kind: 'backup', trigger, startedAt, step: 'start', file: null };
     try {
-      return await this.backupNow(trigger, startedAt);
+      return await this.backupNow(trigger, startedAt, by);
     } finally {
       this.job = null;
     }
   }
 
-  private async backupNow(trigger: BackupTrigger, startedAt: string): Promise<HistoryEntry> {
+  private async backupNow(trigger: BackupTrigger, startedAt: string, by: HistoryEntry['by'] = null): Promise<HistoryEntry> {
     log.info('backup', `백업 시작 (${trigger}) → ${this.backupDir}`);
     try {
       const result = await createBackup(this.context(), trigger);
       // 보관 정리는 성공한 뒤에만 (성공한 백업만 셈)
       const pruned = pruneBackups(this.backupDir, this.settings().retention);
-      const entry = historyFromResult(result, startedAt, pruned);
+      const entry: HistoryEntry = { ...historyFromResult(result, startedAt, pruned), ...(by ? { by } : {}) };
       this.record(entry);
       log.success('backup', `백업 완료: ${result.sidecar.file} (${result.sidecar.sizeBytes} bytes, 첨부 ${result.sidecar.files}개)${pruned.length ? `, 오래된 백업 ${pruned.length}개 정리` : ''}`);
       return entry;
     } catch (err) {
-      const entry = historyFromError(err, trigger, startedAt);
+      const entry: HistoryEntry = { ...historyFromError(err, trigger, startedAt), ...(by ? { by } : {}) };
       this.record(entry);
       log.error('backup', `백업 실패 [${entry.error?.code}] ${entry.error?.message}`);
       if (entry.error?.hint) log.error('backup', `  → ${entry.error.hint}`);
@@ -237,9 +237,9 @@ export class BackupManager {
   }
 
   /** 관리자 "지금 백업": 뒤에서 시작하고 바로 돌아온다 (화면이 진행을 봄) */
-  public startBackup(trigger: BackupTrigger): JobState {
+  public startBackup(trigger: BackupTrigger, by: HistoryEntry['by'] = null): JobState {
     if (this.job) throw new BackupBusyError(this.job);
-    void this.runBackup(trigger).catch(() => undefined);
+    void this.runBackup(trigger, by).catch(() => undefined);
     return this.running!;
   }
 
@@ -260,10 +260,10 @@ export class BackupManager {
    * 복원을 시작한다: 미리보기를 다시 하고(막히면 거절) → 복원 전 자동 백업 → 앱을 멈추고 바꾸기 → 다시 시작.
    * 미리보기 검사와 자동 백업은 앱이 도는 동안, 바꾸기는 maintenance 안에서. 결과는 기록에 남긴다.
    */
-  public async startRestore(name: string, attachments: AttachmentMode): Promise<{ plan: RestorePlan; done: Promise<HistoryEntry> }> {
+  public async startRestore(name: string, attachments: AttachmentMode, by: HistoryEntry['by'] = null): Promise<{ plan: RestorePlan; done: Promise<HistoryEntry> }> {
     if (!this.runner) throw new RestoreError('RESTORE_UNAVAILABLE', '이 서버에서는 화면 복원을 쓸 수 없습니다.', 'CLI(fieldstack restore)를 쓰세요.');
     const plan = await this.preview(name, attachments);
-    if (plan.blocked) return { plan, done: Promise.resolve(this.restoreFailed(name, new RestoreError('RESTORE_BLOCKED', '미리보기에서 막힌 항목이 있어 복원하지 않았습니다.', '미리보기의 "막힘" 항목을 해결하세요.'), new Date().toISOString(), null)) };
+    if (plan.blocked) return { plan, done: Promise.resolve(this.restoreFailed(name, new RestoreError('RESTORE_BLOCKED', '미리보기에서 막힌 항목이 있어 복원하지 않았습니다.', '미리보기의 "막힘" 항목을 해결하세요.'), new Date().toISOString(), null, by)) };
     if (this.job) throw new BackupBusyError(this.job);
     const startedAt = new Date().toISOString();
     this.job = { kind: 'restore', trigger: 'admin-restore', startedAt, step: 'pre-backup', file: name };
@@ -272,9 +272,9 @@ export class BackupManager {
       try {
         let preBackup: string | null = null;
         if (plan.needsPreBackup) {
-          const pre = await this.backupNow('pre-restore', startedAt);
+          const pre = await this.backupNow('pre-restore', startedAt, by);
           if (pre.status !== 'ok') {
-            return this.restoreFailed(name, new RestoreError('RESTORE_PRE_BACKUP_FAILED', `복원 전 자동 백업이 실패해 복원하지 않았습니다: ${pre.error?.message ?? ''}`, pre.error?.hint ?? ''), startedAt, null);
+            return this.restoreFailed(name, new RestoreError('RESTORE_PRE_BACKUP_FAILED', `복원 전 자동 백업이 실패해 복원하지 않았습니다: ${pre.error?.message ?? ''}`, pre.error?.hint ?? ''), startedAt, null, by);
           }
           preBackup = pre.file;
         }
@@ -298,12 +298,13 @@ export class BackupManager {
           warnings: result.warnings,
           pruned: [],
           detail: { ...result, preRestoreBackup: preBackup },
+          ...(by ? { by } : {}),
         };
         this.record(entry);
         log.success('backup', `복원 완료: ${name} (표 ${result.tables}개·행 ${result.rows}개, 첨부 새로 씀 ${result.files.written}개)`);
         return entry;
       } catch (err) {
-        return this.restoreFailed(name, err, startedAt, null);
+        return this.restoreFailed(name, err, startedAt, null, by);
       } finally {
         this.job = null;
       }
@@ -311,7 +312,7 @@ export class BackupManager {
     return { plan, done };
   }
 
-  private restoreFailed(name: string, err: unknown, startedAt: string, preBackup: string | null): HistoryEntry {
+  private restoreFailed(name: string, err: unknown, startedAt: string, preBackup: string | null, by: HistoryEntry['by'] = null): HistoryEntry {
     const e = err instanceof RestoreError ? err : new RestoreError('RESTORE_FAILED', (err as Error)?.message ?? String(err), '기존 데이터는 그대로입니다. 서버 로그를 확인하세요.');
     const entry: HistoryEntry = {
       id: `restore-${startedAt}`,
@@ -327,6 +328,7 @@ export class BackupManager {
       warnings: [],
       pruned: [],
       detail: { rolledBack: e.rolledBack, preRestoreBackup: preBackup },
+      ...(by ? { by } : {}),
     };
     this.record(entry);
     log.error('backup', `복원 실패 [${e.code}] ${e.message}`);

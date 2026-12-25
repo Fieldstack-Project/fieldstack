@@ -48,7 +48,13 @@ function sendError(res: Response, err: unknown, what: string): void {
 
 export function createAdminBackupRouter(services: AppServices, adminGuard: RequestHandler): Router {
   const router = Router();
-  const { backups } = services;
+  const { backups, audit } = services;
+
+  /** 백업 기록에 남길 "누가" (감사 로그가 기록 파일에서 옮겨 감) */
+  const who = async (req: Request) => {
+    const userId = req.auth?.userId ?? null;
+    return { userId, email: userId ? await audit.emailOf(userId) : null };
+  };
 
   const handle = (what: string, fn: (req: Request, res: Response) => Promise<void>): RequestHandler[] => [
     adminGuard,
@@ -77,8 +83,9 @@ export function createAdminBackupRouter(services: AppServices, adminGuard: Reque
     res.json({ success: true, data: overview() });
   }));
 
-  router.post('/backups', ...handle('백업', async (_req, res) => {
-    const running = backups.startBackup('manual');
+  router.post('/backups', ...handle('백업', async (req, res) => {
+    // 결과(성공·실패)는 백업 기록에서 감사 로그로 옮겨진다 (backup.create)
+    const running = backups.startBackup('manual', await who(req));
     res.status(202).json({ success: true, data: { ...overview(), running } });
   }));
 
@@ -89,6 +96,11 @@ export function createAdminBackupRouter(services: AppServices, adminGuard: Reque
       return;
     }
     backups.updateSettings(parsed.data);
+    const s = parsed.data;
+    await audit.recordFor(req, {
+      action: 'backup.settings',
+      detail: `예약 ${s.schedule.enabled ? `켬 (${s.schedule.cron}, ${s.schedule.timezone})` : '끔'}, 최근 ${s.retention.keepLast}개 보관${s.retention.maxAgeDays ? `·${s.retention.maxAgeDays}일` : ''}, secret.key ${s.includeSecretKey ? '포함' : '제외'}`,
+    });
     res.json({ success: true, data: overview() });
   }));
 
@@ -115,7 +127,8 @@ export function createAdminBackupRouter(services: AppServices, adminGuard: Reque
       return;
     }
     if (!(await checkAdminPin(services, req, res, body.data.pin, { status: 403, error: 'PIN이 올바르지 않습니다.' }))) return;
-    const { plan, done } = await backups.startRestore(name.data, body.data.attachments);
+    // 결과는 백업 기록에서 감사 로그로 옮겨진다 (backup.restore — 복원 뒤 앱이 다시 시작할 때도 채움)
+    const { plan, done } = await backups.startRestore(name.data, body.data.attachments, await who(req));
     if (plan.blocked) {
       await done;
       res.status(409).json({ success: false, code: 'RESTORE_BLOCKED', error: '미리보기에서 막힌 항목이 있어 복원하지 않았습니다.', data: planSummaryJson(plan) });
@@ -139,6 +152,7 @@ export function createAdminBackupRouter(services: AppServices, adminGuard: Reque
       res.status(404).json({ success: false, code: 'RESTORE_NOT_FOUND', error: '백업 파일을 찾지 못했습니다.' });
       return;
     }
+    await audit.recordFor(req, { action: 'backup.download', target: `backup:${name.data}` });
     const st = fs.statSync(file);
     res.setHeader('Content-Type', 'application/gzip');
     res.setHeader('Content-Length', String(st.size));

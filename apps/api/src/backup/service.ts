@@ -164,6 +164,8 @@ export interface HistoryEntry {
   pruned: string[];
   /** 복원: 결과 요약 */
   detail?: Record<string, unknown>;
+  /** 관리자 화면에서 시작한 경우 그 사람 (감사 로그용 — 예약·명령줄은 없음) */
+  by?: { userId: string | null; email: string | null } | null;
 }
 
 export function readHistory(paths: DataPaths): HistoryEntry[] {

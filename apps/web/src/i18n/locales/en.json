@@ -130,7 +130,12 @@
     "save": "Save",
     "cancel": "Cancel",
     "unsavedChanges": "You have unsaved changes. Close anyway?",
-    "saveFailed": "Could not save: {{error}}"
+    "saveFailed": "Could not save: {{error}}",
+    "account": {
+      "label": "Account",
+      "changePassword": "Change password",
+      "changePasswordHint": "Verify your current password, then set a new one. You can sign out your other devices at the same time."
+    }
   },
   "forgotPassword": {
     "title": "Forgot password",
@@ -170,7 +175,9 @@
       "passwordMismatch": "Passwords do not match.",
       "invalidToken": "Token is invalid or expired.",
       "serverError": "Server connection error. Please try again."
-    }
+    },
+    "logoutAll": "Sign out of all devices",
+    "logoutAllHint": "Signs out every device that is signed in to this account. Recommended, since someone else may know the password. Sign in again with the new password afterwards."
   },
   "changePassword": {
     "titleFirst": "Set your password",
@@ -192,7 +199,12 @@
       "lowercase": "Lowercase letter",
       "number": "Number",
       "special": "Special character"
-    }
+    },
+    "logoutOthers": "Sign out of all other devices",
+    "logoutOthersHint": "Keeps only this device signed in and signs out every other phone or computer. Leave this on if your password may have leaked.",
+    "wrongCurrent": "Your current password is not correct.",
+    "locked": "Too many attempts. Please try again later.",
+    "cancel": "Cancel"
   },
   "adminPin": {
     "easy": "Easy PINs like 1111 or 1234 can’t be used. Please pick different numbers."

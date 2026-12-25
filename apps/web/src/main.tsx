@@ -436,10 +436,14 @@ function App() {
     }
   };
 
-  const onPasswordChanged = () => {
+  const onPasswordChanged = (revokedSessions: number) => {
     setMustChangePassword(false);
     sessionStorage.removeItem(SS.mustChangePw);
-    setNotice("비밀번호가 변경되었습니다.");
+    setNotice(
+      revokedSessions > 0
+        ? `비밀번호가 변경되었습니다. 다른 기기 ${revokedSessions}곳의 로그인을 끊었습니다.`
+        : "비밀번호가 변경되었습니다.",
+    );
     navigate("home");
   };
 
@@ -589,6 +593,7 @@ function App() {
       <ChangePasswordView
         isFirstLogin={mustChangePassword}
         onChanged={onPasswordChanged}
+        onCancel={() => navigate("home")}
       />
     );
   }
@@ -655,6 +660,10 @@ function App() {
             initialTab={settingsTab}
             onPreviewTheme={handleThemeChange}
             onClose={() => setIsSettingsOpen(false)}
+            onChangePassword={() => {
+              setIsSettingsOpen(false);
+              navigate("change-password");
+            }}
             onSaved={(next) => {
               void applyServerPrefs(next);
               setNotice("설정이 저장되었습니다.");

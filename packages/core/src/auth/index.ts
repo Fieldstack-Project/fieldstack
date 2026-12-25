@@ -18,6 +18,8 @@ export interface JwtSessionManager {
   verifyAccessToken(token: string): Promise<JwtSessionPayload>;
   rotateRefreshToken(refreshToken: string): Promise<SessionToken>;
   revokeSession(sessionId: string): Promise<void>;
+  /** 한 사용자의 세션을 모두 끊는다 (exceptSessionId는 남김). 끊은 수를 돌려준다. */
+  revokeUserSessions(userId: string, exceptSessionId?: string): Promise<number>;
 }
 
 export interface WhitelistRule {

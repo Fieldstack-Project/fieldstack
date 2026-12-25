@@ -3,15 +3,18 @@ import { useTranslation } from "react-i18next";
 
 import { PASSWORD_POLICY, validatePassword } from "@fieldstack/core/browser";
 
-import { apiCall } from "../lib/apiFetch";
+import { apiFetch } from "../lib/apiFetch";
 
-import { Alert, Button, FormField, Input } from "@fieldstack/controls";
+import { Alert, Button, Checkbox, FormField, Input } from "@fieldstack/controls";
 
 import "../styles/change-password.css";
 
 interface ChangePasswordViewProps {
   isFirstLogin: boolean;
-  onChanged: () => void;
+  /** 바꾼 뒤: 끊은 다른 기기 세션 수 */
+  onChanged: (revokedSessions: number) => void;
+  /** 직접 들어온 경우(첫 로그인 강제 변경이 아닐 때) 돌아가기 */
+  onCancel?: () => void;
 }
 
 interface FieldState {
@@ -19,13 +22,17 @@ interface FieldState {
   touched: boolean;
 }
 
-export function ChangePasswordView({ isFirstLogin, onChanged }: ChangePasswordViewProps) {
+export function ChangePasswordView({ isFirstLogin, onChanged, onCancel }: ChangePasswordViewProps) {
   const { t } = useTranslation();
   const [current, setCurrent] = useState<FieldState>({ value: "", touched: false });
   const [next, setNext] = useState<FieldState>({ value: "", touched: false });
   const [confirm, setConfirm] = useState<FieldState>({ value: "", touched: false });
   const [submitted, setSubmitted] = useState(false);
   const [apiError, setApiError] = useState("");
+  // 다른 기기에서 모두 로그아웃 — 기본 켬 (비밀번호를 바꾸는 흔한 이유가 "남이 알았을 수 있음"이고,
+  // 켜도 내 다른 기기에서 다시 로그인하면 될 뿐이라). 이 기기 로그인은 그대로 남는다.
+  const [logoutOthers, setLogoutOthers] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const nextValidation = validatePassword(next.value);
   const confirmMismatch = confirm.value !== next.value;
@@ -40,14 +47,35 @@ export function ChangePasswordView({ isFirstLogin, onChanged }: ChangePasswordVi
     setSubmitted(true);
     if (!canSubmit) return;
     setApiError("");
+    setIsSubmitting(true);
     try {
-      await apiCall("/auth/password/change", {
+      const res = await apiFetch("/auth/password/change", {
         method: "POST",
-        body: JSON.stringify({ newPassword: next.value }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: current.value,
+          newPassword: next.value,
+          logoutOtherSessions: logoutOthers,
+        }),
       });
-      onChanged();
+      const json = (await res.json().catch(() => ({}))) as { success?: boolean; data?: { revokedSessions?: number } };
+      if (res.status === 403) {
+        setApiError(t('changePassword.wrongCurrent'));
+        return;
+      }
+      if (res.status === 429) {
+        setApiError(t('changePassword.locked'));
+        return;
+      }
+      if (!res.ok || !json.success) {
+        setApiError(t('changePassword.serverError'));
+        return;
+      }
+      onChanged(json.data?.revokedSessions ?? 0);
     } catch {
       setApiError(t('changePassword.serverError'));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -125,9 +153,25 @@ export function ChangePasswordView({ isFirstLogin, onChanged }: ChangePasswordVi
             />
           </FormField>
 
-          <Button variant="primary" block type="submit">
+          <div className="cpw-logout-others">
+            <Checkbox
+              id="cpw-logout-others"
+              checked={logoutOthers}
+              onChange={(e) => setLogoutOthers(e.target.checked)}
+              label={t('changePassword.logoutOthers')}
+              aria-describedby="cpw-logout-others-hint"
+            />
+            <p className="cpw-logout-others-hint" id="cpw-logout-others-hint">{t('changePassword.logoutOthersHint')}</p>
+          </div>
+
+          <Button variant="primary" block type="submit" disabled={isSubmitting} loading={isSubmitting}>
             {t('changePassword.changeButton')}
           </Button>
+          {!isFirstLogin && onCancel && (
+            <Button variant="ghost" block type="button" onClick={onCancel}>
+              {t('changePassword.cancel')}
+            </Button>
+          )}
         </form>
       </section>
     </main>

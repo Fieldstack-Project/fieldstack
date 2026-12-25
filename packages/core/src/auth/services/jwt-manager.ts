@@ -7,10 +7,22 @@ import type { JwtSessionManager, JwtSessionPayload, SessionToken } from '../inde
 
 // 만료 시간은 현재 하드코딩 — 환경변수로 외부 설정 지원은 Phase 2 이후 필요 시 추가.
 // 액세스 토큰(15분): 짧게 유지해 탈취 피해 최소화. 리프레시로 자동 갱신.
-// 리프레시 토큰(7일): rotateRefreshToken() 호출 시 DB에서 삭제 + 신규 발급(토큰 회전).
+// 리프레시 토큰(7일): rotateRefreshToken() 호출 시 같은 세션 줄의 해시를 새것으로 바꿈(토큰 회전).
 const ACCESS_TTL_SECS = 15 * 60;         // 15분
 const REFRESH_TTL_SECS = 7 * 24 * 3600; // 7일
 
+function sha256(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+/**
+ * 세션 = `sessions` 표의 한 줄 (기기 하나의 로그인).
+ *
+ * - access 토큰에는 세션 id가 들어 있고, 확인할 때마다 그 세션 줄이 아직 있는지 본다.
+ *   그래서 로그아웃·"다른 기기에서 로그아웃"·사용자 삭제로 세션 줄이 지워지면 이미 준 access 토큰도
+ *   만료(15분)를 기다리지 않고 바로 막힌다.
+ * - 리프레시로 토큰을 바꿔도 세션 id는 그대로다 (같은 기기). 예전 리프레시 토큰은 해시가 바뀌어 다시 쓸 수 없다.
+ */
 export class JwtSessionManagerImpl implements JwtSessionManager {
   public constructor(
     private readonly db: DbProvider,
@@ -18,35 +30,52 @@ export class JwtSessionManagerImpl implements JwtSessionManager {
     private readonly refreshSecret: string,
   ) {}
 
+  private signAccess(payload: JwtSessionPayload): string {
+    return jwt.sign(
+      { userId: payload.userId, sessionId: payload.sessionId },
+      this.accessSecret,
+      { expiresIn: ACCESS_TTL_SECS },
+    );
+  }
+
   public async issueTokens(payload: JwtSessionPayload): Promise<SessionToken> {
     // 48바이트 = 384비트 난수 → base64url 인코딩 후 64자 문자열.
     // DB에는 SHA-256 해시만 저장해 원본 토큰 노출 위험을 줄인다.
     const refreshToken = crypto.randomBytes(48).toString('base64url');
-    const refreshHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
     const expiresAt = new Date(Date.now() + REFRESH_TTL_SECS * 1000).toISOString();
 
     // sessions 테이블에 저장 (sessionId가 PK)
     await this.db.query(
       'INSERT INTO sessions (id, user_id, refresh_token_hash, expires_at) VALUES ($1, $2, $3, $4)',
-      [payload.sessionId, payload.userId, refreshHash, expiresAt],
+      [payload.sessionId, payload.userId, sha256(refreshToken), expiresAt],
     );
 
-    const accessToken = jwt.sign(
-      { userId: payload.userId, sessionId: payload.sessionId },
-      this.accessSecret,
-      { expiresIn: ACCESS_TTL_SECS },
-    );
-
-    return { accessToken, refreshToken };
+    return { accessToken: this.signAccess(payload), refreshToken };
   }
 
+  /**
+   * 서명·만료를 확인하고, 그 세션이 아직 살아 있는지(끊기지 않았는지) DB에서 확인한다.
+   * DB에 물어볼 수 없을 때(장애)는 서명·만료만으로 통과시킨다 — 그때는 뒤 처리도 DB가 없어 실패하므로
+   * 끊긴 세션이 얻는 것이 거의 없고, 401을 주면 화면이 모든 사용자를 로그아웃시키기 때문이다.
+   */
   public async verifyAccessToken(token: string): Promise<JwtSessionPayload> {
     const decoded = jwt.verify(token, this.accessSecret) as JwtSessionPayload;
+    type Row = { id: string };
+    let rows: Row[];
+    try {
+      rows = await this.db.query<Row>('SELECT id FROM sessions WHERE id = $1 AND user_id = $2', [
+        decoded.sessionId,
+        decoded.userId,
+      ]);
+    } catch {
+      return { userId: decoded.userId, sessionId: decoded.sessionId };
+    }
+    if (rows.length === 0) throw new Error('Session revoked');
     return { userId: decoded.userId, sessionId: decoded.sessionId };
   }
 
   public async rotateRefreshToken(refreshToken: string): Promise<SessionToken> {
-    const oldHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
+    const oldHash = sha256(refreshToken);
 
     type Row = { id: string; user_id: string; expires_at: string };
     const [session] = await this.db.query<Row>(
@@ -56,13 +85,39 @@ export class JwtSessionManagerImpl implements JwtSessionManager {
     if (!session) throw new Error('Invalid refresh token');
     if (new Date(session.expires_at) < new Date()) throw new Error('Refresh token expired');
 
-    await this.db.query('DELETE FROM sessions WHERE id = $1', [session.id]);
+    // 같은 세션 줄의 해시만 바꾼다. 예전 해시일 때만 바꾸므로 같은 리프레시 토큰을 동시에 두 번 써도 한 번만 통한다.
+    const nextToken = crypto.randomBytes(48).toString('base64url');
+    const nextHash = sha256(nextToken);
+    const expiresAt = new Date(Date.now() + REFRESH_TTL_SECS * 1000).toISOString();
+    await this.db.query(
+      'UPDATE sessions SET refresh_token_hash = $1, expires_at = $2 WHERE id = $3 AND refresh_token_hash = $4',
+      [nextHash, expiresAt, session.id, oldHash],
+    );
+    const [updated] = await this.db.query<{ id: string }>(
+      'SELECT id FROM sessions WHERE id = $1 AND refresh_token_hash = $2',
+      [session.id, nextHash],
+    );
+    if (!updated) throw new Error('Invalid refresh token');
 
-    const newSessionId = crypto.randomUUID();
-    return this.issueTokens({ userId: session.user_id, sessionId: newSessionId });
+    const payload = { userId: session.user_id, sessionId: session.id };
+    return { accessToken: this.signAccess(payload), refreshToken: nextToken };
   }
 
   public async revokeSession(sessionId: string): Promise<void> {
     await this.db.query('DELETE FROM sessions WHERE id = $1', [sessionId]);
+  }
+
+  /**
+   * 한 사용자의 세션을 모두 끊는다. `exceptSessionId`를 주면 그 세션(지금 쓰는 기기)만 남긴다.
+   * 끊은 세션 수를 돌려준다.
+   */
+  public async revokeUserSessions(userId: string, exceptSessionId?: string): Promise<number> {
+    // id 열이 PostgreSQL에서는 UUID라 빈 문자열과 비교할 수 없다 → 남길 세션이 없으면 조건을 빼고 묻는다
+    const where = exceptSessionId ? 'user_id = $1 AND id <> $2' : 'user_id = $1';
+    const params = exceptSessionId ? [userId, exceptSessionId] : [userId];
+    type CountRow = { n: string | number };
+    const [row] = await this.db.query<CountRow>(`SELECT COUNT(*) AS n FROM sessions WHERE ${where}`, params);
+    await this.db.query(`DELETE FROM sessions WHERE ${where}`, params);
+    return Number(row?.n ?? 0);
   }
 }

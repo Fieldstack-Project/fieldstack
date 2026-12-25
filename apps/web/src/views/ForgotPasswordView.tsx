@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Alert, Button, FormField, Input } from '@fieldstack/controls';
+import { Alert, Button, Checkbox, FormField, Input } from '@fieldstack/controls';
 
 import '../styles/forgot-password.css';
 
@@ -33,6 +33,8 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
   const [confirmPw, setConfirmPw] = useState('');
   const [pwError, setPwError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // 모든 기기에서 로그아웃 — 기본 켬 (비밀번호를 잊었거나 남이 알았을 수 있으므로). 로그인 전 화면이라 모두 끊고 새로 로그인한다.
+  const [logoutAll, setLogoutAll] = useState(true);
 
   // ── 이메일 경로 핸들러 ────────────────────────────────────────
   // SMTP 미구현(Phase 3.x) — 이메일 전송 없이 "전송됨" 화면만 표시
@@ -64,7 +66,7 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
       const res = await fetch('/auth/password/recovery/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: token.trim(), newPassword: newPw }),
+        body: JSON.stringify({ token: token.trim(), newPassword: newPw, logoutAllSessions: logoutAll }),
       });
       const json = await res.json() as { success: boolean; error?: string };
       if (!res.ok || !json.success) {
@@ -305,6 +307,16 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
                 }}
               />
             </FormField>
+            <div className="fpw-logout-all">
+              <Checkbox
+                id="fpw-logout-all"
+                checked={logoutAll}
+                onChange={(e) => setLogoutAll(e.target.checked)}
+                label={t('forgotPassword.logoutAll')}
+                aria-describedby="fpw-logout-all-hint"
+              />
+              <p className="fpw-logout-all-hint" id="fpw-logout-all-hint">{t('forgotPassword.logoutAllHint')}</p>
+            </div>
             <Button
               variant="primary"
               block

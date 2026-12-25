@@ -110,6 +110,12 @@ export function createAdminSystemRouter(
         ...(limit !== undefined ? { limit } : {}),
         ...(period !== undefined ? { period } : {}),
       });
+      const parts = [
+        paused !== undefined ? (paused ? '멈춤' : '다시 켬') : null,
+        limit !== undefined ? `한도 ${limit === null ? '없음' : limit}` : null,
+        period !== undefined ? `기간 ${period}` : null,
+      ].filter(Boolean);
+      await services.audit.recordFor(req, { action: 'admin.integration.update', target: `integration:${id}`, detail: parts.join(', ') || null });
       res.json({ success: true, data: await services.integrations.status(id) });
     }),
   );
@@ -125,6 +131,8 @@ export function createAdminSystemRouter(
         return;
       }
       await services.integrations.setKey(id, parsed.data.key);
+      // 키 값은 남기지 않는다
+      await services.audit.recordFor(req, { action: 'admin.integration.key_set', target: `integration:${id}` });
       res.json({ success: true, data: await services.integrations.status(id) });
     }),
   );
@@ -132,8 +140,9 @@ export function createAdminSystemRouter(
   router.delete(
     '/integrations/:id/key',
     adminGuard,
-    withId(async (id, _req, res) => {
+    withId(async (id, req, res) => {
       await services.integrations.setKey(id, null);
+      await services.audit.recordFor(req, { action: 'admin.integration.key_remove', target: `integration:${id}` });
       res.json({ success: true, data: await services.integrations.status(id) });
     }),
   );
