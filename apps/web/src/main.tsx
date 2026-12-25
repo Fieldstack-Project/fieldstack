@@ -622,6 +622,7 @@ function App() {
         {effectiveRoute === "home" && (
           <HomeView
             isAdmin={isAdmin}
+            unreadCount={unreadCount}
             isFirstVisit={isFirstVisit}
             onDismissFirstVisit={onDismissFirstVisit}
             onOpenSettings={() => openSettings()}

@@ -28,8 +28,29 @@ interface InstalledModule {
   enabled: boolean;
 }
 
+/** 상태 칸에 보일 값. 관리자는 GET /admin/system/status의 summary.level, 그 밖에는 GET /health의 status */
+type HealthLevel = "loading" | "ok" | "warn" | "error" | "unknown";
+
+const HEALTH_CLASS: Record<HealthLevel, string> = {
+  loading: "",
+  ok: "home-status-ok",
+  warn: "home-status-warn",
+  error: "home-status-err",
+  unknown: "",
+};
+
+const HEALTH_LABEL_KEY: Record<HealthLevel, string> = {
+  loading: "home.systemStatusLoading",
+  ok: "home.systemStatusHealthGood",
+  warn: "home.systemStatusHealthWarn",
+  error: "home.systemStatusHealthError",
+  unknown: "home.systemStatusHealthUnknown",
+};
+
 interface HomeViewProps {
   isAdmin: boolean;
+  /** 읽지 않은 알림 수 — main.tsx가 /core/notifications/unread-count로 받아 사이드바와 함께 쓰는 값 */
+  unreadCount: number;
   isFirstVisit: boolean;
   onDismissFirstVisit: () => void;
   onOpenSettings: () => void;
@@ -38,6 +59,7 @@ interface HomeViewProps {
 
 export function HomeView({
   isAdmin,
+  unreadCount,
   isFirstVisit,
   onDismissFirstVisit,
   onOpenSettings,
@@ -56,6 +78,54 @@ export function HomeView({
       })
       .catch(() => { /* 모듈 로드 실패는 무음 처리 */ });
   }, []);
+
+  // ── 시스템 상태 (고정값이 아니라 실제 값) ─────────────────────
+  const [health, setHealth] = useState<HealthLevel>("loading");
+  const [problemCount, setProblemCount] = useState(0);
+  const [activeUsers, setActiveUsers] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setHealth("loading");
+    if (isAdmin) {
+      apiFetch("/admin/system/status")
+        .then((r) => r.json())
+        .then((json: { success: boolean; data?: { summary: { level: "ok" | "warn" | "error"; problems: { level: string }[] } } }) => {
+          if (cancelled) return;
+          if (json.success && json.data) {
+            setHealth(json.data.summary.level);
+            setProblemCount(json.data.summary.problems.filter((p) => p.level !== "info").length);
+          } else {
+            setHealth("unknown");
+          }
+        })
+        .catch(() => { if (!cancelled) setHealth("unknown"); });
+      apiFetch("/admin/users")
+        .then((r) => r.json())
+        .then((json: { success: boolean; data?: { users: { isActive: boolean }[] } }) => {
+          if (!cancelled && json.success && json.data) {
+            setActiveUsers(json.data.users.filter((u) => u.isActive).length);
+          }
+        })
+        .catch(() => { /* 못 받으면 "-"로 둔다 */ });
+    } else {
+      // 일반 사용자는 관리자 상태 보고를 못 보므로 공개 /health만 본다 (degraded → 주의)
+      apiFetch("/health")
+        .then((r) => r.json())
+        .then((json: { status?: "ok" | "degraded" }) => {
+          if (cancelled) return;
+          setHealth(json.status === "ok" ? "ok" : json.status === "degraded" ? "warn" : "unknown");
+        })
+        .catch(() => { if (!cancelled) setHealth("unknown"); });
+    }
+    return () => { cancelled = true; };
+  }, [isAdmin]);
+
+  const healthLabel = t(HEALTH_LABEL_KEY[health]);
+  const healthTitle =
+    isAdmin && (health === "warn" || health === "error")
+      ? t("home.systemStatusProblems", { count: problemCount })
+      : undefined;
 
   const hasModules = installedModules.length > 0;
 
@@ -181,11 +251,13 @@ export function HomeView({
               </div>
               <div className="home-status-row">
                 <span className="home-status-label">{t('home.systemStatusAlerts')}</span>
-                <span className="home-status-value">3</span>
+                <span className="home-status-value">{unreadCount}</span>
               </div>
               <div className="home-status-row">
                 <span className="home-status-label">{t('home.systemStatusHealth')}</span>
-                <span className="home-status-value home-status-ok">{t('home.systemStatusHealthGood')}</span>
+                <span className={`home-status-value ${HEALTH_CLASS[health]}`} title={healthTitle}>
+                  {healthLabel}
+                </span>
               </div>
             </div>
           </section>
@@ -204,7 +276,7 @@ export function HomeView({
               <div className="home-admin-stats">
                 <div className="home-admin-stat">
                   <p className="home-admin-stat-label">{t('home.adminActiveUsers')}</p>
-                  <p className="home-admin-stat-value">1</p>
+                  <p className="home-admin-stat-value">{activeUsers ?? "-"}</p>
                 </div>
                 <div className="home-admin-stat">
                   <p className="home-admin-stat-label">{t('home.adminInstalledModules')}</p>
@@ -212,7 +284,9 @@ export function HomeView({
                 </div>
                 <div className="home-admin-stat">
                   <p className="home-admin-stat-label">{t('home.adminSystem')}</p>
-                  <p className="home-admin-stat-value home-status-ok">{t('home.adminSystemOk')}</p>
+                  <p className={`home-admin-stat-value ${HEALTH_CLASS[health]}`} title={healthTitle}>
+                    {healthLabel}
+                  </p>
                 </div>
               </div>
             </section>

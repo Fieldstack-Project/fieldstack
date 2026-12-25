@@ -81,9 +81,14 @@
     "step3Desc": "Navigate to the module and start entering data or configuring integrations.",
     "systemStatus": "System Status",
     "systemStatusModules": "Modules",
-    "systemStatusAlerts": "Pending Alerts",
+    "systemStatusAlerts": "Unread notifications",
     "systemStatusHealth": "Health",
     "systemStatusHealthGood": "Good",
+    "systemStatusHealthWarn": "Needs attention",
+    "systemStatusHealthError": "Problem",
+    "systemStatusHealthUnknown": "Unknown",
+    "systemStatusLoading": "Checking…",
+    "systemStatusProblems": "{{count}} problem(s) to check — Admin → Status",
     "quickActions": "Quick Actions",
     "addModule": "Add module",
     "openSettings": "Open settings",
@@ -93,8 +98,7 @@
     "adminConsole": "Console →",
     "adminActiveUsers": "Active users",
     "adminInstalledModules": "Installed modules",
-    "adminSystem": "System",
-    "adminSystemOk": "Good"
+    "adminSystem": "System"
   },
   "settings": {
     "title": "Personal settings",

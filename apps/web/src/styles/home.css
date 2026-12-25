@@ -276,6 +276,14 @@
   color: var(--ok);
 }
 
+.home-status-warn {
+  color: var(--warn);
+}
+
+.home-status-err {
+  color: var(--err);
+}
+
 /* ── Admin 미니 스탯 (사이드바) ──────────────────────────────── */
 .home-admin-stats {
   display: grid;
