@@ -58,7 +58,7 @@ function size(n: number | null | undefined): string {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-async function connectFromSettings(settings: Settings): Promise<DbProvider> {
+export async function connectFromSettings(settings: Settings): Promise<DbProvider> {
   const core = await import('@fieldstack/core');
   if (settings.dbProvider.value === 'postgres') {
     const url = settings.databaseUrl.value;

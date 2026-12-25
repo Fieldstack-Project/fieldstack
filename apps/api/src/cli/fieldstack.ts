@@ -16,6 +16,7 @@ import {
   type MigrationPlan,
 } from '../migrate/legacy-data';
 import { runBackupCommand, runRestoreCommand, runVerifyCommand } from './backup-commands';
+import { runResetAdminCommand } from './reset-admin-command';
 
 // ── 관리 명령 ────────────────────────────────────────────────
 //
@@ -24,6 +25,7 @@ import { runBackupCommand, runRestoreCommand, runVerifyCommand } from './backup-
 //   pnpm fieldstack backup [--list]            백업 하나 만들기 (서버가 돌아도 됨) / 목록
 //   pnpm fieldstack verify <파일>              백업 묶음의 SHA-256 확인
 //   pnpm fieldstack restore <파일> --dry-run   복원 미리보기 / --yes로 실제 복원 (서버를 멈춘 뒤)
+//   pnpm fieldstack reset-admin [--clear-pin]   서버 셸에서 관리자 재설정 (비밀번호·PIN을 잊었을 때, Mode 1)
 //   빌드본·Docker:  node dist/cli/fieldstack.js migrate-data ...
 //
 // 종료 코드: 0 성공(또는 옮길 것 없음), 1 오류, 2 충돌·막힘·서버 실행 중이라 멈춤
@@ -39,6 +41,11 @@ const USAGE = `사용법: fieldstack <명령> [옵션]
       --attachments <방식>      auto(기본: 닿지 않는 NAS·S3는 로컬로) | original | local(모두 로컬로)
       --no-pre-backup           복원 전 자동 백업을 건너뜀 (권장하지 않음)
       --force                   서버가 응답해도 진행
+  reset-admin [옵션]       관리자 재설정 (비밀번호·PIN을 모두 잊었을 때 — 서버 셸에서만, Mode 1)
+      --email <이메일>          재설정할 계정 (기본: 활성 관리자가 한 명이면 그 사람)
+      --clear-pin               관리자 PIN도 지움 (다음에 관리자가 새로 정함)
+      --from <폴더>             예전 설치의 프로그램 폴더 (installed.lock이 있던 곳). 기본: 이 프로그램 폴더
+      비밀번호를 새로 정하는 일회용 토큰(30분)을 화면에 한 번 보여 주고, 그 계정의 로그인을 모두 끊습니다.
   migrate-data [옵션]      예전 위치의 데이터를 데이터 폴더로 옮기기 (아래)
 
 migrate-data:
@@ -64,12 +71,14 @@ interface Args {
   attachments: AttachmentMode;
   from?: string;
   fromWorkdir?: string;
+  email?: string;
+  clearPin: boolean;
   force: boolean;
   help: boolean;
 }
 
 export function parseArgs(argv: string[]): Args {
-  const args: Args = { command: null, dryRun: false, yes: false, list: false, preBackup: true, attachments: 'auto', force: false, help: false };
+  const args: Args = { command: null, dryRun: false, yes: false, list: false, preBackup: true, attachments: 'auto', clearPin: false, force: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') continue;
@@ -78,6 +87,12 @@ export function parseArgs(argv: string[]): Args {
     else if (a === '--yes') args.yes = true;
     else if (a === '--list') args.list = true;
     else if (a === '--no-pre-backup') args.preBackup = false;
+    else if (a === '--clear-pin') args.clearPin = true;
+    else if (a === '--email') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) throw new Error('--email 뒤에 이메일을 적어 주세요');
+      args.email = v;
+    }
     else if (a === '--attachments') {
       const v = argv[++i];
       if (v !== 'auto' && v !== 'original' && v !== 'local') throw new Error('--attachments 뒤에 auto, original, local 중 하나를 적어 주세요');
@@ -220,7 +235,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     console.log(USAGE);
     return args.help ? 0 : 1;
   }
-  if (!['migrate-data', 'backup', 'restore', 'verify'].includes(args.command)) {
+  if (!['migrate-data', 'backup', 'restore', 'verify', 'reset-admin'].includes(args.command)) {
     console.error(`모르는 명령: ${args.command}`);
     console.error(USAGE);
     return 1;
@@ -231,9 +246,13 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
   }
   if (args.command === 'verify') return runVerifyCommand(path.resolve(cwd, args.target ?? ''));
 
+  // reset-admin --from: 예전 설치(프로그램 폴더 안에 installed.lock·설정 파일)를 그 폴더 기준으로 읽는다 — 서버가 켜질 때와 같은 방법
+  const resetFrom = args.command === 'reset-admin' && args.from ? path.resolve(cwd, args.from) : null;
   let settings: ReturnType<typeof loadSettings>;
   try {
-    settings = loadSettings({ env, cwd });
+    settings = loadSettings(
+      resetFrom ? { env, cwd, projectRoot: resetFrom, legacyWorkDir: path.join(resetFrom, 'apps', 'api') } : { env, cwd },
+    );
   } catch (err) {
     if (err instanceof SettingsError) {
       for (const issue of err.issues) console.error(`설정 오류: ${issue}`);
@@ -243,6 +262,13 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
   }
 
   if (args.command === 'backup') return runBackupCommand({ settings, env, list: args.list });
+  if (args.command === 'reset-admin') {
+    return runResetAdminCommand({
+      settings,
+      clearPin: args.clearPin,
+      ...(args.email ? { email: args.email } : {}),
+    });
+  }
   if (args.command === 'restore') {
     return runRestoreCommand({
       settings,

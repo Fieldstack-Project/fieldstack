@@ -96,6 +96,16 @@ curl -s http://127.0.0.1:3000/health        # mode·installed·ready·db
 - 끌 때는 SIGTERM을 보내고 앱이 스케줄러·DB 연결을 정리합니다.
 - DB가 늦게 켜지거나 잠시 끊기면 앱은 오류 모드로 기다리며 저절로 다시 연결합니다.
 
+## 관리자 비밀번호·PIN을 잊었을 때 (서버 셸에서)
+
+```bash
+sudo fieldstack reset-admin                      # 관리자가 한 명이면 그 사람. 여럿이면 --email 로 고름
+sudo fieldstack reset-admin --email me@example.com --clear-pin   # PIN도 지움 (다음 중요한 동작 때 새로 정함)
+```
+
+그 사람의 로그인을 모두 끊고, 한 번만 쓰는 복구 토큰(30분)을 화면에 한 번 보여 주고, 감사 로그에 남깁니다.
+브라우저에서 "비밀번호를 잊으셨나요?"를 누르고 이메일·토큰·새 비밀번호를 넣으세요. 서비스는 켜 둔 채로 됩니다.
+
 ## 업데이트
 
 ```bash

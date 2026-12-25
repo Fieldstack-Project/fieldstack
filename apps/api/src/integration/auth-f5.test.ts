@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
+import { runLocalAdminReset } from '../cli/mode1-local-reset';
 import { getSettings } from '../config/settings';
 import { defaultRuntimeDeps } from '../runtime';
 import { LAST_LOGIN_METHOD_MESSAGE } from '../security/auth-policy';
@@ -379,7 +380,7 @@ type RealDb = 'sqlite' | 'postgres';
 
 describe('SQLite·실제 PostgreSQL에서도 같은 흐름 (F5)', () => {
   it.each<RealDb>(['sqlite', 'postgres'])(
-    '%s: 보안 탭 저장·가입(확인 안 됨)·사용자 목록의 2단계 인증 표시·2단계 인증 요구·PIN 증표',
+    '%s: 보안 탭 저장·가입(확인 안 됨)·사용자 목록의 2단계 인증 표시·2단계 인증 요구·PIN 증표·서버 셸 재설정',
     async (kind) => {
       if (kind === 'postgres' && !TEST_POSTGRES_URL) return; // TEST_POSTGRES_URL 이 있을 때만 (실제 서버)
       const core = await import('@fieldstack/core');
@@ -444,6 +445,15 @@ describe('SQLite·실제 PostgreSQL에서도 같은 흐름 (F5)', () => {
         expect(lite.body['mfaSetupRequired']).toBe(true);
         expect((await getJson(s.url, '/core/modules', lite.accessToken)).status).toBe(403);
 
+        // 서버 셸 재설정 (Mode 1): 세션을 끊고, 복구 토큰을 주고, PIN을 지우고, 감사 로그를 남긴다
+        const reset = await runLocalAdminReset(s.runtime.appServices!.db, { clearPin: true });
+        expect(reset).toMatchObject({ email: ADMIN.email, pinCleared: true, auditRecorded: true });
+        expect(reset.revokedSessions).toBeGreaterThan(0);
+        expect((await getJson(s.url, '/admin/users', adminToken)).status).toBe(401);
+        const audit = await s.runtime.appServices!.db.query<{ action: string }>(
+          "SELECT action FROM audit_log WHERE action = 'account.reset.local'",
+        );
+        expect(audit).toHaveLength(1);
         if (kind === 'postgres') {
           const v = await s.runtime.appServices!.db.query<{ v: string }>("SELECT current_setting('server_version') AS v");
           console.log(`[auth-f5] 실제 PostgreSQL ${v[0]?.v ?? '?'} 에서 통과`);
