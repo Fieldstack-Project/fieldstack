@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { detectFormat, importKeys, parseCsv, parseImportRows } from './csv-import.js';
+import { dateError, detectFormat, importKeys, parseCsv, parseDate, parseImportRows } from './csv-import.js';
 
 // ── CSV 가져오기 (단계 14 점검) ──
 
@@ -39,5 +39,57 @@ describe('CSV 가져오기', () => {
   it('금액 0 은 파싱 오류', () => {
     const parsed = parseImportRows([['2026-12-01', '0', 'x']], ['날짜', '금액', '내용'], { dateCol: '날짜', amountCol: '금액', descriptionCol: '내용', amountSignDeterminesType: true }, 'KRW');
     expect(parsed[0]!.parseError).toContain('금액');
+  });
+});
+
+// ── 날짜 범위·형식 (5부 F4) ──
+
+describe('CSV 날짜 읽기', () => {
+  it.each([
+    ['2026-04-19', '2026-04-19'],
+    ['2026.04.19', '2026-04-19'],
+    ['2026/04/19', '2026-04-19'],
+    ['2026/4/9', '2026-04-09'],
+    ['2026. 04. 19.', '2026-04-19'],
+    ['20260419', '2026-04-19'],
+    ['2026.04.19 13:21:00', '2026-04-19'],
+    ['2026-04-19T13:21:00+09:00', '2026-04-19'],
+    ['20260419 132100', '2026-04-19'],
+    ['2028-02-29', '2028-02-29'],
+    [' 2026-12-31 ', '2026-12-31'],
+  ])('%s → %s', (raw, want) => {
+    expect(parseDate(raw)).toBe(want);
+    expect(dateError(raw)).toBeNull();
+  });
+
+  it.each([
+    ['2026-13-01', '달은 1~12'],
+    ['2026-00-10', '달은 1~12'],
+    ['2026-04-31', '2026년 4월은 1~30일'],
+    ['2026-02-29', '2026년 2월은 1~28일'],
+    ['2026-01-00', '1~31일'],
+    ['20261301', '달은 1~12'],
+    ['04/19/2026', '연도가 앞에 오는 날짜'],
+    ['4/9/2026', '연도가 앞에 오는 날짜'],
+    ['19.04.2026', '연도가 앞에 오는 날짜'],
+    ['04-19-2026 10:00', '연도가 앞에 오는 날짜'],
+    ['2026-4', '날짜 파싱 실패'],
+    ['어제', '날짜 파싱 실패'],
+    ['', '비어 있습니다'],
+  ])('%s → 오류 (%s)', (raw, why) => {
+    expect(parseDate(raw)).toBeNull();
+    expect(dateError(raw)).toContain(why);
+  });
+
+  it('미국식 날짜는 미리보기에서 오류로 잡고 날짜를 넣지 않는다 (예전에는 "0419-20-26"으로 읽혔음)', () => {
+    const text = ['Date,Amount,Description', '04/19/2026,-12.50,Coffee', '2026-04-20,-3.00,Tea', '2026-02-30,-1.00,Bad'].join('\n');
+    const [headers, ...rows] = parseCsv(text);
+    const parsed = parseImportRows(rows, headers!, { dateCol: 'Date', amountCol: 'Amount', descriptionCol: 'Description', amountSignDeterminesType: true }, 'USD');
+    expect(parsed[0]?.mapped.date).toBeUndefined();
+    expect(parsed[0]?.parseError).toContain('04/19/2026');
+    expect(parsed[0]?.parseError).toContain('연도가 앞에 오는 날짜');
+    expect(parsed[1]?.mapped.date).toBe('2026-04-20');
+    expect(parsed[1]?.parseError).toBeUndefined();
+    expect(parsed[2]?.parseError).toContain('2026년 2월은 1~28일');
   });
 });

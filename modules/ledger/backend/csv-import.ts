@@ -272,20 +272,52 @@ function detectGeneric(hs: string[]): FormatDetection {
 
 // ── 날짜 파싱 ─────────────────────────────────────────────────
 
+/** 그 달의 마지막 날 (윤년 포함) */
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** 연도가 앞에 오는 날짜를 읽는다: 2026-04-19 · 2026.04.19 · 2026/4/9 · 2026. 04. 19. · 20260419 (뒤에 시간이 붙어도 됨) */
+function readYearFirst(raw: string): { year: number; month: number; day: number } | null {
+  const t = raw.trim();
+  const m =
+    /^(\d{4})(\d{2})(\d{2})(?:$|[^\d])/.exec(t) ??
+    /^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})(?:$|[^\d])/.exec(t);
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+}
+
 /**
- * 다양한 날짜 형식 → YYYY-MM-DD
- * - 2026.04.19, 2026/04/19, 20260419, 2026-04-19
- * - 날짜+시간: 2026.04.19 13:21:00 → 앞 10자만 사용
+ * 날짜가 왜 안 읽히는지 (미리보기 오류 문구). 읽히면 null.
+ * - 연도가 앞에 오지 않는 날짜(미국식 04/19/2026, 19.04.2026 등)는 달·일 순서를 알 수 없어 읽지 않는다
+ *   — 조용히 틀린 날짜로 넣지 않게.
+ * - 달은 1~12, 일은 1~그 달의 말일 (2026-02-30, 2026-13-01은 오류)
+ */
+export function dateError(raw: string): string | null {
+  const t = raw.trim();
+  if (!t) return '날짜가 비어 있습니다';
+  if (/^\d{1,2}\s*[-./]\s*\d{1,2}\s*[-./]\s*\d{4}(?:$|[^\d])/.test(t)) {
+    return `날짜 형식을 알 수 없음: "${t}" — 연도가 앞에 오는 날짜(예: 2026-04-19)만 읽습니다. 월/일/연도(04/19/2026)나 일.월.연도는 달·일 순서를 알 수 없어 읽지 않습니다`;
+  }
+  const d = readYearFirst(t);
+  if (!d) return `날짜 파싱 실패: "${t}"`;
+  if (d.month < 1 || d.month > 12) return `날짜 범위 오류: "${t}" — 달은 1~12여야 합니다`;
+  const last = daysInMonth(d.year, d.month);
+  if (d.day < 1 || d.day > last) return `날짜 범위 오류: "${t}" — ${d.year}년 ${d.month}월은 1~${last}일입니다`;
+  return null;
+}
+
+/**
+ * 다양한 날짜 형식 → YYYY-MM-DD (읽을 수 없거나 없는 날짜면 null — 이유는 dateError)
+ * - 2026.04.19, 2026/04/19, 2026/4/9, 20260419, 2026-04-19
+ * - 날짜+시간: 2026.04.19 13:21:00, 2026-04-19T13:21:00 → 날짜만
+ * - 달 1~12, 일 1~그 달의 말일만 (2026-02-29 ✗, 2028-02-29 ✓)
+ * - 연도가 앞에 오지 않는 날짜(04/19/2026 등)는 읽지 않는다
  */
 export function parseDate(raw: string): string | null {
-  const s = raw.trim().slice(0, 10).replace(/[./]/g, '-');
-  // 숫자만 8자리: YYYYMMDD
-  const compact = raw.trim().replace(/\D/g, '').slice(0, 8);
-  if (compact.length === 8) {
-    return `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
-  }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  return null;
+  if (dateError(raw) !== null) return null;
+  const d = readYearFirst(raw)!;
+  return `${String(d.year).padStart(4, '0')}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
 }
 
 // ── 금액 파싱 ─────────────────────────────────────────────────
@@ -363,7 +395,7 @@ export function parseImportRows(
     const rawDate = raw[mapping.dateCol] ?? '';
     const date = parseDate(rawDate);
     if (date) mapped.date = date;
-    else parseError = `날짜 파싱 실패: "${rawDate}"`;
+    else parseError = dateError(rawDate) ?? `날짜 파싱 실패: "${rawDate}"`;
 
     // 금액 (입금·출금 두 열이면 값이 있는 쪽)
     if (mapping.outAmountCol) {
