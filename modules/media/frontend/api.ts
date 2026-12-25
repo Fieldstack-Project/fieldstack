@@ -1,4 +1,6 @@
 import { apiCall, apiFetch } from "../../../apps/web/src/lib/apiFetch";
+import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
+import { t } from "./i18n";
 
 import type {
   EntryType,
@@ -39,70 +41,38 @@ const BASE = "/api/media";
 
 // ── 화면 이름 ──────────────────────────────────────────────────────
 
-export const STATUS_LABEL: Record<WatchStatus, string> = {
-  planned: "예정",
-  watching: "시청 중",
-  completed: "완료",
-  on_hold: "보류",
-  waiting_sequel: "후속작 대기",
-};
+export const STATUS_LABEL: Record<WatchStatus, string> = translatedLabels(t, "status", ["planned", "watching", "completed", "on_hold", "waiting_sequel"]);
 export const STATUS_ORDER: WatchStatus[] = ["watching", "planned", "on_hold", "waiting_sequel", "completed"];
 
-export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
-  watching: "보는 중",
-  completed: "완료",
-  on_hold: "보류",
-  stopped: "그만 봄",
-};
+export const RUN_STATUS_LABEL: Record<RunStatus, string> = translatedLabels(t, "runStatus", ["watching", "completed", "on_hold", "stopped"]);
 
-export const ENTRY_TYPE_LABEL: Record<EntryType, string> = {
-  season: "시즌",
-  part: "파트",
-  ova: "OVA",
-  oad: "OAD",
-  movie: "극장판·영화",
-  special: "스페셜",
-  other: "기타",
-};
+export const ENTRY_TYPE_LABEL: Record<EntryType, string> = translatedLabels(t, "entryType", ["season", "part", "ova", "oad", "movie", "special", "other"]);
 
-export const KIND_LABEL: Record<WorkKind, string> = { series: "시리즈", movie: "영화" };
+export const KIND_LABEL: Record<WorkKind, string> = translatedLabels(t, "kind", ["series", "movie"]);
 
-export const OWNED_TYPE_LABEL: Record<OwnedType, string> = {
-  episodes: "에피소드 구매",
-  paper_book: "종이책",
-  ebook: "전자책",
-  goods: "굿즈",
-  disc: "디스크(BD·DVD)",
-  other: "기타",
-};
+export const OWNED_TYPE_LABEL: Record<OwnedType, string> = translatedLabels(t, "ownedType", ["episodes", "paper_book", "ebook", "goods", "disc", "other"]);
 
-export const LINK_TYPE_LABEL: Record<LinkType, string> = {
-  ott: "OTT",
-  original: "원작",
-  wiki: "위키",
-  official: "공식",
-  other: "기타",
-};
+export const LINK_TYPE_LABEL: Record<LinkType, string> = translatedLabels(t, "linkType", ["ott", "original", "wiki", "official", "other"]);
 
 /** 대표 제목 (한 → 일 → 영) */
 export function mainTitle(w: { titleKo: string | null; titleJa: string | null; titleEn: string | null }): string {
-  return w.titleKo ?? w.titleJa ?? w.titleEn ?? "(제목 없음)";
+  return w.titleKo ?? w.titleJa ?? w.titleEn ?? t("untitled");
 }
 
 /** 항목 이름 (예: '2기', 'OVA · 후회 없는 선택') */
 export function entryName(e: { label: string | null; title: string | null; entryType: EntryType; seqNumber: number | null }): string {
-  const base = e.label ?? (e.seqNumber != null ? `${ENTRY_TYPE_LABEL[e.entryType]} ${e.seqNumber}` : ENTRY_TYPE_LABEL[e.entryType]);
+  const base = e.label ?? (e.seqNumber != null ? t("entryNumbered", { type: ENTRY_TYPE_LABEL[e.entryType], n: e.seqNumber }) : ENTRY_TYPE_LABEL[e.entryType]);
   return e.title ? `${base} · ${e.title}` : base;
 }
 
 /** 진행 표시 (예: '3 / 12화', '3화', '12화 완료') */
 export function progressText(e: MediaEntry): string {
   const run = e.runs[e.runs.length - 1];
-  if (!run) return e.totalEpisodes != null ? `전 ${e.totalEpisodes}화` : "";
+  if (!run) return e.totalEpisodes != null ? t("progress.total", { total: e.totalEpisodes }) : "";
   const ep = run.lastEpisode;
   const total = e.totalEpisodes;
-  if (ep == null) return total != null ? `? / ${total}화` : "화수 미상";
-  return total != null ? `${ep} / ${total}화` : `${ep}화`;
+  if (ep == null) return total != null ? t("progress.unknownOf", { total }) : t("progress.unknown");
+  return total != null ? t("progress.of", { ep, total }) : t("progress.ep", { ep });
 }
 
 // ── 호출 ──────────────────────────────────────────────────────────
@@ -116,7 +86,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   });
   const text = await res.text();
   const json = (text ? JSON.parse(text) : { success: res.ok }) as { success: boolean; data?: T; error?: string };
-  if (!res.ok || !json.success) throw new Error(json.error ?? `요청 실패 (${res.status})`);
+  if (!res.ok || !json.success) throw new Error(json.error ?? t("requestFailed", { status: res.status }));
   return json.data as T;
 }
 
@@ -177,7 +147,7 @@ export const mediaApi = {
       body: file,
     });
     const json = (await res.json()) as { success: boolean; error?: string };
-    if (!res.ok || !json.success) throw new Error(json.error ?? "포스터를 올리지 못했습니다.");
+    if (!res.ok || !json.success) throw new Error(json.error ?? t("posterUploadFailed"));
   },
   deletePoster: (workId: string) => send<void>("DELETE", `/works/${workId}/poster`),
   /** 포스터는 로그인 토큰이 필요해 <img src>로 바로 못 씀 → 받아서 blob 주소로 */

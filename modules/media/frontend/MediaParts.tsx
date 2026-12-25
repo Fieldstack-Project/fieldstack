@@ -4,6 +4,7 @@ import { Alert, Button, Checkbox, FormField, Input, Modal, Select, Textarea } fr
 
 import {
   ENTRY_TYPE_LABEL,
+  KIND_LABEL,
   STATUS_LABEL,
   mediaApi,
   type EntryType,
@@ -12,6 +13,7 @@ import {
   type WatchStatus,
   type WorkKind,
 } from "./api";
+import { t } from "./i18n";
 
 // ── 포스터 (로그인 토큰이 필요해 받아서 blob 주소로) ────────────────────
 
@@ -34,7 +36,7 @@ export function PosterImg({ workId, version, title, className = "" }: { workId: 
     };
   }, [workId, version]);
   if (!url) return <div className={`media-poster media-poster-empty ${className}`} aria-hidden="true">🎬</div>;
-  return <img className={`media-poster ${className}`} src={url} alt={`${title} 포스터`} />;
+  return <img className={`media-poster ${className}`} src={url} alt={t("posterAlt", { title })} />;
 }
 
 // ── 되돌리기 띠 (빠른 기록 뒤 몇 초 동안) ──────────────────────────────
@@ -49,8 +51,8 @@ export interface UndoState {
 export function UndoBar({ state, onUndo, onClose }: { state: UndoState | null; onUndo: (entryId: string) => void; onClose: () => void }) {
   useEffect(() => {
     if (!state) return;
-    const t = setTimeout(onClose, 8000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(onClose, 8000);
+    return () => clearTimeout(timer);
   }, [state, onClose]);
   if (!state) return null;
   return (
@@ -58,10 +60,10 @@ export function UndoBar({ state, onUndo, onClose }: { state: UndoState | null; o
       <span className="media-undo-msg">{state.message}</span>
       {state.canUndo && (
         <button type="button" className="media-undo-btn" onClick={() => onUndo(state.entryId)}>
-          되돌리기
+          {t("undo")}
         </button>
       )}
-      <button type="button" className="media-undo-close" onClick={onClose} aria-label="닫기">
+      <button type="button" className="media-undo-close" onClick={onClose} aria-label={t("close")}>
         ✕
       </button>
     </div>
@@ -88,7 +90,7 @@ interface WorkFormProps {
   onSaved: (w: MediaWorkDetail) => void;
 }
 
-const STATUS_OPTIONS = (Object.keys(STATUS_LABEL) as WatchStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }));
+const statusOptions = () => (Object.keys(STATUS_LABEL) as WatchStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }));
 
 export function WorkFormModal({ open, onClose, categories, work, onSaved }: WorkFormProps) {
   const [kind, setKind] = useState<WorkKind>("series");
@@ -100,7 +102,7 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
   const [memo, setMemo] = useState("");
   const [cats, setCats] = useState<string[]>([]);
   // 새 작품의 첫 항목
-  const [firstLabel, setFirstLabel] = useState("1기");
+  const [firstLabel, setFirstLabel] = useState(() => t("form.firstLabelSeason"));
   const [firstType, setFirstType] = useState<EntryType>("season");
   const [firstTotal, setFirstTotal] = useState("");
   const [firstStatus, setFirstStatus] = useState<WatchStatus>("planned");
@@ -117,7 +119,7 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
     setTags((work?.tags ?? []).join(", "));
     setMemo(work?.memo ?? "");
     setCats(work?.categoryIds ?? []);
-    setFirstLabel("1기");
+    setFirstLabel(t("form.firstLabelSeason"));
     setFirstType("season");
     setFirstTotal("");
     setFirstStatus("planned");
@@ -129,21 +131,21 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
     // 영화를 고르면 첫 항목은 '영화'
     if (kind === "movie") {
       setFirstType("movie");
-      setFirstLabel("영화");
+      setFirstLabel(t("form.firstLabelMovie"));
     } else {
       setFirstType("season");
-      setFirstLabel("1기");
+      setFirstLabel(t("form.firstLabelSeason"));
     }
   }, [kind, work]);
 
   const save = async () => {
     if (!titleKo.trim() && !titleJa.trim() && !titleEn.trim()) {
-      setError("제목을 하나 이상 적어 주세요.");
+      setError(t("form.needTitle"));
       return;
     }
     const total = firstTotal.trim() === "" ? null : Number(firstTotal);
     if (total !== null && (!Number.isInteger(total) || total < 0)) {
-      setError("전체 화수는 0 이상의 정수로 적어 주세요 (모르면 비워 두기).");
+      setError(t("form.totalInvalid"));
       return;
     }
     setSaving(true);
@@ -185,69 +187,69 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
     <Modal
       open={open}
       onClose={onClose}
-      title={work ? "작품 고치기" : "작품 추가"}
+      title={work ? t("form.editWork") : t("form.addWork")}
       size="md"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            취소
+            {t("cancel")}
           </Button>
           <Button variant="primary" loading={saving} onClick={() => void save()}>
-            저장
+            {t("save")}
           </Button>
         </>
       }
     >
       <div className="media-form">
         {error && <Alert variant="error">{error}</Alert>}
-        <div className="media-seg" role="radiogroup" aria-label="종류">
+        <div className="media-seg" role="radiogroup" aria-label={t("form.kind")}>
           {(["series", "movie"] as WorkKind[]).map((k) => (
             <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
-              {k === "series" ? "시리즈" : "영화"}
+              {KIND_LABEL[k]}
             </button>
           ))}
         </div>
-        <FormField label="한국어 제목" htmlFor="mw-ko">
+        <FormField label={t("form.titleKo")} htmlFor="mw-ko">
           <Input id="mw-ko" value={titleKo} onChange={(e) => setTitleKo(e.target.value)} />
         </FormField>
-        <FormField label="일본어 제목" htmlFor="mw-ja">
+        <FormField label={t("form.titleJa")} htmlFor="mw-ja">
           <Input id="mw-ja" value={titleJa} onChange={(e) => setTitleJa(e.target.value)} lang="ja" />
         </FormField>
-        <FormField label="영어 제목" htmlFor="mw-en">
+        <FormField label={t("form.titleEn")} htmlFor="mw-en">
           <Input id="mw-en" value={titleEn} onChange={(e) => setTitleEn(e.target.value)} lang="en" />
         </FormField>
-        <FormField label="별칭 (쉼표로 나눔)" htmlFor="mw-alias" helpText="줄임말·다른 표기. 어느 제목·별칭으로도 찾을 수 있습니다.">
+        <FormField label={t("form.aliases")} htmlFor="mw-alias" helpText={t("form.aliasesHelp")}>
           <Input id="mw-alias" value={aliases} onChange={(e) => setAliases(e.target.value)} />
         </FormField>
         {!work && (
           <fieldset className="media-fieldset">
-            <legend>첫 항목</legend>
+            <legend>{t("form.firstEntry")}</legend>
             <div className="media-row2">
-              <FormField label="종류" htmlFor="mw-ftype">
+              <FormField label={t("form.kind")} htmlFor="mw-ftype">
                 <Select
                   id="mw-ftype"
                   value={firstType}
                   onChange={(e) => setFirstType(e.target.value as EntryType)}
-                  options={(Object.keys(ENTRY_TYPE_LABEL) as EntryType[]).map((t) => ({ value: t, label: ENTRY_TYPE_LABEL[t] }))}
+                  options={(Object.keys(ENTRY_TYPE_LABEL) as EntryType[]).map((type) => ({ value: type, label: ENTRY_TYPE_LABEL[type] }))}
                 />
               </FormField>
-              <FormField label="이름" htmlFor="mw-flabel">
+              <FormField label={t("form.name")} htmlFor="mw-flabel">
                 <Input id="mw-flabel" value={firstLabel} onChange={(e) => setFirstLabel(e.target.value)} />
               </FormField>
             </div>
             <div className="media-row2">
-              <FormField label="전체 화수 (모르면 비움)" htmlFor="mw-ftotal">
+              <FormField label={t("form.totalEpisodes")} htmlFor="mw-ftotal">
                 <Input id="mw-ftotal" inputMode="numeric" value={firstTotal} onChange={(e) => setFirstTotal(e.target.value)} />
               </FormField>
-              <FormField label="상태" htmlFor="mw-fstatus">
-                <Select id="mw-fstatus" value={firstStatus} onChange={(e) => setFirstStatus(e.target.value as WatchStatus)} options={STATUS_OPTIONS} />
+              <FormField label={t("form.status")} htmlFor="mw-fstatus">
+                <Select id="mw-fstatus" value={firstStatus} onChange={(e) => setFirstStatus(e.target.value as WatchStatus)} options={statusOptions()} />
               </FormField>
             </div>
           </fieldset>
         )}
         {categories.length > 0 && (
           <fieldset className="media-fieldset">
-            <legend>추천 분류</legend>
+            <legend>{t("categories.title")}</legend>
             <div className="media-check-row">
               {categories.map((c) => (
                 <Checkbox
@@ -261,10 +263,10 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
             </div>
           </fieldset>
         )}
-        <FormField label="태그 (쉼표로 나눔)" htmlFor="mw-tags">
+        <FormField label={t("form.tags")} htmlFor="mw-tags">
           <Input id="mw-tags" value={tags} onChange={(e) => setTags(e.target.value)} />
         </FormField>
-        <FormField label="메모" htmlFor="mw-memo">
+        <FormField label={t("form.memo")} htmlFor="mw-memo">
           <Textarea id="mw-memo" rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} />
         </FormField>
       </div>
@@ -308,15 +310,15 @@ export function CategoryModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="추천 분류" size="sm">
+    <Modal open={open} onClose={onClose} title={t("categories.title")} size="sm">
       <div className="media-form">
-        <p className="media-hint">이름을 바꾸면 모든 작품에 바로 반영됩니다. 지우면 작품에서 그 분류만 빠집니다.</p>
+        <p className="media-hint">{t("categories.help")}</p>
         {error && <Alert variant="error">{error}</Alert>}
         {categories.map((c, i) => (
           <div key={c.id} className="media-cat-row">
             <span className="media-cat-dot" style={{ background: c.color ?? "var(--text-faint)" }} aria-hidden="true" />
             <Input
-              aria-label={`분류 ${i + 1} 이름`}
+              aria-label={t("categories.nameLabel", { n: i + 1 })}
               value={names[c.id] ?? c.name}
               onChange={(e) => setNames({ ...names, [c.id]: e.target.value })}
             />
@@ -325,10 +327,10 @@ export function CategoryModal({
               disabled={(names[c.id] ?? c.name).trim() === c.name || (names[c.id] ?? "").trim() === ""}
               onClick={() => void run(() => mediaApi.updateCategory(c.id, { name: (names[c.id] ?? c.name).trim() }))}
             >
-              저장
+              {t("save")}
             </Button>
-            <Button size="sm" variant="ghost" aria-label={`${c.name} 지우기`} onClick={() => {
-              if (window.confirm(`"${c.name}" 분류를 지울까요? 작품에서 이 분류만 빠집니다.`)) void run(() => mediaApi.deleteCategory(c.id));
+            <Button size="sm" variant="ghost" aria-label={t("deleteNamed", { name: c.name })} onClick={() => {
+              if (window.confirm(t("categories.confirmDelete", { name: c.name }))) void run(() => mediaApi.deleteCategory(c.id));
             }}>
               ✕
             </Button>
@@ -336,12 +338,12 @@ export function CategoryModal({
         ))}
         <div className="media-cat-row">
           <span className="media-cat-dot" aria-hidden="true" />
-          <Input aria-label="새 분류 이름" placeholder="새 분류" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <Input aria-label={t("categories.newLabel")} placeholder={t("categories.newPlaceholder")} value={newName} onChange={(e) => setNewName(e.target.value)} />
           <Button size="sm" variant="primary" disabled={newName.trim() === ""} onClick={() => void run(async () => {
             await mediaApi.createCategory({ name: newName.trim() });
             setNewName("");
           })}>
-            추가
+            {t("add")}
           </Button>
         </div>
       </div>

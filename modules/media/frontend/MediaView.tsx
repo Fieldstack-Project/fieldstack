@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import "./media.css";
 
 import { Alert, Button, EmptyState, SearchInput, Spinner } from "@fieldstack/controls";
@@ -18,6 +19,7 @@ import {
   type WatchStatus,
   type WorkKind,
 } from "./api";
+import { t } from "./i18n";
 import { MediaDetail } from "./MediaDetail";
 import { CategoryModal, PosterImg, UndoBar, WorkFormModal, type UndoState } from "./MediaParts";
 import koLocale from "./locales/ko.json";
@@ -28,6 +30,8 @@ registerModuleLocale("media", koLocale, enLocale);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function MediaView({ subRoute }: { subRoute: string }) {
+  // 언어를 바꾸면 모듈 화면 전체를 다시 그린다 (아래 화면들은 ./i18n의 t를 씀)
+  useTranslation("media");
   const workId = UUID.test(subRoute) ? subRoute : null;
   if (workId) return <MediaDetail workId={workId} onBack={() => (window.location.hash = "#media")} />;
   return <MediaList />;
@@ -98,37 +102,37 @@ function MediaList() {
   return (
     <div className="media-page">
       <div className="media-header">
-        <h2>미디어 기록</h2>
+        <h2>{t("title")}</h2>
         <div className="media-header-actions">
           <Button variant="ghost" size="sm" onClick={() => setShowCats(true)}>
-            추천 분류
+            {t("categories.title")}
           </Button>
           <Button variant="primary" className="media-add-btn" onClick={() => setShowForm(true)}>
-            + 작품
+            {t("list.addWork")}
           </Button>
         </div>
       </div>
 
       <SearchInput
         className="media-search"
-        placeholder="제목·별칭 검색 (한·일·영, 띄어쓰기 무시)"
-        aria-label="제목·별칭 검색"
+        placeholder={t("list.searchPlaceholder")}
+        aria-label={t("list.searchLabel")}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onSearch={setQuery}
         onClear={() => setQ("")}
       />
 
-      <div className="media-filters" role="group" aria-label="상태로 거르기">
+      <div className="media-filters" role="group" aria-label={t("list.filterLabel")}>
         {FILTERS.map((f) => (
           <button key={f} type="button" className={`media-chip ${status === f ? "on" : ""}`} aria-pressed={status === f} onClick={() => setStatus(f)}>
-            {f === "all" ? "전체" : STATUS_LABEL[f]}
+            {f === "all" ? t("list.all") : STATUS_LABEL[f]}
           </button>
         ))}
         <span className="media-filter-sep" aria-hidden="true" />
         {(["all", "series", "movie"] as const).map((k) => (
           <button key={k} type="button" className={`media-chip ${kind === k ? "on" : ""}`} aria-pressed={kind === k} onClick={() => setKind(k)}>
-            {k === "all" ? "시리즈·영화" : KIND_LABEL[k]}
+            {k === "all" ? t("list.allKinds") : KIND_LABEL[k]}
           </button>
         ))}
       </div>
@@ -146,8 +150,8 @@ function MediaList() {
       ) : (
         <>
           {watching.length > 0 && status !== "completed" && (
-            <section className="media-section" aria-label="시청 중">
-              <h3 className="media-section-title">시청 중 · 다음 화 기록</h3>
+            <section className="media-section" aria-label={t("status.watching")}>
+              <h3 className="media-section-title">{t("list.watchingTitle")}</h3>
               <ul className="media-quick-list">
                 {watching.map(({ work, entry }) => (
                   <li key={entry.id} className="media-quick">
@@ -161,10 +165,10 @@ function MediaList() {
                       size="sm"
                       className="media-next-btn"
                       loading={busy === entry.id}
-                      aria-label={`${mainTitle(work)} ${entryName(entry)} 다음 화 기록`}
+                      aria-label={t("nextEpisodeLabel", { name: `${mainTitle(work)} ${entryName(entry)}` })}
                       onClick={() => void quick(entry.id, () => mediaApi.next(entry.id))}
                     >
-                      +1화
+                      {t("nextEpisode")}
                     </Button>
                   </li>
                 ))}
@@ -175,9 +179,9 @@ function MediaList() {
           {works.length === 0 ? (
             <EmptyState
               icon="🎬"
-              title={query || status !== "all" || kind !== "all" ? "찾는 작품이 없습니다" : "아직 기록한 작품이 없습니다"}
-              description={query ? "다른 제목·별칭으로 찾아보세요." : "애니메이션 시리즈나 영화를 추가해 보세요."}
-              action={query || status !== "all" || kind !== "all" ? undefined : { label: "+ 작품 추가", onClick: () => setShowForm(true) }}
+              title={query || status !== "all" || kind !== "all" ? t("list.noMatch") : t("list.empty")}
+              description={query ? t("list.noMatchHelp") : t("list.emptyHelp")}
+              action={query || status !== "all" || kind !== "all" ? undefined : { label: t("list.addWorkLong"), onClick: () => setShowForm(true) }}
             />
           ) : (
             <ul className="media-list">
@@ -210,8 +214,8 @@ function MediaList() {
                         ))}
                       </div>
                       <div className="media-card-meta">
-                        {w.reviewCount > 0 && <span>후기 {w.reviewCount}</span>}
-                        {w.ownedCount > 0 && <span>소장 {w.ownedCount}</span>}
+                        {w.reviewCount > 0 && <span>{t("list.reviews", { count: w.reviewCount })}</span>}
+                        {w.ownedCount > 0 && <span>{t("list.owned", { count: w.ownedCount })}</span>}
                         {w.tags.length > 0 && <span>#{w.tags.join(" #")}</span>}
                       </div>
                     </div>

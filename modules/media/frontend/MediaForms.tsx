@@ -19,6 +19,7 @@ import {
   type WatchRun,
   type WatchStatus,
 } from "./api";
+import { t } from "./i18n";
 
 // ── 공통: 저장·지우기 단추가 있는 창 ─────────────────────────────────
 
@@ -58,14 +59,14 @@ function FormModal({
         <>
           {onDelete && (
             <Button variant="danger" className="media-modal-delete" disabled={saving} onClick={() => void run(onDelete)}>
-              지우기
+              {t("delete")}
             </Button>
           )}
           <Button variant="ghost" onClick={onClose}>
-            취소
+            {t("cancel")}
           </Button>
           <Button variant="primary" loading={saving} onClick={() => void run(onSave)}>
-            저장
+            {t("save")}
           </Button>
         </>
       }
@@ -126,7 +127,7 @@ export function EntryFormModal({
     const seqNumber = parseCount(seq);
     const totalEpisodes = parseCount(total);
     if (seqNumber === "bad" || totalEpisodes === "bad") {
-      setError("번호·화수는 0 이상의 정수로 적어 주세요 (모르면 비워 두기).");
+      setError(t("form.seqInvalid"));
       return;
     }
     setError(null);
@@ -138,32 +139,32 @@ export function EntryFormModal({
   };
 
   return (
-    <FormModal open={open} title={entry ? `${entryName(entry)} 고치기` : "항목 추가"} onClose={onClose} onSave={save} onDelete={onDelete} error={error}>
+    <FormModal open={open} title={entry ? t("form.editNamed", { name: entryName(entry) }) : t("form.addEntry")} onClose={onClose} onSave={save} onDelete={onDelete} error={error}>
       <div className="media-row2">
-        <FormField label="종류" htmlFor="me-type">
+        <FormField label={t("form.kind")} htmlFor="me-type">
           <Select
             id="me-type"
             value={entryType}
             onChange={(e) => setEntryType(e.target.value as EntryType)}
-            options={(Object.keys(ENTRY_TYPE_LABEL) as EntryType[]).map((t) => ({ value: t, label: ENTRY_TYPE_LABEL[t] }))}
+            options={(Object.keys(ENTRY_TYPE_LABEL) as EntryType[]).map((type) => ({ value: type, label: ENTRY_TYPE_LABEL[type] }))}
           />
         </FormField>
-        <FormField label="번호 (몇 기·몇 번째)" htmlFor="me-seq">
+        <FormField label={t("form.seq")} htmlFor="me-seq">
           <Input id="me-seq" inputMode="numeric" value={seq} onChange={(e) => setSeq(e.target.value)} />
         </FormField>
       </div>
-      <FormField label="이름" htmlFor="me-label" helpText="예: 2기, 1쿨, Final Season Part 2">
+      <FormField label={t("form.name")} htmlFor="me-label" helpText={t("form.entryNameHelp")}>
         <Input id="me-label" value={label} onChange={(e) => setLabel(e.target.value)} />
       </FormField>
-      <FormField label="부제 (선택)" htmlFor="me-title" helpText="극장판·OVA 제목 — 검색에도 쓰입니다.">
+      <FormField label={t("form.subtitle")} htmlFor="me-title" helpText={t("form.subtitleHelp")}>
         <Input id="me-title" value={title} onChange={(e) => setTitle(e.target.value)} />
       </FormField>
       <div className="media-row2">
-        <FormField label="전체 화수 (모르면 비움)" htmlFor="me-total">
+        <FormField label={t("form.totalEpisodes")} htmlFor="me-total">
           <Input id="me-total" inputMode="numeric" value={total} onChange={(e) => setTotal(e.target.value)} />
         </FormField>
         {!entry && (
-          <FormField label="상태" htmlFor="me-status">
+          <FormField label={t("form.status")} htmlFor="me-status">
             <Select
               id="me-status"
               value={status}
@@ -173,10 +174,10 @@ export function EntryFormModal({
           </FormField>
         )}
       </div>
-      <FormField label="메모" htmlFor="me-memo">
+      <FormField label={t("form.memo")} htmlFor="me-memo">
         <Textarea id="me-memo" rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} />
       </FormField>
-      {entry && onDelete && <p className="media-hint">지우면 이 항목의 회차 기록도 지워집니다. 이 항목에 붙은 후기·소장·링크는 작품 전체 것으로 남습니다.</p>}
+      {entry && onDelete && <p className="media-hint">{t("form.entryDeleteHint")}</p>}
     </FormModal>
   );
 }
@@ -216,7 +217,7 @@ export function RunFormModal({
   const save = async () => {
     const ep = parseCount(lastEpisode);
     if (ep === "bad") {
-      setError("화수는 0 이상의 정수로 적어 주세요 (모르면 비워 두기).");
+      setError(t("form.episodeInvalid"));
       return;
     }
     setError(null);
@@ -228,8 +229,8 @@ export function RunFormModal({
   };
 
   return (
-    <FormModal open={open} title={run ? `${run.runNumber}회차 고치기` : "지난 시청 기록 넣기"} onClose={onClose} onSave={save} onDelete={onDelete} error={error}>
-      <FormField label="상태" htmlFor="mr-status">
+    <FormModal open={open} title={run ? t("form.editRun", { n: run.runNumber }) : t("form.addPastRun")} onClose={onClose} onSave={save} onDelete={onDelete} error={error}>
+      <FormField label={t("form.status")} htmlFor="mr-status">
         <Select
           id="mr-status"
           value={status}
@@ -238,17 +239,17 @@ export function RunFormModal({
         />
       </FormField>
       <div className="media-row2">
-        <FormField label="시작한 날 (모르면 비움)" htmlFor="mr-start">
+        <FormField label={t("form.startedOn")} htmlFor="mr-start">
           <Input id="mr-start" type="date" value={startedOn} onChange={(e) => setStartedOn(e.target.value)} />
         </FormField>
-        <FormField label="끝낸 날 (모르면 비움)" htmlFor="mr-end">
+        <FormField label={t("form.finishedOn")} htmlFor="mr-end">
           <Input id="mr-end" type="date" value={finishedOn} onChange={(e) => setFinishedOn(e.target.value)} />
         </FormField>
       </div>
-      <FormField label="마지막으로 본 화 (모르면 비움)" htmlFor="mr-ep">
+      <FormField label={t("form.lastEpisode")} htmlFor="mr-ep">
         <Input id="mr-ep" inputMode="numeric" value={lastEpisode} onChange={(e) => setLastEpisode(e.target.value)} />
       </FormField>
-      <FormField label="메모" htmlFor="mr-memo">
+      <FormField label={t("form.memo")} htmlFor="mr-memo">
         <Textarea id="mr-memo" rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} />
       </FormField>
     </FormModal>
@@ -298,7 +299,7 @@ export function OwnedFormModal({
   const save = async () => {
     const q = parseCount(quantity);
     if (q === "bad") {
-      setError("수량은 0 이상의 정수로 적어 주세요 (모르면 비워 두기).");
+      setError(t("form.quantityInvalid"));
       return;
     }
     setError(null);
@@ -310,38 +311,38 @@ export function OwnedFormModal({
   };
 
   return (
-    <FormModal open={open} title={item ? "소장 고치기" : "소장 추가"} onClose={onClose} onSave={save} onDelete={onDelete} error={error}>
+    <FormModal open={open} title={item ? t("form.editOwned") : t("form.addOwned")} onClose={onClose} onSave={save} onDelete={onDelete} error={error}>
       <div className="media-row2">
-        <FormField label="종류" htmlFor="mo-type">
+        <FormField label={t("form.kind")} htmlFor="mo-type">
           <Select
             id="mo-type"
             value={itemType}
             onChange={(e) => setItemType(e.target.value as OwnedType)}
-            options={(Object.keys(OWNED_TYPE_LABEL) as OwnedType[]).map((t) => ({ value: t, label: OWNED_TYPE_LABEL[t] }))}
+            options={(Object.keys(OWNED_TYPE_LABEL) as OwnedType[]).map((type) => ({ value: type, label: OWNED_TYPE_LABEL[type] }))}
           />
         </FormField>
-        <FormField label="항목" htmlFor="mo-entry">
+        <FormField label={t("form.entry")} htmlFor="mo-entry">
           <Select
             id="mo-entry"
             value={entryId}
             onChange={(e) => setEntryId(e.target.value)}
-            options={[{ value: NONE, label: "작품 전체" }, ...entries.map((e) => ({ value: e.id, label: entryName(e) }))]}
+            options={[{ value: NONE, label: t("wholeWork") }, ...entries.map((e) => ({ value: e.id, label: entryName(e) }))]}
           />
         </FormField>
       </div>
-      <FormField label="이름 (예: 원작 1~10권, 1기 전편 구매)" htmlFor="mo-label">
+      <FormField label={t("form.ownedName")} htmlFor="mo-label">
         <Input id="mo-label" value={label} onChange={(e) => setLabel(e.target.value)} />
       </FormField>
       <div className="media-row2">
-        <FormField label="수량 (모르면 비움)" htmlFor="mo-qty">
+        <FormField label={t("form.quantity")} htmlFor="mo-qty">
           <Input id="mo-qty" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
         </FormField>
-        <FormField label="구매처·플랫폼" htmlFor="mo-store">
+        <FormField label={t("form.store")} htmlFor="mo-store">
           <Input id="mo-store" value={store} onChange={(e) => setStore(e.target.value)} />
         </FormField>
       </div>
-      <Checkbox id="mo-owned" label="지금 가지고 있음" checked={owned} onChange={(e) => setOwned(e.target.checked)} />
-      <FormField label="메모" htmlFor="mo-memo">
+      <Checkbox id="mo-owned" label={t("form.ownedNow")} checked={owned} onChange={(e) => setOwned(e.target.checked)} />
+      <FormField label={t("form.memo")} htmlFor="mo-memo">
         <Textarea id="mo-memo" rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} />
       </FormField>
     </FormModal>
@@ -384,7 +385,7 @@ export function LinkFormModal({
 
   const save = async () => {
     if (!/^https?:\/\//i.test(url.trim())) {
-      setError("주소는 http:// 또는 https:// 로 시작해야 합니다.");
+      setError(t("form.urlInvalid"));
       return;
     }
     setError(null);
@@ -396,34 +397,34 @@ export function LinkFormModal({
   };
 
   return (
-    <FormModal open={open} title={link ? "링크 고치기" : "링크 추가"} onClose={onClose} onSave={save} onDelete={onDelete} error={error}>
+    <FormModal open={open} title={link ? t("form.editLink") : t("form.addLink")} onClose={onClose} onSave={save} onDelete={onDelete} error={error}>
       <div className="media-row2">
-        <FormField label="종류" htmlFor="ml-type">
+        <FormField label={t("form.kind")} htmlFor="ml-type">
           <Select
             id="ml-type"
             value={linkType}
             onChange={(e) => setLinkType(e.target.value as LinkType)}
-            options={(Object.keys(LINK_TYPE_LABEL) as LinkType[]).map((t) => ({ value: t, label: LINK_TYPE_LABEL[t] }))}
+            options={(Object.keys(LINK_TYPE_LABEL) as LinkType[]).map((type) => ({ value: type, label: LINK_TYPE_LABEL[type] }))}
           />
         </FormField>
-        <FormField label="항목" htmlFor="ml-entry">
+        <FormField label={t("form.entry")} htmlFor="ml-entry">
           <Select
             id="ml-entry"
             value={entryId}
             onChange={(e) => setEntryId(e.target.value)}
-            options={[{ value: NONE, label: "작품 전체" }, ...entries.map((e) => ({ value: e.id, label: entryName(e) }))]}
+            options={[{ value: NONE, label: t("wholeWork") }, ...entries.map((e) => ({ value: e.id, label: entryName(e) }))]}
           />
         </FormField>
       </div>
       <div className="media-row2">
-        <FormField label="이름 (예: 넷플릭스)" htmlFor="ml-label">
+        <FormField label={t("form.linkName")} htmlFor="ml-label">
           <Input id="ml-label" value={label} onChange={(e) => setLabel(e.target.value)} />
         </FormField>
-        <FormField label="버전 (예: 무삭제판)" htmlFor="ml-version">
+        <FormField label={t("form.linkVersion")} htmlFor="ml-version">
           <Input id="ml-version" value={version} onChange={(e) => setVersion(e.target.value)} />
         </FormField>
       </div>
-      <FormField label="주소" htmlFor="ml-url">
+      <FormField label={t("form.url")} htmlFor="ml-url">
         <Input id="ml-url" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
       </FormField>
     </FormModal>

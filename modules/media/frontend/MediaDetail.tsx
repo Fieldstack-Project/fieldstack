@@ -26,6 +26,7 @@ import {
   type WatchRun,
   type WatchStatus,
 } from "./api";
+import { t } from "./i18n";
 import { EntryFormModal, LinkFormModal, OwnedFormModal, RunFormModal } from "./MediaForms";
 import { PosterImg, UndoBar, WorkFormModal, type UndoState } from "./MediaParts";
 
@@ -94,9 +95,9 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
     return (
       <div className="media-page">
         <button type="button" className="media-back" onClick={onBack}>
-          ← 목록
+          {t("detail.back")}
         </button>
-        <Alert variant="warning">작품을 찾을 수 없습니다. 지워졌거나 다른 계정의 작품입니다.</Alert>
+        <Alert variant="warning">{t("detail.missing")}</Alert>
       </div>
     );
   }
@@ -104,7 +105,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
     return (
       <div className="media-page">
         <button type="button" className="media-back" onClick={onBack}>
-          ← 목록
+          {t("detail.back")}
         </button>
         {error ? <Alert variant="error">{error}</Alert> : <div className="media-loading"><Spinner /></div>}
       </div>
@@ -118,7 +119,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
   return (
     <div className="media-page">
       <button type="button" className="media-back" onClick={onBack}>
-        ← 목록
+        {t("detail.back")}
       </button>
 
       {/* ── 작품 머리 ── */}
@@ -139,16 +140,16 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
             onChange={(e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
-              if (f) void after(() => mediaApi.uploadPoster(work.id, f), () => undefined, "포스터를 넣었습니다.").catch((err: Error) => setError(err.message));
+              if (f) void after(() => mediaApi.uploadPoster(work.id, f), () => undefined, t("detail.posterAdded")).catch((err: Error) => setError(err.message));
             }}
           />
           <div className="media-poster-actions">
             <Button size="sm" variant="ghost" onClick={() => fileRef.current?.click()}>
-              {work.hasPoster ? "포스터 바꾸기" : "포스터 넣기"}
+              {work.hasPoster ? t("detail.posterChange") : t("detail.posterAdd")}
             </Button>
             {work.hasPoster && (
               <Button size="sm" variant="ghost" onClick={() => void after(() => mediaApi.deletePoster(work.id), () => undefined).catch((err: Error) => setError(err.message))}>
-                빼기
+                {t("detail.posterRemove")}
               </Button>
             )}
           </div>
@@ -156,10 +157,10 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
         <div className="media-detail-info">
           <h2 className="media-detail-title">{title}</h2>
           <dl className="media-titles">
-            {work.titleKo && <><dt>한</dt><dd>{work.titleKo}</dd></>}
+            {work.titleKo && <><dt>{t("detail.ko")}</dt><dd>{work.titleKo}</dd></>}
             {work.titleJa && <><dt>日</dt><dd lang="ja">{work.titleJa}</dd></>}
             {work.titleEn && <><dt>EN</dt><dd lang="en">{work.titleEn}</dd></>}
-            {work.aliases.length > 0 && <><dt>별칭</dt><dd>{work.aliases.join(", ")}</dd></>}
+            {work.aliases.length > 0 && <><dt>{t("detail.aliases")}</dt><dd>{work.aliases.join(", ")}</dd></>}
           </dl>
           <div className="media-tags">
             <span className="media-badge">{KIND_LABEL[work.kind]}</span>
@@ -171,13 +172,13 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                 </span>
               ) : null;
             })}
-            {work.tags.map((t) => (
-              <span key={t} className="media-tag">#{t}</span>
+            {work.tags.map((tag) => (
+              <span key={tag} className="media-tag">#{tag}</span>
             ))}
           </div>
           {work.memo && <p className="media-memo">{work.memo}</p>}
           <Button size="sm" onClick={() => setEditWork(true)}>
-            작품 정보 고치기
+            {t("detail.editWork")}
           </Button>
         </div>
       </header>
@@ -188,8 +189,8 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
       {/* ── 시청 (항목마다) ── */}
       <section className="media-section" aria-labelledby="media-sec-watch">
         <div className="media-section-head">
-          <h3 id="media-sec-watch" className="media-section-title">시청</h3>
-          <Button size="sm" onClick={() => setEntryEdit("new")}>+ 항목</Button>
+          <h3 id="media-sec-watch" className="media-section-title">{t("detail.watch")}</h3>
+          <Button size="sm" onClick={() => setEntryEdit("new")}>{t("detail.addEntry")}</Button>
         </div>
         <ul className="media-entries">
           {work.entries.map((e) => {
@@ -206,7 +207,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                   </div>
                   <Select
                     className="media-status-select"
-                    aria-label={`${entryName(e)} 상태`}
+                    aria-label={t("detail.statusOf", { name: entryName(e) })}
                     value={e.status}
                     disabled={busy === e.id}
                     onChange={(ev) => void quick(e.id, () => mediaApi.setStatus(e.id, ev.target.value as WatchStatus))}
@@ -214,49 +215,49 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                   />
                 </div>
                 <div className="media-entry-progress">
-                  <span>{progressText(e) || "아직 안 봄"}</span>
-                  {e.completedCount > 0 && <span className="media-done-count">완료 {e.completedCount}번</span>}
-                  {latest && latest.runNumber > 1 && <span className="media-run-count">지금 {latest.runNumber}회차</span>}
+                  <span>{progressText(e) || t("detail.notWatched")}</span>
+                  {e.completedCount > 0 && <span className="media-done-count">{t("detail.completedTimes", { count: e.completedCount })}</span>}
+                  {latest && latest.runNumber > 1 && <span className="media-run-count">{t("detail.currentRun", { n: latest.runNumber })}</span>}
                 </div>
                 <div className="media-entry-actions">
                   {canNext && (
-                    <Button variant="primary" size="sm" className="media-next-btn" loading={busy === e.id} aria-label={`${entryName(e)} 다음 화 기록`} onClick={() => void quick(e.id, () => mediaApi.next(e.id))}>
-                      +1화
+                    <Button variant="primary" size="sm" className="media-next-btn" loading={busy === e.id} aria-label={t("nextEpisodeLabel", { name: entryName(e) })} onClick={() => void quick(e.id, () => mediaApi.next(e.id))}>
+                      {t("nextEpisode")}
                     </Button>
                   )}
                   {canRewatch && (
                     <Button size="sm" loading={busy === e.id} onClick={() => void quick(e.id, () => mediaApi.rewatch(e.id))}>
-                      다시 보기
+                      {t("detail.rewatch")}
                     </Button>
                   )}
                   {e.lastAction && (
                     <Button size="sm" variant="ghost" disabled={busy === e.id} onClick={() => void quick(e.id, () => mediaApi.undo(e.id))}>
-                      되돌리기 ({e.lastAction.summary})
+                      {t("detail.undoAction", { summary: e.lastAction.summary })}
                     </Button>
                   )}
                   <Button size="sm" variant="ghost" aria-expanded={Boolean(openRuns[e.id])} onClick={() => setOpenRuns({ ...openRuns, [e.id]: !openRuns[e.id] })}>
-                    회차 {e.runs.length}
+                    {t("detail.runs", { count: e.runs.length })}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setEntryEdit(e)}>
-                    고치기
+                    {t("edit")}
                   </Button>
                 </div>
                 {openRuns[e.id] && (
                   <div className="media-runs">
-                    {e.runs.length === 0 && <p className="media-hint">아직 시청 기록이 없습니다.</p>}
+                    {e.runs.length === 0 && <p className="media-hint">{t("detail.noRuns")}</p>}
                     <ol>
                       {e.runs.map((r) => (
                         <li key={r.id} className="media-run">
-                          <span className="media-run-n">{r.runNumber}회차</span>
+                          <span className="media-run-n">{t("detail.runN", { n: r.runNumber })}</span>
                           <span className={`media-run-st rs-${r.status}`}>{RUN_STATUS_LABEL[r.status]}</span>
-                          <span>{r.lastEpisode != null ? `${r.lastEpisode}화` : "화수 미상"}</span>
+                          <span>{r.lastEpisode != null ? t("progress.ep", { ep: r.lastEpisode }) : t("progress.unknown")}</span>
                           <span className="media-run-dates">{r.startedOn ?? "?"} ~ {r.finishedOn ?? (r.status === "completed" ? "?" : "")}</span>
-                          <button type="button" className="media-link-btn" onClick={() => setRunEdit({ entry: e, run: r })}>고치기</button>
+                          <button type="button" className="media-link-btn" onClick={() => setRunEdit({ entry: e, run: r })}>{t("edit")}</button>
                         </li>
                       ))}
                     </ol>
                     <Button size="sm" variant="ghost" onClick={() => setRunEdit({ entry: e, run: null })}>
-                      + 지난 시청 기록
+                      {t("detail.addPastRun")}
                     </Button>
                   </div>
                 )}
@@ -269,18 +270,18 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
       {/* ── 후기 ── */}
       <section className="media-section" aria-labelledby="media-sec-review">
         <div className="media-section-head">
-          <h3 id="media-sec-review" className="media-section-title">후기</h3>
-          {reviewEdit === null && <Button size="sm" onClick={() => setReviewEdit("new")}>후기 쓰기</Button>}
+          <h3 id="media-sec-review" className="media-section-title">{t("detail.reviews")}</h3>
+          {reviewEdit === null && <Button size="sm" onClick={() => setReviewEdit("new")}>{t("detail.writeReview")}</Button>}
         </div>
         {reviewEdit === "new" && (
           <ReviewEditor
             review={null}
             entries={work.entries}
             onCancel={() => setReviewEdit(null)}
-            onSave={(body) => after(() => mediaApi.addReview(work.id, body), () => setReviewEdit(null), "후기를 저장했습니다.")}
+            onSave={(body) => after(() => mediaApi.addReview(work.id, body), () => setReviewEdit(null), t("detail.reviewSaved"))}
           />
         )}
-        {work.reviews.length === 0 && reviewEdit === null && <p className="media-hint">아직 후기가 없습니다.</p>}
+        {work.reviews.length === 0 && reviewEdit === null && <p className="media-hint">{t("detail.noReviews")}</p>}
         <ul className="media-reviews">
           {work.reviews.map((r) =>
             reviewEdit !== null && reviewEdit !== "new" && reviewEdit.id === r.id ? (
@@ -289,22 +290,22 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                   review={r}
                   entries={work.entries}
                   onCancel={() => setReviewEdit(null)}
-                  onSave={(body) => after(() => mediaApi.updateReview(r.id, body), () => setReviewEdit(null), "후기를 고쳤습니다.")}
+                  onSave={(body) => after(() => mediaApi.updateReview(r.id, body), () => setReviewEdit(null), t("detail.reviewUpdated"))}
                   onDelete={() => {
-                    if (!window.confirm("이 후기를 지울까요?")) return Promise.resolve();
-                    return after(() => mediaApi.deleteReview(r.id), () => setReviewEdit(null), "후기를 지웠습니다.");
+                    if (!window.confirm(t("detail.confirmDeleteReview"))) return Promise.resolve();
+                    return after(() => mediaApi.deleteReview(r.id), () => setReviewEdit(null), t("detail.reviewDeleted"));
                   }}
                 />
               </li>
             ) : (
               <li key={r.id} className="media-review">
                 <div className="media-review-meta">
-                  <span>{r.entryId && entryById.get(r.entryId) ? entryName(entryById.get(r.entryId)!) : "작품 전체"}</span>
+                  <span>{r.entryId && entryById.get(r.entryId) ? entryName(entryById.get(r.entryId)!) : t("wholeWork")}</span>
                   <span>{formatDateTime(r.updatedAt)}</span>
-                  <button type="button" className="media-link-btn" onClick={() => setReviewEdit(r)}>고치기</button>
+                  <button type="button" className="media-link-btn" onClick={() => setReviewEdit(r)}>{t("edit")}</button>
                 </div>
                 {r.body && <p className="media-review-body">{r.body}</p>}
-                {r.memo && <p className="media-review-memo">메모: {r.memo}</p>}
+                {r.memo && <p className="media-review-memo">{t("detail.memoPrefix", { memo: r.memo })}</p>}
               </li>
             ),
           )}
@@ -314,11 +315,11 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
       {/* ── 소장 ── */}
       <section className="media-section" aria-labelledby="media-sec-owned">
         <div className="media-section-head">
-          <h3 id="media-sec-owned" className="media-section-title">소장</h3>
-          <Button size="sm" onClick={() => setOwnedEdit("new")}>+ 소장</Button>
+          <h3 id="media-sec-owned" className="media-section-title">{t("detail.owned")}</h3>
+          <Button size="sm" onClick={() => setOwnedEdit("new")}>{t("detail.addOwned")}</Button>
         </div>
         {work.owned.length === 0 ? (
-          <p className="media-hint">시청과 따로 기록합니다 — 에피소드 구매·종이책·전자책·굿즈·디스크.</p>
+          <p className="media-hint">{t("detail.ownedHint")}</p>
         ) : (
           <ul className="media-rows">
             {work.owned.map((o) => (
@@ -328,10 +329,10 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                   {o.label ?? OWNED_TYPE_LABEL[o.itemType]}
                   {o.entryId && entryById.get(o.entryId) ? ` (${entryName(entryById.get(o.entryId)!)})` : ""}
                 </span>
-                <span className="media-row-qty">{o.quantity != null ? `${o.quantity}개` : "수량 미상"}</span>
-                <span className={`media-owned-flag ${o.owned ? "yes" : "no"}`}>{o.owned ? "보유" : "미보유"}</span>
+                <span className="media-row-qty">{o.quantity != null ? t("detail.quantity", { count: o.quantity }) : t("detail.quantityUnknown")}</span>
+                <span className={`media-owned-flag ${o.owned ? "yes" : "no"}`}>{o.owned ? t("detail.ownedYes") : t("detail.ownedNo")}</span>
                 {o.store && <span className="media-row-sub">{o.store}</span>}
-                <button type="button" className="media-link-btn" onClick={() => setOwnedEdit(o)}>고치기</button>
+                <button type="button" className="media-link-btn" onClick={() => setOwnedEdit(o)}>{t("edit")}</button>
               </li>
             ))}
           </ul>
@@ -341,11 +342,11 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
       {/* ── 링크 ── */}
       <section className="media-section" aria-labelledby="media-sec-links">
         <div className="media-section-head">
-          <h3 id="media-sec-links" className="media-section-title">링크</h3>
-          <Button size="sm" onClick={() => setLinkEdit("new")}>+ 링크</Button>
+          <h3 id="media-sec-links" className="media-section-title">{t("detail.links")}</h3>
+          <Button size="sm" onClick={() => setLinkEdit("new")}>{t("detail.addLink")}</Button>
         </div>
         {work.links.length === 0 ? (
-          <p className="media-hint">OTT별 시청 링크, 일반판·무삭제판 같은 버전, 원작·위키 링크.</p>
+          <p className="media-hint">{t("detail.linksHint")}</p>
         ) : (
           <ul className="media-rows">
             {work.links.map((l) => (
@@ -356,7 +357,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                 </a>
                 {l.version && <span className="media-row-sub">{l.version}</span>}
                 {l.entryId && entryById.get(l.entryId) && <span className="media-row-sub">{entryName(entryById.get(l.entryId)!)}</span>}
-                <button type="button" className="media-link-btn" onClick={() => setLinkEdit(l)}>고치기</button>
+                <button type="button" className="media-link-btn" onClick={() => setLinkEdit(l)}>{t("edit")}</button>
               </li>
             ))}
           </ul>
@@ -368,11 +369,11 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
           variant="danger"
           size="sm"
           onClick={() => {
-            if (!window.confirm(`"${title}"을(를) 지울까요? 항목·시청 기록·후기·소장·링크·포스터가 모두 지워집니다.`)) return;
+            if (!window.confirm(t("detail.confirmDeleteWork", { title }))) return;
             void mediaApi.deleteWork(work.id).then(onBack, (err: Error) => setError(err.message));
           }}
         >
-          작품 지우기
+          {t("detail.deleteWork")}
         </Button>
       </div>
 
@@ -386,7 +387,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
         onSaved={(w) => {
           setWork(w);
           setEditWork(false);
-          setNotice("작품 정보를 고쳤습니다.");
+          setNotice(t("detail.workUpdated"));
         }}
       />
       <EntryFormModal
@@ -399,8 +400,8 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
         onDelete={
           entryEdit && entryEdit !== "new"
             ? () => {
-                if (!window.confirm(`${entryName(entryEdit)}을(를) 지울까요? 이 항목의 회차 기록도 지워집니다.`)) return Promise.resolve();
-                return after(() => mediaApi.deleteEntry(entryEdit.id), () => setEntryEdit(null), "항목을 지웠습니다.");
+                if (!window.confirm(t("detail.confirmDeleteEntry", { name: entryName(entryEdit) }))) return Promise.resolve();
+                return after(() => mediaApi.deleteEntry(entryEdit.id), () => setEntryEdit(null), t("detail.entryDeleted"));
               }
             : undefined
         }
@@ -416,8 +417,8 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
           runEdit?.run
             ? () => {
                 const r = runEdit.run!;
-                if (!window.confirm(`${r.runNumber}회차 기록을 지울까요? 지우면 되살릴 수 없습니다.`)) return Promise.resolve();
-                return after(() => mediaApi.deleteRun(r.id), () => setRunEdit(null), "회차 기록을 지웠습니다.");
+                if (!window.confirm(t("detail.confirmDeleteRun", { n: r.runNumber }))) return Promise.resolve();
+                return after(() => mediaApi.deleteRun(r.id), () => setRunEdit(null), t("detail.runDeleted"));
               }
             : undefined
         }
@@ -469,7 +470,7 @@ function ReviewEditor({
 
   const save = async () => {
     if (!body.trim() && !memo.trim()) {
-      setError("후기나 메모를 적어 주세요.");
+      setError(t("detail.reviewEmpty"));
       return;
     }
     setSaving(true);
@@ -487,24 +488,24 @@ function ReviewEditor({
     <div className="media-review-editor">
       {error && <Alert variant="error">{error}</Alert>}
       <Select
-        aria-label="후기 대상"
+        aria-label={t("detail.reviewTarget")}
         value={entryId}
         onChange={(e) => setEntryId(e.target.value)}
-        options={[{ value: "", label: "작품 전체" }, ...entries.map((e) => ({ value: e.id, label: entryName(e) }))]}
+        options={[{ value: "", label: t("wholeWork") }, ...entries.map((e) => ({ value: e.id, label: entryName(e) }))]}
       />
-      <Textarea aria-label="후기" placeholder="자유롭게 적어 주세요" rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
-      <Textarea aria-label="메모" placeholder="메모 (선택)" rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} />
+      <Textarea aria-label={t("detail.review")} placeholder={t("detail.reviewPlaceholder")} rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
+      <Textarea aria-label={t("form.memo")} placeholder={t("detail.memoPlaceholder")} rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} />
       <div className="media-editor-actions">
         {onDelete && (
           <Button variant="danger" size="sm" disabled={saving} onClick={() => void onDelete()}>
-            지우기
+            {t("delete")}
           </Button>
         )}
         <Button variant="ghost" size="sm" onClick={onCancel}>
-          취소
+          {t("cancel")}
         </Button>
         <Button variant="primary" size="sm" loading={saving} onClick={() => void save()}>
-          저장
+          {t("save")}
         </Button>
       </div>
     </div>
