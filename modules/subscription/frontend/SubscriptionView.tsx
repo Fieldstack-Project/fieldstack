@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import "./subscription.css";
 
 import {
@@ -14,6 +15,7 @@ import {
   Textarea,
 } from "@fieldstack/controls";
 import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiFetch";
+import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
 import {
   effectiveCurrency,
@@ -24,6 +26,7 @@ import {
   useDisplayPrefs,
 } from "../../../apps/web/src/lib/displayPrefs";
 
+import { t } from "./i18n";
 import { ConfirmPaymentModal, PaymentCalendar, PendingPayments, type PaymentOccurrence } from "./PaymentsPanel";
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
@@ -136,33 +139,23 @@ const CURRENCY_OPTIONS = [
   { value: "GBP", label: "GBP (£)" },
 ];
 
-const BILLING_CYCLE_OPTIONS = [
-  { value: "monthly", label: "월간" },
-  { value: "yearly",  label: "연간" },
+const billingCycleOptions = () => [
+  { value: "monthly", label: t("cycle.monthly") },
+  { value: "yearly", label: t("cycle.yearly") },
 ];
 
-const EVENT_TYPE_OPTIONS = [
-  { value: "price_change", label: "가격 변경" },
-  { value: "cancelled",    label: "구독 해지" },
-  { value: "resumed",      label: "구독 재개" },
-  { value: "plan_change",  label: "플랜 변경" },
-  { value: "memo",         label: "메모/기록" },
+const EVENT_TYPES: HistoryEventType[] = ["price_change", "cancelled", "resumed", "plan_change", "memo"];
+const eventTypeOptions = () => EVENT_TYPES.map((value) => ({ value, label: EVENT_TYPE_LABELS[value] }));
+
+// 값은 저장되는 문장이라 그대로 두고(예전 기록과 맞춤), 화면 이름만 번역한다
+const priceChangeReasonOptions = () => [
+  { value: "", label: t("reason.none") },
+  { value: "가격 인상", label: t("reason.priceIncrease") },
+  { value: "프로모션 종료", label: t("reason.promoEnded") },
+  { value: "기타", label: t("reason.other") },
 ];
 
-const PRICE_CHANGE_REASON_OPTIONS = [
-  { value: "",               label: "선택 안 함" },
-  { value: "가격 인상",     label: "가격 인상" },
-  { value: "프로모션 종료", label: "프로모션 종료" },
-  { value: "기타",           label: "기타" },
-];
-
-const EVENT_TYPE_LABELS: Record<HistoryEventType, string> = {
-  price_change: "가격 변경",
-  cancelled:    "구독 해지",
-  resumed:      "구독 재개",
-  plan_change:  "플랜 변경",
-  memo:         "메모/기록",
-};
+const EVENT_TYPE_LABELS: Record<HistoryEventType, string> = translatedLabels(t, "event", ["price_change", "cancelled", "resumed", "plan_change", "memo"]);
 
 const EVENT_TYPE_DOT_CLASS: Record<HistoryEventType, string> = {
   price_change: "dot-price",
@@ -172,7 +165,7 @@ const EVENT_TYPE_DOT_CLASS: Record<HistoryEventType, string> = {
   memo:         "dot-memo",
 };
 
-const CYCLE_LABELS: Record<BillingCycle, string> = { monthly: "월간", yearly: "연간" };
+const CYCLE_LABELS: Record<BillingCycle, string> = translatedLabels(t, "cycle", ["monthly", "yearly"]);
 
 // 구독 금액은 자기 통화로 표시 (환산 없음). 숫자 형식은 개인 설정 언어를 따른다.
 function formatAmount(amount: number, currency: Currency): string {
@@ -183,16 +176,17 @@ const TIMEZONE_CHOICES = ["Asia/Seoul", "Asia/Tokyo", "UTC", "Europe/London", "E
 
 function timezoneOptions(current: string) {
   const list = current && !TIMEZONE_CHOICES.includes(current) ? [current, ...TIMEZONE_CHOICES] : TIMEZONE_CHOICES;
-  return [{ value: "", label: "내 시간대 따름 (개인 설정)" }, ...list.map((z) => ({ value: z, label: z }))];
+  return [{ value: "", label: t("timezone.followMine") }, ...list.map((z) => ({ value: z, label: z }))];
 }
 
 function formatDuration(days: number): string {
   const years = Math.floor(days / 365);
   const months = Math.floor((days % 365) / 30);
-  if (years > 0 && months > 0) return `${years}년 ${months}개월 (${formatNumber(days)}일)`;
-  if (years > 0) return `${years}년 (${formatNumber(days)}일)`;
-  if (months > 0) return `${months}개월 (${formatNumber(days)}일)`;
-  return `${formatNumber(days)}일`;
+  const d = formatNumber(days);
+  if (years > 0 && months > 0) return t("duration.ym", { years, months, days: d });
+  if (years > 0) return t("duration.y", { years, days: d });
+  if (months > 0) return t("duration.m", { months, days: d });
+  return t("duration.d", { days: d });
 }
 
 // 날짜끼리 비교 (YYYY-MM-DD, 개인 설정 시간대의 오늘 기준)
@@ -243,6 +237,8 @@ function emptyHistoryForm() {
 // ── SubscriptionView ───────────────────────────────────────────────
 
 export function SubscriptionView() {
+  // 언어를 바꾸면 모듈 화면 전체를 다시 그린다 (문구는 ./i18n의 t)
+  useTranslation("subscription");
   // 표시 설정(언어·시간대·통화)이 바뀌면 다시 그린다
   const displayCurrency = effectiveCurrency(useDisplayPrefs());
   const [subs, setSubs] = useState<Subscription[]>([]);
@@ -301,7 +297,7 @@ export function SubscriptionView() {
       setPending(pendingData ?? []);
       setCalendarKey((k) => k + 1);
     } catch {
-      setError("데이터를 불러오지 못했습니다.");
+      setError(t("loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -373,7 +369,7 @@ export function SubscriptionView() {
     setImportResult(null);
     if (/\.xls$/i.test(file.name)) {
       setImportFile(null);
-      setImportResult("오류: 예전 엑셀 형식(.xls)은 지원하지 않습니다. 엑셀에서 .xlsx(Excel 통합 문서)나 CSV로 저장한 뒤 올려 주세요.");
+      setImportResult(`${t("import.errorPrefix")} ${t("import.xlsUnsupported")}`);
       return;
     }
     setImportLoading(true);
@@ -390,7 +386,7 @@ export function SubscriptionView() {
       });
       const json = await res.json() as { success: boolean; data?: ImportPreview; error?: string };
       if (json.success && json.data) setImportPreview(json.data);
-      else setImportResult(`오류: ${json.error ?? "파일을 읽지 못했습니다."}`);
+      else setImportResult(`${t("import.errorPrefix")} ${json.error ?? t("import.readFailed")}`);
     } finally {
       setImportLoading(false);
     }
@@ -412,12 +408,12 @@ export function SubscriptionView() {
       });
       const json = await res.json() as { success: boolean; data?: { imported: number; skipped: number }; error?: string };
       if (json.success && json.data) {
-        setImportResult(`${json.data.imported}개 가져오기 완료${json.data.skipped > 0 ? ` (${json.data.skipped}개 건너뜀)` : ""}`);
+        setImportResult(`${t("import.done", { count: json.data.imported })}${json.data.skipped > 0 ? ` ${t("import.skipped", { count: json.data.skipped })}` : ""}`);
         setImportPreview(null);
         setImportFile(null);
         await loadAll();
       } else {
-        setImportResult(`오류: ${json.error ?? "알 수 없는 오류"}`);
+        setImportResult(`${t("import.errorPrefix")} ${json.error ?? t("import.unknownError")}`);
       }
     } finally {
       setImportLoading(false);
@@ -433,11 +429,11 @@ export function SubscriptionView() {
   }
 
   async function handleAdd() {
-    if (!form.serviceName.trim()) { setFormError("서비스명을 입력해주세요."); return; }
+    if (!form.serviceName.trim()) { setFormError(t("form.needService")); return; }
     const amount = parseFloat(form.currentAmount);
-    if (isNaN(amount) || amount < 0) { setFormError("금액을 올바르게 입력해주세요."); return; }
+    if (isNaN(amount) || amount < 0) { setFormError(t("form.amountInvalid")); return; }
     const day = parseInt(form.billingDay);
-    if (isNaN(day) || day < 1 || day > 31) { setFormError("결제일은 1~31 사이여야 합니다."); return; }
+    if (isNaN(day) || day < 1 || day > 31) { setFormError(t("form.dayInvalid")); return; }
 
     setSaving(true);
     setFormError(null);
@@ -459,7 +455,7 @@ export function SubscriptionView() {
       setAddOpen(false);
       await loadAll();
     } catch {
-      setFormError("저장 중 오류가 발생했습니다.");
+      setFormError(t("form.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -487,7 +483,7 @@ export function SubscriptionView() {
   async function handleEdit() {
     if (!selected) return;
     const day = parseInt(form.billingDay);
-    if (isNaN(day) || day < 1 || day > 31) { setFormError("결제일은 1~31 사이여야 합니다."); return; }
+    if (isNaN(day) || day < 1 || day > 31) { setFormError(t("form.dayInvalid")); return; }
 
     setSaving(true);
     setFormError(null);
@@ -509,7 +505,7 @@ export function SubscriptionView() {
       const updated = await apiCall<Subscription>(`/api/subscription/services/${selected.id}`);
       if (updated) setSelected(updated);
     } catch {
-      setFormError("저장 중 오류가 발생했습니다.");
+      setFormError(t("form.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -558,7 +554,7 @@ export function SubscriptionView() {
 
     if (isAmountEvent) {
       const amount = parseFloat(historyForm.amount);
-      if (isNaN(amount) || amount < 0) { setFormError("금액을 올바르게 입력해주세요."); return; }
+      if (isNaN(amount) || amount < 0) { setFormError(t("form.amountInvalid")); return; }
     }
 
     setSaving(true);
@@ -580,7 +576,7 @@ export function SubscriptionView() {
       await loadAll();
       await loadDetail(selected);
     } catch {
-      setFormError("저장 중 오류가 발생했습니다.");
+      setFormError(t("form.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -606,7 +602,7 @@ export function SubscriptionView() {
   if (loading) {
     return (
       <section className="panel">
-        <div className="sub-header"><h2>정기 구독</h2></div>
+        <div className="sub-header"><h2>{t("title")}</h2></div>
         <div className="sub-summary-row">
           {[1,2,3].map((i) => <Skeleton key={i} variant="rect" height={80} />)}
         </div>
@@ -621,10 +617,10 @@ export function SubscriptionView() {
     <>
       <section className="panel">
         <div className="sub-header">
-          <h2>정기 구독</h2>
+          <h2>{t("title")}</h2>
           <div style={{ display: "flex", gap: "0.5rem" }}>
-            <Button variant="ghost" size="sm" onClick={openImport}>가져오기</Button>
-            <Button variant="primary" size="sm" onClick={openAdd}>+ 구독 추가</Button>
+            <Button variant="ghost" size="sm" onClick={openImport}>{t("import.button")}</Button>
+            <Button variant="primary" size="sm" onClick={openAdd}>{t("add")}</Button>
           </div>
         </div>
 
@@ -637,30 +633,30 @@ export function SubscriptionView() {
         {summary && (
           <div className="sub-summary-row">
             <div className="sub-stat-card">
-              <div className="stat-label">월간 구독료</div>
+              <div className="stat-label">{t("summary.monthly")}</div>
               <div className="stat-value">{formatMoney(summary.totalMonthly, summary.currency)}</div>
-              <div className="stat-sub">연간 {formatMoney(summary.totalYearly, summary.currency)}</div>
+              <div className="stat-sub">{t("summary.yearly", { amount: formatMoney(summary.totalYearly, summary.currency) })}</div>
               {summary.byCurrency
                 .filter((b) => b.currency !== summary.currency && b.converted !== null)
                 .map((b) => (
                   <div key={b.currency} className="stat-sub stat-rate">
                     {formatMoney(b.monthly, b.currency)} → {formatMoney(b.converted ?? 0, summary.currency)}
-                    {b.rateDate && ` (${b.rateDate} 환율)`}
+                    {b.rateDate && ` ${t("summary.rateOn", { date: b.rateDate })}`}
                   </div>
                 ))}
               {summary.unconverted.map((u) => (
                 <div key={u.currency} className="stat-sub stat-warn">
-                  {formatMoney(u.monthly, u.currency)} 환산 못 함 (합계 제외)
+                  {t("summary.unconverted", { amount: formatMoney(u.monthly, u.currency) })}
                 </div>
               ))}
             </div>
             <div className="sub-stat-card">
-              <div className="stat-label">활성 구독</div>
-              <div className="stat-value">{summary.activeCount}개</div>
-              <div className="stat-sub">비활성 {summary.inactiveCount}개</div>
+              <div className="stat-label">{t("summary.active")}</div>
+              <div className="stat-value">{t("count", { count: summary.activeCount })}</div>
+              <div className="stat-sub">{t("summary.inactive", { count: summary.inactiveCount })}</div>
             </div>
             <div className="sub-stat-card">
-              <div className="stat-label">다음 결제일</div>
+              <div className="stat-label">{t("nextPayment")}</div>
               <div className="stat-value">
                 {summary.nextPaymentDate ? `D-${daysUntil(summary.nextPaymentDate)}` : "—"}
               </div>
@@ -680,8 +676,8 @@ export function SubscriptionView() {
         <PendingPayments items={pending} onOpen={setPaying} />
 
         <div className="sub-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === "list"} className={tab === "list" ? "active" : ""} onClick={() => setTab("list")}>구독 목록</button>
-          <button type="button" role="tab" aria-selected={tab === "calendar"} className={tab === "calendar" ? "active" : ""} onClick={() => setTab("calendar")}>결제 캘린더</button>
+          <button type="button" role="tab" aria-selected={tab === "list"} className={tab === "list" ? "active" : ""} onClick={() => setTab("list")}>{t("tabs.list")}</button>
+          <button type="button" role="tab" aria-selected={tab === "calendar"} className={tab === "calendar" ? "active" : ""} onClick={() => setTab("calendar")}>{t("tabs.calendar")}</button>
         </div>
 
         {tab === "calendar" ? (
@@ -689,8 +685,8 @@ export function SubscriptionView() {
         ) : subs.length === 0 ? (
           <EmptyState
             icon="💳"
-            title="구독 서비스가 없습니다"
-            description="+ 구독 추가 버튼으로 첫 구독을 등록해보세요."
+            title={t("empty.title")}
+            description={t("empty.desc")}
           />
         ) : (
           <div className="sub-grid">
@@ -705,7 +701,7 @@ export function SubscriptionView() {
                   <div className="sub-card-top">
                     <span className="sub-card-name">{sub.serviceName}</span>
                     <span className={`sub-badge ${sub.isActive ? "active" : "inactive"}`}>
-                      {sub.isActive ? "활성" : "비활성"}
+                      {sub.isActive ? t("active") : t("inactive")}
                     </span>
                   </div>
                   <div className="sub-card-amount">
@@ -717,7 +713,7 @@ export function SubscriptionView() {
                   <div className="sub-card-meta">
                     {sub.category && <span>{sub.category}</span>}
                     <span className={days <= 3 ? "next-date" : ""}>
-                      다음 결제일: {formatDate(sub.nextPaymentDate)} {sub.isActive ? `(D-${days})` : ""}
+                      {t("nextPaymentOn", { date: formatDate(sub.nextPaymentDate) })} {sub.isActive ? `(D-${days})` : ""}
                     </span>
                   </div>
                 </div>
@@ -738,42 +734,42 @@ export function SubscriptionView() {
                   className={`sub-badge ${selected.isActive ? "active" : "inactive"}`}
                   style={{ marginTop: 4, display: "inline-block" }}
                 >
-                  {selected.isActive ? "활성" : "비활성"}
+                  {selected.isActive ? t("active") : t("inactive")}
                 </span>
               </div>
               <div className="sub-detail-header-actions">
-                <Button size="sm" variant="ghost" onClick={openHistory}>+ 히스토리</Button>
-                <Button size="sm" variant="ghost" onClick={openEdit}>수정</Button>
+                <Button size="sm" variant="ghost" onClick={openHistory}>{t("history.add")}</Button>
+                <Button size="sm" variant="ghost" onClick={openEdit}>{t("edit")}</Button>
                 <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>✕</Button>
               </div>
             </div>
 
             <div className="sub-detail-body">
               <div className="sub-detail-section">
-                <h4>기본 정보</h4>
+                <h4>{t("detail.basic")}</h4>
                 <div className="sub-detail-grid">
                   <div className="sub-detail-item">
-                    <div className="di-label">현재 금액</div>
+                    <div className="di-label">{t("detail.currentAmount")}</div>
                     <div className="di-value">{formatAmount(selected.currentAmount, selected.currency)}</div>
                   </div>
                   <div className="sub-detail-item">
-                    <div className="di-label">결제 주기</div>
-                    <div className="di-value">{CYCLE_LABELS[selected.billingCycle]} · 매 {selected.billingDay}일</div>
+                    <div className="di-label">{t("form.cycle")}</div>
+                    <div className="di-value">{CYCLE_LABELS[selected.billingCycle]} · {t("detail.everyDay", { day: selected.billingDay })}</div>
                   </div>
                   <div className="sub-detail-item">
-                    <div className="di-label">다음 결제일</div>
+                    <div className="di-label">{t("nextPayment")}</div>
                     <div className="di-value">{formatDate(selected.nextPaymentDate)}</div>
                   </div>
                   <div className="sub-detail-item">
-                    <div className="di-label">구독 시작일</div>
+                    <div className="di-label">{t("form.startedAt")}</div>
                     <div className="di-value">{formatDate(selected.startedAt)}</div>
                   </div>
                   <div className="sub-detail-item">
-                    <div className="di-label">결제 시간대</div>
-                    <div className="di-value">{selected.billingTimezone ?? "내 시간대 따름"}</div>
+                    <div className="di-label">{t("form.timezone")}</div>
+                    <div className="di-value">{selected.billingTimezone ?? t("timezone.followMineShort")}</div>
                   </div>
                   <div className="sub-detail-item">
-                    <div className="di-label">카테고리</div>
+                    <div className="di-label">{t("form.category")}</div>
                     <div className="di-value">{selected.category ?? "—"}</div>
                   </div>
                   {selected.url && (
@@ -789,7 +785,7 @@ export function SubscriptionView() {
                   )}
                   {selected.description && (
                     <div className="sub-detail-item" style={{ gridColumn: "1 / -1" }}>
-                      <div className="di-label">비고</div>
+                      <div className="di-label">{t("detail.description")}</div>
                       <div className="di-value" style={{ whiteSpace: "pre-wrap" }}>
                         {selected.description}
                       </div>
@@ -801,53 +797,53 @@ export function SubscriptionView() {
               <div className="sub-divider" />
 
               <div className="sub-detail-section">
-                <h4>누적 통계</h4>
+                <h4>{t("detail.cumulative")}</h4>
                 {detailLoading ? (
                   <Skeleton variant="rect" height={100} />
                 ) : cumulative ? (
                   <div className="sub-cumulative-grid">
                     <div className="sub-cumul-item">
-                      <div className="ci-label">전체 누적</div>
+                      <div className="ci-label">{t("detail.totalCumulative")}</div>
                       <div className="ci-value">{formatAmount(cumulative.totalPaid, cumulative.currency)}</div>
                     </div>
                     <div className="sub-cumul-item">
-                      <div className="ci-label">현재 가격 누적</div>
+                      <div className="ci-label">{t("detail.currentPriceCumulative")}</div>
                       <div className="ci-value">{formatAmount(cumulative.currentPricePaid, cumulative.currency)}</div>
                     </div>
                     <div className="sub-cumul-item">
-                      <div className="ci-label">월 평균</div>
+                      <div className="ci-label">{t("detail.monthlyAverage")}</div>
                       <div className="ci-value">{formatAmount(cumulative.averageMonthly, cumulative.currency)}</div>
                     </div>
                     <div className="sub-cumul-item">
-                      <div className="ci-label">사용 기간</div>
+                      <div className="ci-label">{t("detail.duration")}</div>
                       <div className="ci-value">{formatDuration(cumulative.activeDays ?? cumulative.daysSinceStart)}</div>
                     </div>
                     <div className="sub-cumul-item" style={{ gridColumn: "1 / -1" }}>
-                      <div className="ci-label">일정상 결제 {cumulative.expectedCount}회 · 결제됨으로 확인 {cumulative.confirmedCount}회</div>
+                      <div className="ci-label">{t("detail.paymentCounts", { expected: cumulative.expectedCount, confirmed: cumulative.confirmedCount })}</div>
                       <div className="ci-value" style={{ fontSize: "0.9rem" }}>
                         {cumulative.confirmedByCurrency.length === 0
-                          ? "확인된 결제 없음"
+                          ? t("detail.noConfirmed")
                           : cumulative.confirmedByCurrency.map((c) => formatMoney(c.amount, c.currency)).join(" + ")}
                       </div>
                       <div className="ci-label" style={{ marginTop: 4 }}>
-                        위 누적은 일정으로 계산한 예상 금액입니다 (해지 기간 제외, 가격 이력 반영)
-                        {cumulative.mixedCurrencies && " · 통화가 섞여 있어 구독 통화 금액만 더함"}
+                        {t("detail.cumulativeNote")}
+                        {cumulative.mixedCurrencies && ` · ${t("detail.mixedCurrencies")}`}
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <span style={{ fontSize: "0.82rem", color: "var(--text-faint)" }}>데이터 없음</span>
+                  <span style={{ fontSize: "0.82rem", color: "var(--text-faint)" }}>{t("detail.noData")}</span>
                 )}
               </div>
 
               <div className="sub-divider" />
 
               <div className="sub-detail-section">
-                <h4>히스토리</h4>
+                <h4>{t("history.title")}</h4>
                 {detailLoading ? (
                   <Skeleton variant="rect" height={80} />
                 ) : history.length === 0 ? (
-                  <span style={{ fontSize: "0.82rem", color: "var(--text-faint)" }}>히스토리 없음</span>
+                  <span style={{ fontSize: "0.82rem", color: "var(--text-faint)" }}>{t("history.empty")}</span>
                 ) : (
                   <div className="sub-history-timeline">
                     {[...history].reverse().map((h) => (
@@ -858,14 +854,14 @@ export function SubscriptionView() {
                           {h.amount !== null && h.currency !== null && (
                             <div className="sub-history-amount">{formatAmount(h.amount, h.currency)}</div>
                           )}
-                          <div className="sub-history-date">적용일: {formatDate(h.effectiveDate)}</div>
+                          <div className="sub-history-date">{t("history.effectiveOn", { date: formatDate(h.effectiveDate) })}</div>
                           {h.reason && <div className="sub-history-reason">{h.reason}</div>}
                           {h.note && <div className="sub-history-reason">{h.note}</div>}
                         </div>
                         <button
                           className="sub-note-del-btn"
                           onClick={() => void handleDeleteHistory(h.id)}
-                          title="삭제"
+                          title={t("delete")}
                         >
                           ✕
                         </button>
@@ -878,12 +874,12 @@ export function SubscriptionView() {
               <div className="sub-divider" />
 
               <div className="sub-detail-section">
-                <h4>비고/메모</h4>
+                <h4>{t("notes.title")}</h4>
                 <div className="sub-notes-table">
                   <div className="sub-note-input-row">
                     <input
                       className="sub-note-input"
-                      placeholder="메모 입력 후 Enter 또는 추가 클릭"
+                      placeholder={t("notes.placeholder")}
                       value={noteInput}
                       onChange={(e) => setNoteInput(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void handleAddNote(); }}}
@@ -894,13 +890,13 @@ export function SubscriptionView() {
                       onClick={() => void handleAddNote()}
                       disabled={noteSaving || !noteInput.trim()}
                     >
-                      추가
+                      {t("notes.add")}
                     </button>
                   </div>
                   {detailLoading ? (
                     <Skeleton variant="rect" height={60} />
                   ) : notes.length === 0 ? (
-                    <div className="sub-note-empty">메모가 없습니다.</div>
+                    <div className="sub-note-empty">{t("notes.empty")}</div>
                   ) : (
                     <table className="sub-note-list">
                       <tbody>
@@ -914,7 +910,7 @@ export function SubscriptionView() {
                               <button
                                 className="sub-note-del-btn"
                                 onClick={() => void handleDeleteNote(n.id)}
-                                title="삭제"
+                                title={t("delete")}
                               >
                                 ✕
                               </button>
@@ -931,7 +927,7 @@ export function SubscriptionView() {
 
               <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", padding: "1rem 0 0" }}>
                 <Button size="sm" variant="ghost" onClick={() => void handleToggleActive()}>
-                  {selected.isActive ? "구독 해지" : "구독 재개"}
+                  {selected.isActive ? EVENT_TYPE_LABELS.cancelled : EVENT_TYPE_LABELS.resumed}
                 </Button>
                 <Button
                   size="sm"
@@ -939,7 +935,7 @@ export function SubscriptionView() {
                   style={{ color: "var(--err)" }}
                   onClick={() => setDeleteOpen(true)}
                 >
-                  삭제
+                  {t("delete")}
                 </Button>
               </div>
             </div>
@@ -951,13 +947,13 @@ export function SubscriptionView() {
       <Modal
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        title="구독 추가"
+        title={t("form.addTitle")}
         size="md"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setAddOpen(false)} disabled={saving}>취소</Button>
+            <Button variant="ghost" onClick={() => setAddOpen(false)} disabled={saving}>{t("cancel")}</Button>
             <Button variant="primary" onClick={() => void handleAdd()} disabled={saving}>
-              {saving ? <Spinner size="sm" /> : "저장"}
+              {saving ? <Spinner size="sm" /> : t("save")}
             </Button>
           </>
         }
@@ -969,13 +965,13 @@ export function SubscriptionView() {
       <Modal
         open={editOpen}
         onClose={() => setEditOpen(false)}
-        title="구독 수정"
+        title={t("form.editTitle")}
         size="md"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setEditOpen(false)} disabled={saving}>취소</Button>
+            <Button variant="ghost" onClick={() => setEditOpen(false)} disabled={saving}>{t("cancel")}</Button>
             <Button variant="primary" onClick={() => void handleEdit()} disabled={saving}>
-              {saving ? <Spinner size="sm" /> : "저장"}
+              {saving ? <Spinner size="sm" /> : t("save")}
             </Button>
           </>
         }
@@ -987,22 +983,22 @@ export function SubscriptionView() {
       <Modal
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        title="히스토리 추가"
+        title={t("history.addTitle")}
         size="sm"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setHistoryOpen(false)} disabled={saving}>취소</Button>
+            <Button variant="ghost" onClick={() => setHistoryOpen(false)} disabled={saving}>{t("cancel")}</Button>
             <Button variant="primary" onClick={() => void handleAddHistory()} disabled={saving}>
-              {saving ? <Spinner size="sm" /> : "저장"}
+              {saving ? <Spinner size="sm" /> : t("save")}
             </Button>
           </>
         }
       >
         <div className="sub-form">
           {formError && <Alert variant="error">{formError}</Alert>}
-          <FormField label="이벤트 유형" required>
+          <FormField label={t("history.eventType")} required>
             <Select
-              options={EVENT_TYPE_OPTIONS}
+              options={eventTypeOptions()}
               value={historyForm.eventType}
               onChange={(e) => setHistoryForm((p) => ({
                 ...p,
@@ -1010,7 +1006,7 @@ export function SubscriptionView() {
               }))}
             />
           </FormField>
-          <FormField label="적용일" required>
+          <FormField label={t("history.effectiveDate")} required>
             <Input
               type="date"
               value={historyForm.effectiveDate}
@@ -1019,7 +1015,7 @@ export function SubscriptionView() {
           </FormField>
           {(historyForm.eventType === "price_change" || historyForm.eventType === "plan_change") && (
             <div className="sub-form-row">
-              <FormField label="금액" required>
+              <FormField label={t("form.amount")} required>
                 <Input
                   type="number"
                   min={0}
@@ -1028,7 +1024,7 @@ export function SubscriptionView() {
                   onChange={(e) => setHistoryForm((p) => ({ ...p, amount: e.target.value }))}
                 />
               </FormField>
-              <FormField label="통화">
+              <FormField label={t("form.currency")}>
                 <Select
                   options={CURRENCY_OPTIONS}
                   value={historyForm.currency}
@@ -1038,20 +1034,20 @@ export function SubscriptionView() {
             </div>
           )}
           {historyForm.eventType === "price_change" && (
-            <FormField label="변경 사유">
+            <FormField label={t("history.reason")}>
               <Select
-                options={PRICE_CHANGE_REASON_OPTIONS}
+                options={priceChangeReasonOptions()}
                 value={historyForm.reason}
                 onChange={(e) => setHistoryForm((p) => ({ ...p, reason: e.target.value }))}
               />
             </FormField>
           )}
-          <FormField label="메모">
+          <FormField label={t("history.note")}>
             <Textarea
               rows={2}
               value={historyForm.note}
               onChange={(e) => setHistoryForm((p) => ({ ...p, note: e.target.value }))}
-              placeholder="추가 메모 (선택)"
+              placeholder={t("history.notePlaceholder")}
             />
           </FormField>
         </div>
@@ -1061,25 +1057,24 @@ export function SubscriptionView() {
       <Modal
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        title="구독 삭제"
+        title={t("deleteTitle")}
         size="sm"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={saving}>취소</Button>
+            <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={saving}>{t("cancel")}</Button>
             <Button
               variant="primary"
               style={{ background: "var(--err)", borderColor: "var(--err)" }}
               onClick={() => void handleDelete()}
               disabled={saving}
             >
-              {saving ? <Spinner size="sm" /> : "삭제"}
+              {saving ? <Spinner size="sm" /> : t("delete")}
             </Button>
           </>
         }
       >
         <p style={{ color: "var(--text-muted)", margin: 0 }}>
-          <strong style={{ color: "var(--text)" }}>{selected?.serviceName}</strong> 구독을 삭제하면
-          히스토리도 함께 삭제됩니다. 계속하시겠습니까?
+          <strong style={{ color: "var(--text)" }}>{selected?.serviceName}</strong> {t("deleteBody")}
         </p>
       </Modal>
 
@@ -1098,14 +1093,14 @@ export function SubscriptionView() {
       <Modal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        title="구독 가져오기"
+        title={t("import.title")}
         size="md"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setImportOpen(false)} disabled={importLoading}>닫기</Button>
+            <Button variant="ghost" onClick={() => setImportOpen(false)} disabled={importLoading}>{t("close")}</Button>
             {importPreview && importPreview.rows.length > 0 && (
               <Button variant="primary" onClick={() => void handleImportCommit()} disabled={importLoading}>
-                {importLoading ? <Spinner size="sm" /> : `${importPreview.rows.length}개 가져오기`}
+                {importLoading ? <Spinner size="sm" /> : t("import.commit", { count: importPreview.rows.length })}
               </Button>
             )}
           </>
@@ -1113,8 +1108,8 @@ export function SubscriptionView() {
       >
         <div className="sub-form">
           <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", margin: "0 0 0.75rem" }}>
-            CSV, XLSX 파일을 업로드하세요. (예전 .xls 파일은 엑셀에서 .xlsx로 저장한 뒤 올려 주세요)<br />
-            필수 컬럼: <strong>서비스명</strong>, <strong>금액</strong>, <strong>결제일</strong> (1~31)
+            {t("import.help")}<br />
+            {t("import.requiredColumns")} <strong>{t("import.colService")}</strong>, <strong>{t("import.colAmount")}</strong>, <strong>{t("import.colDay")}</strong> (1~31)
           </p>
           <input
             type="file"
@@ -1134,7 +1129,7 @@ export function SubscriptionView() {
           )}
 
           {importResult && (
-            <Alert variant={importResult.startsWith("오류") ? "error" : "success"}>
+            <Alert variant={importResult.startsWith(t("import.errorPrefix")) ? "error" : "success"}>
               {importResult}
             </Alert>
           )}
@@ -1144,9 +1139,9 @@ export function SubscriptionView() {
               {importPreview.errors.length > 0 && (
                 <div style={{ marginBottom: "0.75rem" }}>
                   <Alert variant="error">
-                    {importPreview.errors.length}개 행 오류:&nbsp;
-                    {importPreview.errors.slice(0, 3).map((e) => `${e.row}행 — ${e.message}`).join(", ")}
-                    {importPreview.errors.length > 3 ? ` 외 ${importPreview.errors.length - 3}개` : ""}
+                    {t("import.rowErrors", { count: importPreview.errors.length })}&nbsp;
+                    {importPreview.errors.slice(0, 3).map((e) => t("import.rowError", { row: e.row, message: e.message })).join(", ")}
+                    {importPreview.errors.length > 3 ? ` ${t("import.andMore", { count: importPreview.errors.length - 3 })}` : ""}
                   </Alert>
                 </div>
               )}
@@ -1155,12 +1150,12 @@ export function SubscriptionView() {
                   <table style={{ width: "100%", fontSize: "0.8rem", borderCollapse: "collapse" }}>
                     <thead>
                       <tr style={{ borderBottom: "1px solid var(--border)" }}>
-                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>서비스명</th>
-                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "right", color: "var(--text-muted)" }}>금액</th>
-                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>통화</th>
-                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>주기</th>
-                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>결제일</th>
-                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>시작일</th>
+                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>{t("form.service")}</th>
+                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "right", color: "var(--text-muted)" }}>{t("form.amount")}</th>
+                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>{t("form.currency")}</th>
+                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>{t("import.colCycle")}</th>
+                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>{t("form.day")}</th>
+                        <th style={{ padding: "0.3rem 0.5rem", textAlign: "left", color: "var(--text-muted)" }}>{t("import.colStart")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1169,8 +1164,8 @@ export function SubscriptionView() {
                           <td style={{ padding: "0.3rem 0.5rem", color: "var(--text)" }}>{row.serviceName}</td>
                           <td style={{ padding: "0.3rem 0.5rem", textAlign: "right", color: "var(--text)" }}>{row.currentAmount.toLocaleString()}</td>
                           <td style={{ padding: "0.3rem 0.5rem", color: "var(--text-muted)" }}>{row.currency}</td>
-                          <td style={{ padding: "0.3rem 0.5rem", color: "var(--text-muted)" }}>{row.billingCycle === "monthly" ? "월간" : "연간"}</td>
-                          <td style={{ padding: "0.3rem 0.5rem", color: "var(--text-muted)" }}>{row.billingDay}일</td>
+                          <td style={{ padding: "0.3rem 0.5rem", color: "var(--text-muted)" }}>{t(row.billingCycle === "monthly" ? "cycle.monthly" : "cycle.yearly")}</td>
+                          <td style={{ padding: "0.3rem 0.5rem", color: "var(--text-muted)" }}>{t("dayOfMonth", { day: row.billingDay })}</td>
                           <td style={{ padding: "0.3rem 0.5rem", color: "var(--text-muted)" }}>{row.startedAt ?? "—"}</td>
                         </tr>
                       ))}
@@ -1178,12 +1173,12 @@ export function SubscriptionView() {
                   </table>
                   {importPreview.rows.length > 10 && (
                     <p style={{ fontSize: "0.78rem", color: "var(--text-faint)", marginTop: "0.5rem" }}>
-                      ... 외 {importPreview.rows.length - 10}개 항목
+                      {t("import.moreRows", { count: importPreview.rows.length - 10 })}
                     </p>
                   )}
                 </div>
               ) : (
-                <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>가져올 데이터가 없습니다.</p>
+                <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>{t("import.nothing")}</p>
               )}
             </>
           )}
@@ -1212,7 +1207,7 @@ function SubscriptionForm({
   return (
     <div className="sub-form">
       {error && <Alert variant="error">{error}</Alert>}
-      <FormField label="서비스명" required>
+      <FormField label={t("form.service")} required>
         <Input
           value={form.serviceName}
           onChange={set("serviceName")}
@@ -1220,7 +1215,7 @@ function SubscriptionForm({
         />
       </FormField>
       <div className="sub-form-row">
-        <FormField label="금액" required>
+        <FormField label={t("form.amount")} required>
           <Input
             type="number"
             min={0}
@@ -1229,7 +1224,7 @@ function SubscriptionForm({
             onChange={set("currentAmount")}
           />
         </FormField>
-        <FormField label="통화">
+        <FormField label={t("form.currency")}>
           <Select
             options={CURRENCY_OPTIONS}
             value={form.currency}
@@ -1238,14 +1233,14 @@ function SubscriptionForm({
         </FormField>
       </div>
       <div className="sub-form-row">
-        <FormField label="결제 주기">
+        <FormField label={t("form.cycle")}>
           <Select
-            options={BILLING_CYCLE_OPTIONS}
+            options={billingCycleOptions()}
             value={form.billingCycle}
             onChange={(e) => onChange({ ...form, billingCycle: e.target.value as BillingCycle })}
           />
         </FormField>
-        <FormField label="결제일" required>
+        <FormField label={t("form.day")} required>
           <Input
             type="number"
             min={1}
@@ -1256,25 +1251,25 @@ function SubscriptionForm({
           />
         </FormField>
       </div>
-      <FormField label="구독 시작일" required>
+      <FormField label={t("form.startedAt")} required>
         <Input
           type="date"
           value={form.startedAt}
           onChange={set("startedAt")}
         />
       </FormField>
-      <FormField label="결제 시간대" helpText="결제일의 &quot;오늘&quot;을 이 시간대로 판단합니다 (해외 서비스면 그 나라 시간대)">
+      <FormField label={t("form.timezone")} helpText={t("form.timezoneHelp")}>
         <Select
           options={timezoneOptions(form.billingTimezone)}
           value={form.billingTimezone}
           onChange={(e) => onChange({ ...form, billingTimezone: e.target.value })}
         />
       </FormField>
-      <FormField label="카테고리">
+      <FormField label={t("form.category")}>
         <Input
           value={form.category}
           onChange={set("category")}
-          placeholder="스트리밍, 클라우드..."
+          placeholder={t("form.categoryPlaceholder")}
         />
       </FormField>
       <FormField label="URL">

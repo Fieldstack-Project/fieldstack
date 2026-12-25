@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Alert, Button, FormField, Input, Modal, Select, Spinner } from "@fieldstack/controls";
+import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
 import { apiCall } from "../../../apps/web/src/lib/apiFetch";
 import {
   currentMonthString,
@@ -10,6 +11,8 @@ import {
   formatNumber,
   todayString,
 } from "../../../apps/web/src/lib/displayPrefs";
+
+import { t } from "./i18n";
 
 // ── 결제 (단계 14): 예정과 실제 지출을 나눈다 ──────────────────────────
 // 예정일이 되어도 가계부에 지출이 생기지 않는다. 사용자가 "결제됨"을 누르거나 가계부 CSV 가져오기에서
@@ -71,15 +74,10 @@ interface ConfirmResult {
   ledger: { status: "created" | "linked" | "existing" | "not-recorded" | "none"; entryId: string | null };
 }
 
-export const STATUS_LABELS: Record<OccurrenceStatus, string> = {
-  upcoming: "예정",
-  due: "확인 필요",
-  paid: "결제됨",
-  skipped: "건너뜀",
-};
+export const STATUS_LABELS: Record<OccurrenceStatus, string> = translatedLabels(t, "pay.status", ["upcoming", "due", "paid", "skipped"]);
 
 const CURRENCY_OPTIONS = ["KRW", "USD", "EUR", "JPY", "GBP"].map((c) => ({ value: c, label: c }));
-const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+const weekdays = (): string[] => t("pay.weekdays").split(",");
 
 function addMonths(month: string, n: number): string {
   const [y, m] = month.split("-").map(Number);
@@ -88,18 +86,18 @@ function addMonths(month: string, n: number): string {
 }
 
 function ledgerMessage(r: ConfirmResult): string {
-  const head = r.alreadyPaid ? "이미 결제됨으로 기록된 결제입니다. " : "결제됨으로 기록했습니다. ";
+  const head = r.alreadyPaid ? t("pay.ledger.alreadyPaid") : t("pay.ledger.recorded");
   switch (r.ledger.status) {
     case "created":
-      return head + "가계부에 지출 1건을 만들었습니다.";
+      return `${head} ${t("pay.ledger.created")}`;
     case "linked":
-      return head + "가계부의 기존 거래에 연결했습니다 (새로 만들지 않음).";
+      return `${head} ${t("pay.ledger.linked")}`;
     case "existing":
-      return head + "가계부에 이미 있는 거래를 그대로 씁니다 (새로 만들지 않음).";
+      return `${head} ${t("pay.ledger.existing")}`;
     case "not-recorded":
-      return head + "가계부가 꺼져 있어 지출은 아직 기록하지 못했습니다. 가계부가 켜지면 자동으로 한 번 기록됩니다.";
+      return `${head} ${t("pay.ledger.notRecorded")}`;
     default:
-      return head + "가계부에는 기록하지 않았습니다.";
+      return `${head} ${t("pay.ledger.none")}`;
   }
 }
 
@@ -113,15 +111,15 @@ export function TotalLine({ label, total }: { label: string; total: MoneyTotal }
       {foreign.map((b) => (
         <div key={b.currency} className="pay-total-note">
           {formatMoney(b.amount, b.currency)} → {formatMoney(b.converted ?? 0, total.currency)}
-          {b.rate !== null && b.rateDate && ` (1 ${b.currency} = ${formatNumber(Math.round(b.rate * 100) / 100)} ${total.currency}, ${b.rateDate} 기준)`}
+          {b.rate !== null && b.rateDate && ` ${t("pay.rateNote", { from: b.currency, rate: formatNumber(Math.round(b.rate * 100) / 100), to: total.currency, date: b.rateDate })}`}
         </div>
       ))}
       {(total.settledCount ?? 0) > 0 && (
-        <div className="pay-total-note">실제 청구 금액 {total.settledCount}건은 기준 환율 대신 그 금액으로 더함</div>
+        <div className="pay-total-note">{t("pay.settledNote", { count: total.settledCount })}</div>
       )}
       {total.unconverted.map((u) => (
         <div key={u.currency} className="pay-total-note pay-warn">
-          {formatMoney(u.amount, u.currency)} — 환율을 받지 못해 합계에 넣지 않음
+          {t("pay.unconverted", { amount: formatMoney(u.amount, u.currency) })}
         </div>
       ))}
     </div>
@@ -135,8 +133,8 @@ export function PendingPayments({ items, onOpen }: { items: PaymentOccurrence[];
   return (
     <div className="pay-pending">
       <div className="pay-pending-head">
-        <strong>결제 확인 필요 {items.length}건</strong>
-        <span className="pay-muted">예정일이 지났습니다. 실제로 결제됐으면 "결제됨"을 눌러야 가계부에 들어갑니다.</span>
+        <strong>{t("pay.pendingTitle", { count: items.length })}</strong>
+        <span className="pay-muted">{t("pay.pendingHelp")}</span>
       </div>
       <ul className="pay-list">
         {items.map((o) => (
@@ -144,7 +142,7 @@ export function PendingPayments({ items, onOpen }: { items: PaymentOccurrence[];
             <span className="pay-item-name">{o.serviceName}</span>
             <span className="pay-item-date">{formatDate(o.dueDate)}</span>
             <span className="pay-item-amount">{formatMoney(o.expectedAmount, o.expectedCurrency)}</span>
-            <Button size="sm" variant="primary" onClick={() => onOpen(o)}>확인</Button>
+            <Button size="sm" variant="primary" onClick={() => onOpen(o)}>{t("pay.check")}</Button>
           </li>
         ))}
       </ul>
@@ -168,7 +166,7 @@ export function PaymentCalendar({ refreshKey, onOpen }: { refreshKey: number; on
     setError(null);
     apiCall<CalendarData>(`/api/subscription/calendar?month=${month}&currency=${currency}`)
       .then((d) => { if (!cancelled) setData(d ?? null); })
-      .catch(() => { if (!cancelled) setError("결제 캘린더를 불러오지 못했습니다."); })
+      .catch(() => { if (!cancelled) setError(t("pay.loadFailed")); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [month, currency, refreshKey]);
@@ -195,11 +193,11 @@ export function PaymentCalendar({ refreshKey, onOpen }: { refreshKey: number; on
   return (
     <div className="pay-calendar">
       <div className="pay-cal-nav">
-        <Button size="sm" variant="ghost" onClick={() => { setMonth(addMonths(month, -1)); setDay(null); }} aria-label="이전 달">‹</Button>
-        <strong className="pay-cal-title">{month.replace("-", "년 ")}월</strong>
-        <Button size="sm" variant="ghost" onClick={() => { setMonth(addMonths(month, 1)); setDay(null); }} aria-label="다음 달">›</Button>
+        <Button size="sm" variant="ghost" onClick={() => { setMonth(addMonths(month, -1)); setDay(null); }} aria-label={t("pay.prevMonth")}>‹</Button>
+        <strong className="pay-cal-title">{t("pay.monthTitle", { year: month.slice(0, 4), month: Number(month.slice(5, 7)) })}</strong>
+        <Button size="sm" variant="ghost" onClick={() => { setMonth(addMonths(month, 1)); setDay(null); }} aria-label={t("pay.nextMonth")}>›</Button>
         {month !== currentMonthString() && (
-          <Button size="sm" variant="ghost" onClick={() => { setMonth(currentMonthString()); setDay(null); }}>이번 달</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setMonth(currentMonthString()); setDay(null); }}>{t("pay.thisMonth")}</Button>
         )}
         {loading && <Spinner size="sm" />}
       </div>
@@ -207,10 +205,10 @@ export function PaymentCalendar({ refreshKey, onOpen }: { refreshKey: number; on
 
       {data && (
         <div className="pay-totals">
-          <TotalLine label="이번 달 예정 (건너뜀 제외)" total={data.totals.expected} />
-          <TotalLine label="결제됨으로 확인" total={data.totals.paid} />
+          <TotalLine label={t("pay.expectedTotal")} total={data.totals.expected} />
+          <TotalLine label={t("pay.paidTotal")} total={data.totals.paid} />
           <div className="pay-total">
-            <div className="pay-total-label">상태</div>
+            <div className="pay-total-label">{t("pay.statusLabel")}</div>
             <div className="pay-counts">
               {(Object.keys(STATUS_LABELS) as OccurrenceStatus[]).map((s) => (
                 <span key={s} className={`pay-chip st-${s}`}>{STATUS_LABELS[s]} {data.totals.counts[s] ?? 0}</span>
@@ -220,14 +218,14 @@ export function PaymentCalendar({ refreshKey, onOpen }: { refreshKey: number; on
         </div>
       )}
 
-      <div className="pay-grid" role="grid" aria-label="결제 캘린더">
-        {WEEKDAYS.map((w) => <div key={w} className="pay-wd">{w}</div>)}
+      <div className="pay-grid" role="grid" aria-label={t("tabs.calendar")}>
+        {weekdays().map((w) => <div key={w} className="pay-wd">{w}</div>)}
         {cells.map((d, i) => {
           if (!d) return <div key={`e${i}`} className="pay-cell empty" />;
           const list = byDay.get(d) ?? [];
           const cls = ["pay-cell", d === today ? "today" : "", d === day ? "selected" : "", list.length ? "has" : ""].join(" ");
           return (
-            <button key={d} type="button" className={cls} onClick={() => setDay(d === day ? null : d)} aria-label={`${d} 결제 ${list.length}건`}>
+            <button key={d} type="button" className={cls} onClick={() => setDay(d === day ? null : d)} aria-label={t("pay.dayLabel", { date: d, count: list.length })}>
               <span className="pay-cell-day">{Number(d.slice(8))}</span>
               {list.slice(0, 3).map((o) => (
                 <span key={o.sourceKey} className={`pay-cell-item st-${o.status}`} title={`${o.serviceName} · ${STATUS_LABELS[o.status]}`}>
@@ -242,9 +240,9 @@ export function PaymentCalendar({ refreshKey, onOpen }: { refreshKey: number; on
       </div>
 
       <div className="pay-day-list">
-        <div className="pay-day-head">{day ? `${formatDate(day)} 결제` : "이번 달 결제 전체"}</div>
+        <div className="pay-day-head">{day ? t("pay.dayHead", { date: formatDate(day) }) : t("pay.monthAll")}</div>
         {selectedList.length === 0 ? (
-          <div className="pay-muted">결제가 없습니다.</div>
+          <div className="pay-muted">{t("pay.none")}</div>
         ) : (
           <ul className="pay-list">
             {selectedList.map((o) => (
@@ -257,19 +255,19 @@ export function PaymentCalendar({ refreshKey, onOpen }: { refreshKey: number; on
                     ? formatMoney(o.paidAmount, o.paidCurrency ?? o.expectedCurrency)
                     : formatMoney(o.expectedAmount, o.expectedCurrency)}
                   {o.status === "paid" && o.settledAmount !== null && o.settledCurrency && (
-                    <span className="pay-settled"> · 실제 청구 {formatMoney(o.settledAmount, o.settledCurrency)}</span>
+                    <span className="pay-settled"> · {t("pay.settled", { amount: formatMoney(o.settledAmount, o.settledCurrency) })}</span>
                   )}
-                  {o.status === "paid" && o.confirmedVia === "csv" && <span className="pay-muted"> · CSV로 맞춤</span>}
+                  {o.status === "paid" && o.confirmedVia === "csv" && <span className="pay-muted"> · {t("pay.matchedCsv")}</span>}
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => onOpen(o)}>
-                  {o.status === "paid" || o.status === "skipped" ? "보기" : "결제됨…"}
+                  {o.status === "paid" || o.status === "skipped" ? t("pay.view") : t("pay.markPaidEllipsis")}
                 </Button>
               </li>
             ))}
           </ul>
         )}
         <div className="pay-muted pay-footnote">
-          날짜는 결제 시간대 기준 달력 날짜입니다. 예정 금액은 예정일 환율(미래는 최신 환율), 결제됨은 실제 결제일 환율로 환산합니다. 해외 결제에 실제 청구 금액을 적었으면 그 금액을 씁니다.
+          {t("pay.footnote")}
         </div>
       </div>
     </div>
@@ -340,7 +338,7 @@ export function ConfirmPaymentModal({
       });
       return { ok: true, data: data ?? null };
     } catch (err) {
-      setError(err instanceof Error ? err.message : "저장하지 못했습니다.");
+      setError(err instanceof Error ? err.message : t("pay.saveFailed"));
       return { ok: false, data: null };
     } finally {
       setBusy(false);
@@ -349,12 +347,12 @@ export function ConfirmPaymentModal({
 
   async function confirm() {
     const n = Number(amount);
-    if (!Number.isFinite(n) || n <= 0) { setError("금액을 확인해 주세요."); return; }
-    if (mode === "link" && !entryId) { setError("연결할 가계부 거래를 골라 주세요."); return; }
+    if (!Number.isFinite(n) || n <= 0) { setError(t("pay.checkAmount")); return; }
+    if (mode === "link" && !entryId) { setError(t("pay.pickEntry")); return; }
     // 실제 청구 금액: 결제 통화가 표시 통화와 다를 때만 (같으면 칸이 없음)
     const foreign = currency !== displayCurrency;
     const st = settled.trim() === "" ? null : Number(settled);
-    if (foreign && st !== null && (!Number.isFinite(st) || st <= 0)) { setError("실제 청구 금액을 확인해 주세요."); return; }
+    if (foreign && st !== null && (!Number.isFinite(st) || st <= 0)) { setError(t("pay.checkSettled")); return; }
     const r = await post<ConfirmResult>("confirm", {
       dueDate: occurrence!.dueDate, paidDate, amount: n, currency, ledger: mode, ...(mode === "link" ? { entryId } : {}),
       ...(foreign && st !== null ? { settledAmount: st, settledCurrency: displayCurrency } : {}),
@@ -364,7 +362,7 @@ export function ConfirmPaymentModal({
 
   async function skip() {
     const r = await post<PaymentOccurrence>("skip", { dueDate: occurrence!.dueDate });
-    if (r.ok) onDone(`${occurrence!.serviceName} ${occurrence!.dueDate} 결제를 "이번엔 결제 안 됨"으로 표시했습니다.`);
+    if (r.ok) onDone(t("pay.skippedMsg", { name: occurrence!.serviceName, date: occurrence!.dueDate }));
   }
 
   async function undo() {
@@ -372,8 +370,8 @@ export function ConfirmPaymentModal({
     if (!r.ok) return;
     onDone(
       occurrence!.ledgerEntryId
-        ? "확인을 취소했습니다. 가계부 거래는 지우지 않았습니다 (필요하면 가계부에서 지워 주세요)."
-        : "확인을 취소했습니다.",
+        ? `${t("pay.undone")} ${t("pay.undoneKeptEntry")}`
+        : t("pay.undone"),
     );
   }
 
@@ -381,18 +379,18 @@ export function ConfirmPaymentModal({
     <Modal
       open
       onClose={onClose}
-      title={`${occurrence.serviceName} · ${formatDate(occurrence.dueDate)} 결제`}
+      title={t("pay.modalTitle", { name: occurrence.serviceName, date: formatDate(occurrence.dueDate) })}
       size="sm"
       footer={
         done ? (
           <>
-            <Button variant="ghost" onClick={onClose} disabled={busy}>닫기</Button>
-            <Button variant="ghost" onClick={() => void undo()} disabled={busy}>{busy ? <Spinner size="sm" /> : "확인 취소"}</Button>
+            <Button variant="ghost" onClick={onClose} disabled={busy}>{t("close")}</Button>
+            <Button variant="ghost" onClick={() => void undo()} disabled={busy}>{busy ? <Spinner size="sm" /> : t("pay.undo")}</Button>
           </>
         ) : (
           <>
-            <Button variant="ghost" onClick={() => void skip()} disabled={busy}>이번엔 결제 안 됨</Button>
-            <Button variant="primary" onClick={() => void confirm()} disabled={busy}>{busy ? <Spinner size="sm" /> : "결제됨"}</Button>
+            <Button variant="ghost" onClick={() => void skip()} disabled={busy}>{t("pay.skip")}</Button>
+            <Button variant="primary" onClick={() => void confirm()} disabled={busy}>{busy ? <Spinner size="sm" /> : t("pay.markPaid")}</Button>
           </>
         )
       }
@@ -400,7 +398,7 @@ export function ConfirmPaymentModal({
       <div className="sub-form">
         {error && <Alert variant="error">{error}</Alert>}
         <div className="pay-muted">
-          예정 금액 {formatMoney(occurrence.expectedAmount, occurrence.expectedCurrency)} · 결제 시간대 {occurrence.billingTimezone}
+          {t("pay.expectedLine", { amount: formatMoney(occurrence.expectedAmount, occurrence.expectedCurrency), tz: occurrence.billingTimezone })}
         </div>
         {done ? (
           <div className="pay-done">
@@ -408,14 +406,14 @@ export function ConfirmPaymentModal({
             {occurrence.status === "paid" && (
               <>
                 <div>
-                  결제일 {formatDate(occurrence.paidDate)} · {formatMoney(occurrence.paidAmount ?? occurrence.expectedAmount, occurrence.paidCurrency ?? occurrence.expectedCurrency)}
+                  {t("pay.paidOn", { date: formatDate(occurrence.paidDate) })} · {formatMoney(occurrence.paidAmount ?? occurrence.expectedAmount, occurrence.paidCurrency ?? occurrence.expectedCurrency)}
                   {occurrence.settledAmount !== null && occurrence.settledCurrency && (
-                    <> · 실제 청구 {formatMoney(occurrence.settledAmount, occurrence.settledCurrency)}</>
+                    <> · {t("pay.settled", { amount: formatMoney(occurrence.settledAmount, occurrence.settledCurrency) })}</>
                   )}
                 </div>
                 <div className="pay-muted">
-                  {occurrence.confirmedVia === "csv" ? "가계부 CSV 가져오기에서 맞춘 결제" : "직접 확인한 결제"} ·{" "}
-                  {occurrence.ledgerEntryId ? "가계부 거래와 연결됨" : "가계부 거래 없음"}
+                  {occurrence.confirmedVia === "csv" ? t("pay.viaCsv") : t("pay.viaManual")} ·{" "}
+                  {occurrence.ledgerEntryId ? t("pay.linkedEntry") : t("pay.noEntry")}
                 </div>
               </>
             )}
@@ -423,43 +421,43 @@ export function ConfirmPaymentModal({
         ) : (
           <>
             <div className="sub-form-row">
-              <FormField label="실제 결제일">
+              <FormField label={t("pay.paidDate")}>
                 <Input type="date" value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
               </FormField>
-              <FormField label="금액">
+              <FormField label={t("form.amount")}>
                 <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </FormField>
-              <FormField label="통화">
+              <FormField label={t("form.currency")}>
                 <Select options={CURRENCY_OPTIONS} value={currency} onChange={(e) => setCurrency(e.target.value)} />
               </FormField>
             </div>
             {currency !== displayCurrency && (
               <FormField
-                label={`실제 청구된 금액 (${displayCurrency}, 선택)`}
-                helpText="카드사 환율·해외 결제 수수료가 들어간 금액입니다. 적으면 합계에 기준 환율(ECB) 환산 대신 이 금액을 씁니다."
+                label={t("pay.settledLabel", { currency: displayCurrency })}
+                helpText={t("pay.settledHelp")}
               >
                 <Input
                   type="number"
                   min={0}
                   step={displayCurrency === "KRW" || displayCurrency === "JPY" ? "1" : "0.01"}
-                  placeholder="카드 명세서에 찍힌 금액"
+                  placeholder={t("pay.settledPlaceholder")}
                   value={settled}
                   onChange={(e) => setSettled(e.target.value)}
                 />
               </FormField>
             )}
             <fieldset className="pay-modes">
-              <legend>가계부</legend>
-              <label><input type="radio" name="pay-mode" checked={mode === "create"} onChange={() => setMode("create")} /> 새 지출로 기록 (한 건)</label>
-              <label><input type="radio" name="pay-mode" checked={mode === "link"} onChange={() => setMode("link")} /> 이미 있는 거래에 연결 (예: 카드 내역을 먼저 넣었을 때)</label>
-              <label><input type="radio" name="pay-mode" checked={mode === "none"} onChange={() => setMode("none")} /> 가계부에 기록하지 않음</label>
+              <legend>{t("pay.ledgerLegend")}</legend>
+              <label><input type="radio" name="pay-mode" checked={mode === "create"} onChange={() => setMode("create")} /> {t("pay.modeCreate")}</label>
+              <label><input type="radio" name="pay-mode" checked={mode === "link"} onChange={() => setMode("link")} /> {t("pay.modeLink")}</label>
+              <label><input type="radio" name="pay-mode" checked={mode === "none"} onChange={() => setMode("none")} /> {t("pay.modeNone")}</label>
             </fieldset>
             {mode === "link" && (
               <div className="pay-candidates">
                 {candidates === null ? (
                   <Spinner size="sm" />
                 ) : candidates.length === 0 ? (
-                  <div className="pay-muted">비슷한 거래가 없습니다 (±5일, 금액 10% 안).</div>
+                  <div className="pay-muted">{t("pay.noCandidates")}</div>
                 ) : (
                   candidates.map((c) => (
                     <label key={c.entryId} className={`pay-candidate${c.sourceKey ? " taken" : ""}`}>
@@ -473,14 +471,14 @@ export function ConfirmPaymentModal({
                       <span>{formatDate(c.date)}</span>
                       <span>{formatMoney(c.amount, c.currency)}</span>
                       <span className="pay-candidate-desc">{c.description || "—"}</span>
-                      {c.sourceKey && <span className="pay-muted">다른 결제에 연결됨</span>}
+                      {c.sourceKey && <span className="pay-muted">{t("pay.takenByOther")}</span>}
                     </label>
                   ))
                 )}
-                <div className="pay-muted">금액·날짜가 같은 거래가 여럿이면 자동으로 고르지 않습니다. 맞는 것을 직접 골라 주세요.</div>
+                <div className="pay-muted">{t("pay.ambiguousHelp")}</div>
               </div>
             )}
-            <div className="pay-muted">같은 결제는 여러 번 눌러도 한 건만 기록됩니다.</div>
+            <div className="pay-muted">{t("pay.idempotentHelp")}</div>
           </>
         )}
       </div>
