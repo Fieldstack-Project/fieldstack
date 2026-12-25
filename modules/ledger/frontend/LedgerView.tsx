@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import "./ledger.css";
 
 import {
@@ -14,6 +15,7 @@ import {
 import type { TableColumn } from "@fieldstack/controls";
 // apiCall: JSON 파싱·토큰 갱신 포함. apiFetch: raw Response 반환 (파일 다운로드용)
 import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiFetch";
+import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
 import {
   currentMonthString,
@@ -26,6 +28,7 @@ import {
   useDisplayPrefs,
 } from "../../../apps/web/src/lib/displayPrefs";
 
+import { t } from "./i18n";
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
 
@@ -141,7 +144,7 @@ function formatAmount(amount: number, type: EntryType, currency?: string): strin
 
 /** 목록·상세의 표시 통화 값: 실제 청구 금액이면 "실제 청구 ₩62,310", 환산값이면 "≈ ₩61,800" */
 function convertedLabel(c: NonNullable<LedgerEntry["converted"]>): string {
-  return c.kind === "settled" ? `실제 청구 ${formatMoney(c.amount, c.currency)}` : `≈ ${formatMoney(c.amount, c.currency)}`;
+  return c.kind === "settled" ? t("detail.settled", { amount: formatMoney(c.amount, c.currency) }) : `≈ ${formatMoney(c.amount, c.currency)}`;
 }
 
 function isSubscriptionLink(e: Pick<LedgerEntry, "sourceKey">): boolean {
@@ -216,18 +219,18 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
 
     const amount = parseFloat(form.amount);
     if (!form.date || isNaN(amount) || amount <= 0) {
-      setFormError("날짜와 금액(0보다 큰 수)을 올바르게 입력해 주세요.");
+      setFormError(t("form.dateAmountInvalid"));
       return;
     }
     if (!form.description.trim()) {
-      setFormError("내용을 입력해 주세요.");
+      setFormError(t("form.needDescription"));
       return;
     }
     const displayCur = effectiveCurrency();
     const foreign = form.currency !== displayCur;
     const settled = form.settled.trim() === "" ? null : parseFloat(form.settled);
     if (foreign && settled !== null && (isNaN(settled) || settled <= 0)) {
-      setFormError("실제 청구 금액은 0보다 큰 수로 적어 주세요 (모르면 비워 두세요).");
+      setFormError(t("form.settledInvalid"));
       return;
     }
     // 실제 청구 금액: 원통화가 표시 통화와 다를 때만. 비우면 지움(수정) — 다른 통화로 적힌 기존 값은 건드리지 않음
@@ -268,7 +271,7 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
   const filteredCategories = categories.filter((c) => c.type === form.type || c.type === "both");
 
   return (
-    <Modal open onClose={onClose} title={editing ? "항목 수정" : "새 항목 추가"} size="md">
+    <Modal open onClose={onClose} title={editing ? t("form.editTitle") : t("form.addTitle")} size="md">
       <form className="ledger-entry-form" onSubmit={(e) => { void handleSubmit(e); }}>
         {formError && (
           <Alert variant="error" onClose={() => setFormError(null)}>
@@ -278,64 +281,64 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
 
         <div className="ledger-type-toggle">
           <button type="button" className={`ledger-type-btn ${form.type === "income" ? "active income" : ""}`}
-            onClick={() => set("type", "income")}>수입</button>
+            onClick={() => set("type", "income")}>{t("entry.income")}</button>
           <button type="button" className={`ledger-type-btn ${form.type === "expense" ? "active expense" : ""}`}
-            onClick={() => set("type", "expense")}>지출</button>
+            onClick={() => set("type", "expense")}>{t("entry.expense")}</button>
         </div>
 
         <div className="ledger-form-field">
-          <label className="ledger-form-label" htmlFor="entry-date">날짜 *</label>
+          <label className="ledger-form-label" htmlFor="entry-date">{t("form.dateRequired")}</label>
           <input id="entry-date" type="date" className="ledger-form-input"
             value={form.date} onChange={(e) => set("date", e.target.value)} required />
         </div>
 
         <div className="ledger-form-field">
-          <label className="ledger-form-label" htmlFor="entry-amount">금액 *</label>
+          <label className="ledger-form-label" htmlFor="entry-amount">{t("form.amountRequired")}</label>
           <div className="ledger-amount-row">
             <input id="entry-amount" type="number" className="ledger-form-input"
               placeholder="0" min="0.01" step={form.currency === "KRW" || form.currency === "JPY" ? "1" : "0.01"}
               value={form.amount} onChange={(e) => set("amount", e.target.value)} required />
-            <select aria-label="통화" className="ledger-form-input ledger-currency-select"
+            <select aria-label={t("form.currency")} className="ledger-form-input ledger-currency-select"
               value={form.currency} onChange={(e) => set("currency", e.target.value)}>
               {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
           {editing && isSubscriptionLink(editing) && (
-            <p className="ledger-form-hint">구독 결제와 연결된 거래입니다. 금액을 고쳐도 구독 쪽 결제 기록은 그대로입니다.</p>
+            <p className="ledger-form-hint">{t("form.subscriptionLinkedHint")}</p>
           )}
         </div>
 
         {form.currency !== effectiveCurrency() && (
           <div className="ledger-form-field">
-            <label className="ledger-form-label" htmlFor="entry-settled">실제 청구된 금액 ({effectiveCurrency()}, 선택)</label>
+            <label className="ledger-form-label" htmlFor="entry-settled">{t("form.settledLabel", { currency: effectiveCurrency() })}</label>
             <input id="entry-settled" type="number" className="ledger-form-input"
-              placeholder="카드 명세서에 찍힌 금액" min="0.01"
+              placeholder={t("form.settledPlaceholder")} min="0.01"
               step={effectiveCurrency() === "KRW" || effectiveCurrency() === "JPY" ? "1" : "0.01"}
               value={form.settled} onChange={(e) => set("settled", e.target.value)} />
             <p className="ledger-form-hint">
-              카드사 환율·해외 결제 수수료가 들어간 금액입니다. 적으면 합계에 기준 환율(ECB) 환산 대신 이 금액을 씁니다.
+              {t("form.settledHelp")}
               {editing && editing.settledAmount != null && editing.settledCurrency !== effectiveCurrency() && editing.settledCurrency
-                ? ` 지금 저장된 값: ${formatMoney(editing.settledAmount, editing.settledCurrency)}.`
+                ? ` ${t("form.settledSaved", { amount: formatMoney(editing.settledAmount, editing.settledCurrency) })}`
                 : ""}
             </p>
           </div>
         )}
 
         <div className="ledger-form-field">
-          <label className="ledger-form-label" htmlFor="entry-desc">내용 *</label>
+          <label className="ledger-form-label" htmlFor="entry-desc">{t("form.descriptionRequired")}</label>
           <input id="entry-desc" type="text" className="ledger-form-input"
-            placeholder="항목 내용" maxLength={200}
+            placeholder={t("form.descriptionPlaceholder")} maxLength={200}
             value={form.description} onChange={(e) => set("description", e.target.value)} required />
         </div>
 
         <div className="ledger-form-field">
-          <label className="ledger-form-label" htmlFor="entry-category">카테고리</label>
+          <label className="ledger-form-label" htmlFor="entry-category">{t("entry.category")}</label>
           <Select
             id="entry-category"
             value={form.categoryId}
             onChange={(e) => set("categoryId", e.target.value)}
             options={[
-              { value: "", label: "카테고리 없음" },
+              { value: "", label: t("entry.noCategory") },
               ...filteredCategories.map((c) => ({ value: c.id, label: c.name })),
             ]}
           />
@@ -343,30 +346,30 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
 
         <div className="ledger-form-field">
           <label className="ledger-form-label" htmlFor="entry-payment">
-            {form.type === "expense" ? "결제 수단" : "수취 수단"}
+            {form.type === "expense" ? t("form.paidWith") : t("form.receivedVia")}
           </label>
           <Select
             id="entry-payment"
             value={form.paymentMethodId}
             onChange={(e) => set("paymentMethodId", e.target.value)}
             options={[
-              { value: "", label: "미지정" },
+              { value: "", label: t("form.unset") },
               ...paymentMethods.map((m) => ({ value: m.id, label: m.name })),
             ]}
           />
         </div>
 
         <div className="ledger-form-field">
-          <label className="ledger-form-label" htmlFor="entry-notes">메모</label>
+          <label className="ledger-form-label" htmlFor="entry-notes">{t("entry.notes")}</label>
           <textarea id="entry-notes" className="ledger-form-input ledger-form-textarea"
-            placeholder="추가 메모 (선택사항)" maxLength={1000} rows={2}
+            placeholder={t("form.notesPlaceholder")} maxLength={1000} rows={2}
             value={form.notes} onChange={(e) => set("notes", e.target.value)} />
         </div>
 
         <div className="ledger-form-actions">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>취소</Button>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>{t("actions.cancel")}</Button>
           <Button type="submit" variant="primary" loading={saving}>
-            {editing ? "저장" : "추가"}
+            {editing ? t("actions.save") : t("actions.add")}
           </Button>
         </div>
       </form>
@@ -378,19 +381,9 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
 
 type ManageTab = "categories" | "paymentMethods";
 
-const CATEGORY_TYPE_LABELS: Record<string, string> = {
-  income: "수입",
-  expense: "지출",
-  both: "공통",
-};
+const CATEGORY_TYPE_LABELS: Record<string, string> = translatedLabels(t, "categoryType", ["income", "expense", "both"]);
 
-const PAYMENT_TYPE_LABELS: Record<string, string> = {
-  cash: "현금",
-  credit_card: "신용카드",
-  debit_card: "체크카드",
-  transfer: "계좌이체",
-  other: "기타",
-};
+const PAYMENT_TYPE_LABELS: Record<string, string> = translatedLabels(t, "paymentType", ["cash", "credit_card", "debit_card", "transfer", "other"]);
 
 interface ManageModalProps {
   categories: LedgerCategory[];
@@ -447,7 +440,7 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!catName.trim()) { setCatError("이름을 입력해 주세요."); return; }
+    if (!catName.trim()) { setCatError(t("manage.needName")); return; }
     setCatSaving(true);
     setCatError(null);
     try {
@@ -517,7 +510,7 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
 
   const handleAddPaymentMethod = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pmName.trim()) { setPmError("이름을 입력해 주세요."); return; }
+    if (!pmName.trim()) { setPmError(t("manage.needName")); return; }
     setPmSaving(true);
     setPmError(null);
     try {
@@ -547,7 +540,7 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
   };
 
   return (
-    <Modal open onClose={onClose} title="카테고리·수단 관리" size="md">
+    <Modal open onClose={onClose} title={t("manage.title")} size="md">
       {/* 탭 */}
       <div className="manage-tabs">
         <button
@@ -555,14 +548,14 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
           className={`manage-tab ${tab === "categories" ? "active" : ""}`}
           onClick={() => setTab("categories")}
         >
-          카테고리
+          {t("entry.category")}
         </button>
         <button
           type="button"
           className={`manage-tab ${tab === "paymentMethods" ? "active" : ""}`}
           onClick={() => setTab("paymentMethods")}
         >
-          수단
+          {t("manage.methods")}
         </button>
       </div>
 
@@ -576,7 +569,7 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
             <input
               type="text"
               className="manage-name-input"
-              placeholder="카테고리 이름"
+              placeholder={t("manage.categoryName")}
               maxLength={50}
               value={catName}
               onChange={(e) => setCatName(e.target.value)}
@@ -586,26 +579,26 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
                 value={catType}
                 onChange={(e) => setCatType(e.target.value as typeof catType)}
                 options={[
-                  { value: "expense", label: "지출" },
-                  { value: "income", label: "수입" },
-                  { value: "both", label: "공통" },
+                  { value: "expense", label: t("entry.expense") },
+                  { value: "income", label: t("entry.income") },
+                  { value: "both", label: CATEGORY_TYPE_LABELS.both },
                 ]}
               />
               <input
                 type="color"
                 className="manage-color-input"
-                title="색상 선택"
+                title={t("manage.pickColor")}
                 value={catColor || "#6b7280"}
                 onChange={(e) => setCatColor(e.target.value)}
               />
               <Button type="submit" variant="primary" size="sm" loading={catSaving} disabled={catSaving}>
-                추가
+                {t("actions.add")}
               </Button>
             </div>
             <input
               type="number"
               className="manage-budget-input"
-              placeholder="예산 한도 (선택, 원)"
+              placeholder={t("manage.budgetPlaceholder")}
               min="1" step="1"
               value={catBudget}
               onChange={(e) => setCatBudget(e.target.value)}
@@ -614,7 +607,7 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
 
           <ul className="manage-list">
             {categories.length === 0 && (
-              <li className="manage-empty">등록된 카테고리가 없습니다.</li>
+              <li className="manage-empty">{t("manage.noCategories")}</li>
             )}
             {categories.map((cat) =>
               editingCatId === cat.id ? (
@@ -638,15 +631,15 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
                     value={editCatType}
                     onChange={(e) => setEditCatType(e.target.value as typeof editCatType)}
                     options={[
-                      { value: "expense", label: "지출" },
-                      { value: "income", label: "수입" },
-                      { value: "both", label: "공통" },
+                      { value: "expense", label: t("entry.expense") },
+                      { value: "income", label: t("entry.income") },
+                      { value: "both", label: CATEGORY_TYPE_LABELS.both },
                     ]}
                   />
                   <input
                     type="number"
                     className="manage-budget-input"
-                    placeholder="예산 (선택)"
+                    placeholder={t("manage.budgetShort")}
                     min="1" step="1"
                     value={editCatBudget}
                     onChange={(e) => setEditCatBudget(e.target.value)}
@@ -658,13 +651,13 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
                       disabled={!editCatName.trim() || savingCatId === cat.id}
                       onClick={() => { void handleUpdateCategory(cat.id); }}
                     >
-                      저장
+                      {t("actions.save")}
                     </Button>
                     <button
                       type="button" className="manage-delete-btn"
                       onClick={() => setEditingCatId(null)}
                     >
-                      취소
+                      {t("actions.cancel")}
                     </button>
                   </div>
                 </li>
@@ -681,14 +674,14 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
                     type="button" className="manage-edit-btn"
                     onClick={() => startEditCat(cat)}
                   >
-                    수정
+                    {t("actions.edit")}
                   </button>
                   <button
                     type="button" className="manage-delete-btn"
                     disabled={deletingCatId === cat.id}
                     onClick={() => { void handleDeleteCategory(cat.id); }}
                   >
-                    {deletingCatId === cat.id ? "…" : "삭제"}
+                    {deletingCatId === cat.id ? "…" : t("actions.delete")}
                   </button>
                 </li>
               )
@@ -707,7 +700,7 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
             <input
               type="text"
               className="manage-name-input"
-              placeholder="수단 이름"
+              placeholder={t("manage.methodName")}
               maxLength={50}
               value={pmName}
               onChange={(e) => setPmName(e.target.value)}
@@ -717,22 +710,22 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
                 value={pmType}
                 onChange={(e) => setPmType(e.target.value as typeof pmType)}
                 options={[
-                  { value: "credit_card", label: "신용카드" },
-                  { value: "debit_card", label: "체크카드" },
-                  { value: "cash", label: "현금" },
-                  { value: "transfer", label: "계좌이체" },
-                  { value: "other", label: "기타" },
+                  { value: "credit_card", label: PAYMENT_TYPE_LABELS.credit_card },
+                  { value: "debit_card", label: PAYMENT_TYPE_LABELS.debit_card },
+                  { value: "cash", label: PAYMENT_TYPE_LABELS.cash },
+                  { value: "transfer", label: PAYMENT_TYPE_LABELS.transfer },
+                  { value: "other", label: PAYMENT_TYPE_LABELS.other },
                 ]}
               />
               <Button type="submit" variant="primary" size="sm" loading={pmSaving} disabled={pmSaving}>
-                추가
+                {t("actions.add")}
               </Button>
             </div>
           </form>
 
           <ul className="manage-list">
             {paymentMethods.length === 0 && (
-              <li className="manage-empty">등록된 수단이 없습니다.</li>
+              <li className="manage-empty">{t("manage.noMethods")}</li>
             )}
             {paymentMethods.map((pm) =>
               editingPmId === pm.id ? (
@@ -750,11 +743,11 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
                     value={editPmType}
                     onChange={(e) => setEditPmType(e.target.value as typeof editPmType)}
                     options={[
-                      { value: "credit_card", label: "신용카드" },
-                      { value: "debit_card", label: "체크카드" },
-                      { value: "cash", label: "현금" },
-                      { value: "transfer", label: "계좌이체" },
-                      { value: "other", label: "기타" },
+                      { value: "credit_card", label: PAYMENT_TYPE_LABELS.credit_card },
+                      { value: "debit_card", label: PAYMENT_TYPE_LABELS.debit_card },
+                      { value: "cash", label: PAYMENT_TYPE_LABELS.cash },
+                      { value: "transfer", label: PAYMENT_TYPE_LABELS.transfer },
+                      { value: "other", label: PAYMENT_TYPE_LABELS.other },
                     ]}
                   />
                   <div className="manage-edit-actions">
@@ -764,13 +757,13 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
                       disabled={!editPmName.trim() || savingPmId === pm.id}
                       onClick={() => { void handleUpdatePaymentMethod(pm.id); }}
                     >
-                      저장
+                      {t("actions.save")}
                     </Button>
                     <button
                       type="button" className="manage-delete-btn"
                       onClick={() => setEditingPmId(null)}
                     >
-                      취소
+                      {t("actions.cancel")}
                     </button>
                   </div>
                 </li>
@@ -783,14 +776,14 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
                     type="button" className="manage-edit-btn"
                     onClick={() => startEditPm(pm)}
                   >
-                    수정
+                    {t("actions.edit")}
                   </button>
                   <button
                     type="button" className="manage-delete-btn"
                     disabled={deletingPmId === pm.id}
                     onClick={() => { void handleDeletePaymentMethod(pm.id); }}
                   >
-                    {deletingPmId === pm.id ? "…" : "삭제"}
+                    {deletingPmId === pm.id ? "…" : t("actions.delete")}
                   </button>
                 </li>
               )
@@ -833,15 +826,15 @@ function SummaryCards({ summary, loading }: SummaryCardsProps) {
     <>
       <div className="ledger-summary-row">
         <div className="ledger-summary-card income">
-          <p className="ledger-summary-label">수입</p>
+          <p className="ledger-summary-label">{t("entry.income")}</p>
           <p className="ledger-summary-value">{formatMoney(income, cur)}</p>
         </div>
         <div className="ledger-summary-card expense">
-          <p className="ledger-summary-label">지출</p>
+          <p className="ledger-summary-label">{t("entry.expense")}</p>
           <p className="ledger-summary-value">{formatMoney(expense, cur)}</p>
         </div>
         <div className={`ledger-summary-card balance ${balance >= 0 ? "positive" : "negative"}`}>
-          <p className="ledger-summary-label">잔액</p>
+          <p className="ledger-summary-label">{t("summary.balance")}</p>
           <p className="ledger-summary-value">{balance >= 0 ? "+" : ""}{formatMoney(balance, cur)}</p>
         </div>
       </div>
@@ -849,20 +842,18 @@ function SummaryCards({ summary, loading }: SummaryCardsProps) {
         <div className="ledger-fx-note">
           {settledStats.map((s) => (
             <span key={`settled-${s.from}`}>
-              {s.from} 실제 청구 금액 {s.count}건은 적힌 금액 그대로 ({formatMoney(s.original, s.from)} → {formatMoney(s.amount, s.to)})
+              {t("summary.settledNote", { from: s.from, count: s.count, original: formatMoney(s.original, s.from), amount: formatMoney(s.amount, s.to) })}
             </span>
           ))}
           {conversions.map((c) => (
             <span key={c.from}>
-              {c.from} {c.count}건을 거래일 환율로 {c.to} 환산 (1 {c.from} = {rate(c.minRate)}
-              {c.maxRate !== c.minRate ? `~${rate(c.maxRate)}` : ""} {c.to}, {c.fromDate}
-              {c.toDate !== c.fromDate ? `~${c.toDate}` : ""} 기준, ECB)
+              {t("summary.convertedNote", { from: c.from, count: c.count, to: c.to, rate: `${rate(c.minRate)}${c.maxRate !== c.minRate ? `~${rate(c.maxRate)}` : ""}`, date: `${c.fromDate}${c.toDate !== c.fromDate ? `~${c.toDate}` : ""}` })}
             </span>
           ))}
           {unconverted.map((u) => (
             <span key={u.currency} className="warn">
-              {u.currency} {u.count}건은 환율을 받지 못해 합계에 넣지 않았습니다
-              (지출 {formatMoney(u.expense, u.currency)}{u.income ? ` · 수입 ${formatMoney(u.income, u.currency)}` : ""})
+              {t("summary.unconvertedNote", { currency: u.currency, count: u.count })}{" "}
+              ({t("summary.unconvertedExpense", { amount: formatMoney(u.expense, u.currency) })}{u.income ? ` · ${t("summary.unconvertedIncome", { amount: formatMoney(u.income, u.currency) })}` : ""})
             </span>
           ))}
         </div>
@@ -911,7 +902,7 @@ function DonutChart({ slices, total, centerLabel }: DonutChartProps) {
 
   if (slices.length === 0 || total === 0) {
     return (
-      <div className="ledger-donut-empty">데이터 없음</div>
+      <div className="ledger-donut-empty">{t("chart.noData")}</div>
     );
   }
 
@@ -991,7 +982,7 @@ function ChartView({ summary, loading, categories }: ChartViewProps) {
   if (!summary || summary.entryCount === 0) {
     return (
       <div className="ledger-chart-view">
-        <EmptyState title="데이터 없음" description="이 달의 기록이 없습니다." />
+        <EmptyState title={t("chart.noData")} description={t("chart.noDataMonth")} />
       </div>
     );
   }
@@ -1004,13 +995,13 @@ function ChartView({ summary, loading, categories }: ChartViewProps) {
   const incomeStats  = summary.byCategory.filter((s) => s.type === "income");
 
   const expenseSlices: DonutSlice[] = expenseStats.map((s, i) => ({
-    label: s.categoryName ?? "미분류",
+    label: s.categoryName ?? t("chart.uncategorized"),
     value: s.total,
     color: CHART_COLORS[i % CHART_COLORS.length],
   }));
 
   const incomeSlices: DonutSlice[] = incomeStats.map((s, i) => ({
-    label: s.categoryName ?? "미분류",
+    label: s.categoryName ?? t("chart.uncategorized"),
     value: s.total,
     color: CHART_COLORS[i % CHART_COLORS.length],
   }));
@@ -1019,17 +1010,17 @@ function ChartView({ summary, loading, categories }: ChartViewProps) {
     <div className="ledger-chart-view">
       {/* 수입·지출 비교 바 */}
       <div className="ledger-chart-section">
-        <h3 className="ledger-chart-section-title">수입 · 지출 비교</h3>
+        <h3 className="ledger-chart-section-title">{t("chart.compare")}</h3>
         <div className="ledger-overview-bars">
           <div className="ledger-overview-row">
-            <span className="ledger-overview-label">수입</span>
+            <span className="ledger-overview-label">{t("entry.income")}</span>
             <div className="ledger-overview-track">
               <div className="ledger-overview-bar income" style={{ width: `${incomeWidth}%` }} />
             </div>
             <span className="ledger-overview-amount income">{formatCurrency(summary.totalIncome)}</span>
           </div>
           <div className="ledger-overview-row">
-            <span className="ledger-overview-label">지출</span>
+            <span className="ledger-overview-label">{t("entry.expense")}</span>
             <div className="ledger-overview-track">
               <div className="ledger-overview-bar expense" style={{ width: `${expenseWidth}%` }} />
             </div>
@@ -1041,9 +1032,9 @@ function ChartView({ summary, loading, categories }: ChartViewProps) {
       {/* 지출 카테고리 도넛 */}
       {expenseSlices.length > 0 && (
         <div className="ledger-chart-section">
-          <h3 className="ledger-chart-section-title">지출 카테고리</h3>
+          <h3 className="ledger-chart-section-title">{t("chart.expenseCategories")}</h3>
           <div className="ledger-chart-row">
-            <DonutChart slices={expenseSlices} total={summary.totalExpense} centerLabel="지출" />
+            <DonutChart slices={expenseSlices} total={summary.totalExpense} centerLabel={t("entry.expense")} />
             <CategoryLegend slices={expenseSlices} total={summary.totalExpense} />
           </div>
         </div>
@@ -1061,7 +1052,7 @@ function ChartView({ summary, loading, categories }: ChartViewProps) {
         if (budgetedCats.length === 0) return null;
         return (
           <div className="ledger-chart-section">
-            <h3 className="ledger-chart-section-title">예산 현황</h3>
+            <h3 className="ledger-chart-section-title">{t("chart.budget")}</h3>
             <div className="ledger-budget-list">
               {budgetedCats.map(({ stat, cat }) => {
                 const used = stat.total;
@@ -1089,7 +1080,7 @@ function ChartView({ summary, loading, categories }: ChartViewProps) {
                     </div>
                     {over && (
                       <p className="ledger-budget-over-msg">
-                        예산 {formatCurrency(used - limit)} 초과
+                        {t("chart.overBudget", { amount: formatCurrency(used - limit) })}
                       </p>
                     )}
                   </div>
@@ -1103,9 +1094,9 @@ function ChartView({ summary, loading, categories }: ChartViewProps) {
       {/* 수입 카테고리 도넛 */}
       {incomeSlices.length > 0 && (
         <div className="ledger-chart-section">
-          <h3 className="ledger-chart-section-title">수입 카테고리</h3>
+          <h3 className="ledger-chart-section-title">{t("chart.incomeCategories")}</h3>
           <div className="ledger-chart-row">
-            <DonutChart slices={incomeSlices} total={summary.totalIncome} centerLabel="수입" />
+            <DonutChart slices={incomeSlices} total={summary.totalIncome} centerLabel={t("entry.income")} />
             <CategoryLegend slices={incomeSlices} total={summary.totalIncome} />
           </div>
         </div>
@@ -1156,7 +1147,7 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
     setReceiptError(null);
     try {
       const res = await apiFetchRaw(`/api/ledger/entries/${entry.id}/receipt`);
-      if (!res.ok) throw new Error(await receiptErrorText(res, "영수증을 열지 못했습니다"));
+      if (!res.ok) throw new Error(await receiptErrorText(res, t("detail.receiptOpenFailed")));
       const blob = await res.blob();
       setReceiptView({ url: URL.createObjectURL(blob), type: blob.type });
     } catch (err) {
@@ -1182,7 +1173,7 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
         },
         body: buf,
       });
-      if (!res.ok) throw new Error(await receiptErrorText(res, "업로드 실패"));
+      if (!res.ok) throw new Error(await receiptErrorText(res, t("detail.uploadFailed")));
       const json = await res.json() as { success: boolean; data?: { entry: LedgerEntry } };
       if (json.success && json.data?.entry) onEntryUpdated(json.data.entry);
     } catch (err) {
@@ -1198,7 +1189,7 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
     setReceiptError(null);
     try {
       const res = await apiFetchRaw(`/api/ledger/entries/${entry.id}/receipt`, { method: "DELETE" });
-      if (!res.ok) throw new Error(await receiptErrorText(res, "삭제 실패"));
+      if (!res.ok) throw new Error(await receiptErrorText(res, t("detail.deleteFailed")));
       const json = await res.json() as { success: boolean; data?: { entry: LedgerEntry } };
       if (json.success && json.data?.entry) onEntryUpdated(json.data.entry);
     } catch (err) {
@@ -1214,17 +1205,17 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
       <div className="ledger-panel-backdrop" onClick={onClose} aria-hidden="true" />
 
       {/* 패널 본체 */}
-      <aside className="ledger-detail-panel" role="complementary" aria-label="항목 상세">
+      <aside className="ledger-detail-panel" role="complementary" aria-label={t("detail.label")}>
         {/* 헤더 */}
         <div className="ledger-panel-header">
           <span className={`ledger-badge ${entry.type}`}>
-            {entry.type === "income" ? "수입" : "지출"}
+            {entry.type === "income" ? t("entry.income") : t("entry.expense")}
           </span>
           <button
             type="button"
             className="ledger-panel-close"
             onClick={onClose}
-            aria-label="패널 닫기"
+            aria-label={t("detail.close")}
           >
             ✕
           </button>
@@ -1239,12 +1230,12 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
             <p className="ledger-panel-date">
               {convertedLabel(entry.converted)}
               {entry.converted.kind === "settled"
-                ? ` (카드사 청구, 1 ${entry.currency} ≈ ${formatNumber(Math.round(entry.converted.rate * 100) / 100)})`
-                : ` (${entry.converted.rateDate} 기준 환율${entry.converted.kind === "settled-rate" ? ", 실제 청구 금액에서 환산" : ""} ${formatNumber(Math.round(entry.converted.rate * 100) / 100)})`}
+                ? ` ${t("detail.cardRate", { currency: entry.currency, rate: formatNumber(Math.round(entry.converted.rate * 100) / 100) })}`
+                : ` ${t(entry.converted.kind === "settled-rate" ? "detail.rateFromSettled" : "detail.rateOn", { date: entry.converted.rateDate, rate: formatNumber(Math.round(entry.converted.rate * 100) / 100) })}`}
             </p>
           )}
           {entry.settledAmount != null && entry.settledCurrency && entry.converted?.kind !== "settled" && (
-            <p className="ledger-panel-date">실제 청구 {formatMoney(entry.settledAmount, entry.settledCurrency)}</p>
+            <p className="ledger-panel-date">{t("detail.settled", { amount: formatMoney(entry.settledAmount, entry.settledCurrency) })}</p>
           )}
           <p className="ledger-panel-date">{formatDate(entry.date)}</p>
         </div>
@@ -1252,44 +1243,44 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
         {/* 상세 정보 */}
         <dl className="ledger-panel-dl">
           <div className="ledger-panel-dl-row">
-            <dt>내용</dt>
+            <dt>{t("detail.description")}</dt>
             <dd>{entry.description || "—"}</dd>
           </div>
 
           {(isSubscriptionLink(entry) || entry.importKey) && (
             <div className="ledger-panel-dl-row">
-              <dt>연결</dt>
+              <dt>{t("detail.link")}</dt>
               <dd>
-                {isSubscriptionLink(entry) && <span className="ledger-link-badge">구독 결제</span>}
-                {entry.importKey && <span className="ledger-link-badge muted">CSV에서 가져옴</span>}
+                {isSubscriptionLink(entry) && <span className="ledger-link-badge">{t("detail.subscriptionPayment")}</span>}
+                {entry.importKey && <span className="ledger-link-badge muted">{t("detail.fromCsv")}</span>}
               </dd>
             </div>
           )}
 
           {entry.categoryName && (
             <div className="ledger-panel-dl-row">
-              <dt>카테고리</dt>
+              <dt>{t("entry.category")}</dt>
               <dd>{entry.categoryName}</dd>
             </div>
           )}
 
           {entry.paymentMethodName && (
             <div className="ledger-panel-dl-row">
-              <dt>수단</dt>
+              <dt>{t("manage.methods")}</dt>
               <dd>{entry.paymentMethodName}</dd>
             </div>
           )}
 
           {entry.notes && (
             <div className="ledger-panel-dl-row">
-              <dt>메모</dt>
+              <dt>{t("entry.notes")}</dt>
               <dd className="ledger-panel-notes">{entry.notes}</dd>
             </div>
           )}
 
           {entry.tags.length > 0 && (
             <div className="ledger-panel-dl-row">
-              <dt>태그</dt>
+              <dt>{t("entry.tags")}</dt>
               <dd>
                 <div className="ledger-panel-tags">
                   {entry.tags.map((tag) => (
@@ -1301,7 +1292,7 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
           )}
 
           <div className="ledger-panel-dl-row ledger-panel-dl-meta">
-            <dt>영수증</dt>
+            <dt>{t("entry.receipt")}</dt>
             <dd>
               {receiptError && (
                 <p className="ledger-receipt-error">{receiptError}</p>
@@ -1314,7 +1305,7 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
                     disabled={loadingReceipt}
                     onClick={() => { void handleReceiptView(); }}
                   >
-                    {loadingReceipt ? "여는 중…" : receiptView ? "다시 불러오기" : "영수증 보기"}
+                    {loadingReceipt ? t("detail.opening") : receiptView ? t("detail.reload") : t("detail.viewReceipt")}
                   </button>
                   <button
                     type="button"
@@ -1322,17 +1313,17 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
                     disabled={deletingReceipt}
                     onClick={() => { void handleReceiptDelete(); }}
                   >
-                    {deletingReceipt ? "삭제 중…" : "삭제"}
+                    {deletingReceipt ? t("detail.deleting") : t("actions.delete")}
                   </button>
                   {receiptView && (
                     receiptView.type.startsWith("image/")
-                      ? <img className="ledger-receipt-preview" src={receiptView.url} alt="영수증" />
-                      : <a className="ledger-receipt-link" href={receiptView.url} target="_blank" rel="noopener noreferrer">새 탭에서 열기</a>
+                      ? <img className="ledger-receipt-preview" src={receiptView.url} alt={t("entry.receipt")} />
+                      : <a className="ledger-receipt-link" href={receiptView.url} target="_blank" rel="noopener noreferrer">{t("detail.openNewTab")}</a>
                   )}
                 </div>
               ) : (
                 <label className="ledger-receipt-upload-label">
-                  {uploadingReceipt ? "업로드 중…" : "파일 첨부"}
+                  {uploadingReceipt ? t("detail.uploading") : t("detail.attach")}
                   <input
                     type="file"
                     className="ledger-receipt-input"
@@ -1346,13 +1337,13 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
           </div>
 
           <div className="ledger-panel-dl-row ledger-panel-dl-meta">
-            <dt>등록</dt>
+            <dt>{t("detail.created")}</dt>
             <dd>{createdAt}</dd>
           </div>
 
           {isModified && (
             <div className="ledger-panel-dl-row ledger-panel-dl-meta">
-              <dt>수정</dt>
+              <dt>{t("detail.updated")}</dt>
               <dd>{updatedAt}</dd>
             </div>
           )}
@@ -1367,14 +1358,14 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
             disabled={deleting}
             onClick={() => { void onDelete(entry); }}
           >
-            삭제
+            {t("actions.delete")}
           </Button>
           <Button
             variant="primary"
             size="sm"
             onClick={() => { onClose(); onEdit(entry); }}
           >
-            수정
+            {t("actions.edit")}
           </Button>
         </div>
       </aside>
@@ -1462,12 +1453,12 @@ interface RowChoice {
   target: string | null;
 }
 
-const ACTION_LABELS: Record<ImportAction, string> = { new: "새 거래로", link: "연결", skip: "건너뛰기" };
+const ACTION_LABELS: Record<ImportAction, string> = translatedLabels(t, "csv.action", ["new", "link", "skip"]);
 
 function candidateLabel(c: ImportCandidate): string {
   const what = c.kind === "subscription"
-    ? `구독 ${c.serviceName ?? ""} ${c.occurrenceStatus === "paid" ? "(결제됨)" : "(예정)"}`
-    : `기존 거래 "${c.description || "—"}"`;
+    ? t(c.occurrenceStatus === "paid" ? "csv.candSubscriptionPaid" : "csv.candSubscriptionUpcoming", { name: c.serviceName ?? "" })
+    : t("csv.candEntry", { description: c.description || "—" });
   return `${what} · ${c.date} · ${formatMoney(c.amount, c.currency)}`;
 }
 
@@ -1509,7 +1500,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
   };
 
   const handlePreview = async () => {
-    if (!fileBuffer) { setError("파일을 선택해 주세요."); return; }
+    if (!fileBuffer) { setError(t("csv.needFile")); return; }
     setLoading(true);
     setError(null);
     try {
@@ -1521,7 +1512,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
         body: fileBuffer,
       });
       const json = await res.json() as { success: boolean; data?: ImportPreviewResult; error?: string };
-      if (!json.success) throw new Error(String(json.error ?? "미리보기 실패"));
+      if (!json.success) throw new Error(String(json.error ?? t("csv.previewFailed")));
       setPreview(json.data!);
       setMapping(json.data!.detectedMapping);
       setChoices({});
@@ -1556,7 +1547,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
 
   const handleCommit = async () => {
     if (!fileBuffer || !mapping || !preview) return;
-    if (conflict) { setError("같은 거래에 두 줄 이상을 연결했습니다. 한 줄만 연결해 주세요."); return; }
+    if (conflict) { setError(t("csv.duplicateLink")); return; }
     setLoading(true);
     setError(null);
     try {
@@ -1576,7 +1567,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
         body: fileBuffer,
       });
       const json = await res.json() as { success: boolean; data?: ImportCommitResult; error?: string };
-      if (!json.success) throw new Error(String(json.error ?? "가져오기 실패"));
+      if (!json.success) throw new Error(String(json.error ?? t("import.error")));
       setCommitResult(json.data!);
       setStep("done");
       await onImported();
@@ -1605,17 +1596,16 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
   }, [preview, choices]);
 
   return (
-    <Modal open onClose={onClose} title="CSV 가져오기" size="lg">
+    <Modal open onClose={onClose} title={t("import.title")} size="lg">
       {error && <Alert variant="error" onClose={() => setError(null)}>{error}</Alert>}
 
       {step === "upload" && (
         <div className="csv-import-upload">
           <p className="csv-import-desc">
-            국내 은행·카드사 CSV 파일을 업로드하면 열을 자동으로 감지합니다.
-            UTF-8, EUC-KR 모두 지원합니다. 같은 파일을 다시 넣어도 이미 가져온 줄은 다시 만들지 않습니다.
+            {t("csv.uploadHelp")}
           </p>
           <label className="csv-import-file-label">
-            <span>{fileName || "파일 선택 (CSV)"}</span>
+            <span>{fileName || t("csv.pickFile")}</span>
             <input
               type="file"
               accept=".csv,text/csv"
@@ -1624,16 +1614,16 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
             />
           </label>
           <div className="csv-mapping-row">
-            <label htmlFor="csv-currency">파일 통화</label>
+            <label htmlFor="csv-currency">{t("csv.fileCurrency")}</label>
             <select id="csv-currency" className="csv-mapping-select" value={currency} onChange={(e) => setCurrency(e.target.value)}>
               {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
           <div className="csv-import-actions">
-            <Button variant="secondary" onClick={onClose}>취소</Button>
+            <Button variant="secondary" onClick={onClose}>{t("actions.cancel")}</Button>
             <Button variant="primary" loading={loading} disabled={!fileBuffer || loading}
               onClick={() => { void handlePreview(); }}>
-              미리보기
+              {t("csv.preview")}
             </Button>
           </div>
         </div>
@@ -1642,24 +1632,23 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
       {step === "preview" && preview && mapping && (
         <div className="csv-import-preview">
           <div className="csv-import-stats">
-            <span>전체 {preview.totalRows}행</span>
-            {preview.importedCount > 0 && <span>이미 가져옴 {preview.importedCount}건</span>}
-            {preview.candidateCount > 0 && <span className="warn">확인할 줄 {preview.candidateCount}건</span>}
-            {preview.subscriptionMatchCount > 0 && <span className="ok">구독 결제와 맞음 {preview.subscriptionMatchCount}건</span>}
-            {preview.errorCount > 0 && <span className="err">파싱 오류 {preview.errorCount}건</span>}
+            <span>{t("csv.totalRows", { count: preview.totalRows })}</span>
+            {preview.importedCount > 0 && <span>{t("csv.alreadyImported", { count: preview.importedCount })}</span>}
+            {preview.candidateCount > 0 && <span className="warn">{t("csv.toCheck", { count: preview.candidateCount })}</span>}
+            {preview.subscriptionMatchCount > 0 && <span className="ok">{t("csv.subscriptionMatch", { count: preview.subscriptionMatchCount })}</span>}
+            {preview.errorCount > 0 && <span className="err">{t("csv.parseErrors", { count: preview.errorCount })}</span>}
           </div>
           <p className="csv-import-desc">
-            금액·날짜가 비슷한 거래가 있으면 &quot;확인&quot;으로 보입니다. 내용까지 같거나 구독 이름이 맞으면 연결이 기본이고,
-            그렇지 않으면 새 거래가 기본입니다 (같은 금액·날짜라도 자동으로 합치지 않음). 줄마다 바꿀 수 있습니다.
+            {t("csv.matchHelp")}
           </p>
 
           <details className="csv-mapping-details">
-            <summary>열 매핑·통화 설정</summary>
+            <summary>{t("csv.mappingTitle")}</summary>
             <div className="csv-mapping-grid">
               {(["dateCol", "amountCol", "outAmountCol", "descriptionCol", "typeCol", "categoryCol", "paymentMethodCol"] as const).map((field) => {
                 const labels: Record<string, string> = {
-                  dateCol: "날짜 열 *", amountCol: mapping.outAmountCol ? "입금 열 *" : "금액 열 *", outAmountCol: "출금 열",
-                  descriptionCol: "내용 열", typeCol: "구분 열", categoryCol: "카테고리 열", paymentMethodCol: "수단 열",
+                  dateCol: t("csv.col.date"), amountCol: mapping.outAmountCol ? t("csv.col.in") : t("csv.col.amount"), outAmountCol: t("csv.col.out"),
+                  descriptionCol: t("csv.col.description"), typeCol: t("csv.col.type"), categoryCol: t("csv.col.category"), paymentMethodCol: t("csv.col.method"),
                 };
                 return (
                   <div key={field} className="csv-mapping-row">
@@ -1669,14 +1658,14 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
                       value={(mapping[field] as string) ?? ""}
                       onChange={(e) => setMappingField(field, e.target.value)}
                     >
-                      <option value="">— 없음 —</option>
+                      <option value="">{t("csv.none")}</option>
                       {preview.headers.map((h) => <option key={h} value={h}>{h}</option>)}
                     </select>
                   </div>
                 );
               })}
               <div className="csv-mapping-row">
-                <label>고정 구분</label>
+                <label>{t("csv.fixedType")}</label>
                 <select
                   className="csv-mapping-select"
                   value={mapping.fixedType ?? ""}
@@ -1685,13 +1674,13 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
                     fixedType: (e.target.value as EntryType) || undefined,
                   } : prev)}
                 >
-                  <option value="">자동</option>
-                  <option value="expense">지출</option>
-                  <option value="income">수입</option>
+                  <option value="">{t("csv.auto")}</option>
+                  <option value="expense">{t("entry.expense")}</option>
+                  <option value="income">{t("entry.income")}</option>
                 </select>
               </div>
               <div className="csv-mapping-row">
-                <label>파일 통화</label>
+                <label>{t("csv.fileCurrency")}</label>
                 <select className="csv-mapping-select" value={currency} onChange={(e) => setCurrency(e.target.value)}>
                   {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
@@ -1699,14 +1688,14 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
             </div>
             <Button variant="secondary" size="sm" loading={loading}
               onClick={() => { void handlePreview(); }}>
-              다시 분석
+              {t("csv.reanalyze")}
             </Button>
           </details>
 
           {preview.candidateCount > 0 && (
             <label className="csv-skip-dup-label">
               <input type="checkbox" checked={onlyReview} onChange={(e) => setOnlyReview(e.target.checked)} />
-              확인할 줄만 보기
+              {t("csv.onlyToCheck")}
             </label>
           )}
 
@@ -1715,10 +1704,10 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>날짜</th>
-                  <th>금액</th>
-                  <th>내용</th>
-                  <th>상태 · 처리</th>
+                  <th>{t("entry.date")}</th>
+                  <th>{t("entry.amount")}</th>
+                  <th>{t("detail.description")}</th>
+                  <th>{t("csv.statusAction")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1737,21 +1726,21 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
                       <td>{row.mapped.description ?? "—"}</td>
                       <td className="csv-row-action">
                         {row.parseError ? (
-                          <span className="err">오류: {row.parseError}</span>
+                          <span className="err">{t("csv.rowError", { error: row.parseError })}</span>
                         ) : row.status === "imported" ? (
-                          <span className="csv-status">이미 가져옴</span>
+                          <span className="csv-status">{t("csv.imported")}</span>
                         ) : (
                           <>
-                            {row.status === "candidate" && <span className="csv-status warn">비슷한 거래 {row.candidates.length}건</span>}
+                            {row.status === "candidate" && <span className="csv-status warn">{t("csv.similar", { count: row.candidates.length })}</span>}
                             <select
-                              aria-label={`${row.rowIndex + 1}행 처리`}
+                              aria-label={t("csv.rowAction", { row: row.rowIndex + 1 })}
                               className={`csv-mapping-select${dup ? " invalid" : ""}`}
                               value={selectValue}
                               onChange={(e) => setChoice(row, e.target.value)}
                             >
                               <option value="new">{ACTION_LABELS.new}</option>
                               {row.candidates.map((cand) => (
-                                <option key={cand.id} value={cand.id}>연결: {candidateLabel(cand)}</option>
+                                <option key={cand.id} value={cand.id}>{t("csv.linkTo", { label: candidateLabel(cand) })}</option>
                               ))}
                               <option value="skip">{ACTION_LABELS.skip}</option>
                             </select>
@@ -1760,7 +1749,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
                                 {row.candidates.find((x) => x.id === c.target)?.reasons.join(" · ")}
                               </span>
                             )}
-                            {dup && <span className="err">다른 줄도 이 거래에 연결함</span>}
+                            {dup && <span className="err">{t("csv.dupLink")}</span>}
                           </>
                         )}
                       </td>
@@ -1770,20 +1759,20 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
               </tbody>
             </table>
             {rows.length > 200 && (
-              <p className="csv-preview-more">... 외 {rows.length - 200}행 (기본 처리대로 가져옵니다)</p>
+              <p className="csv-preview-more">{t("csv.moreRows", { count: rows.length - 200 })}</p>
             )}
           </div>
 
           <p className="csv-import-desc">
-            새로 만듦 {counts.create}건 · 기존 거래·구독 결제에 연결 {counts.link}건 · 건너뜀 {counts.skip}건
-            {preview.importedCount > 0 && ` · 이미 가져옴 ${preview.importedCount}건`}
+            {t("csv.plan", { create: counts.create, link: counts.link, skip: counts.skip })}
+            {preview.importedCount > 0 && ` · ${t("csv.alreadyImported", { count: preview.importedCount })}`}
           </p>
 
           <div className="csv-import-actions">
-            <Button variant="secondary" onClick={() => setStep("upload")}>다시 선택</Button>
+            <Button variant="secondary" onClick={() => setStep("upload")}>{t("csv.reselect")}</Button>
             <Button variant="primary" loading={loading} disabled={loading || conflict}
               onClick={() => { void handleCommit(); }}>
-              가져오기
+              {t("tabs.import")}
             </Button>
           </div>
         </div>
@@ -1791,16 +1780,16 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
 
       {step === "done" && commitResult && (
         <div className="csv-import-done">
-          <p className="csv-done-title">가져오기 완료</p>
+          <p className="csv-done-title">{t("csv.doneTitle")}</p>
           <dl className="csv-done-stats">
-            <div><dt>추가됨</dt><dd>{commitResult.inserted}건</dd></div>
-            <div><dt>기존 거래에 연결</dt><dd>{commitResult.linked}건</dd></div>
-            {commitResult.subscriptionMatched > 0 && <div><dt>구독 결제와 맞춤</dt><dd>{commitResult.subscriptionMatched}건</dd></div>}
-            <div><dt>이미 가져옴·건너뜀</dt><dd>{commitResult.skippedDuplicates - commitResult.linked + commitResult.skipped}건</dd></div>
-            {commitResult.errors > 0 && <div><dt>오류</dt><dd>{commitResult.errors}건</dd></div>}
+            <div><dt>{t("csv.inserted")}</dt><dd>{t("csv.count", { count: commitResult.inserted })}</dd></div>
+            <div><dt>{t("csv.linked")}</dt><dd>{t("csv.count", { count: commitResult.linked })}</dd></div>
+            {commitResult.subscriptionMatched > 0 && <div><dt>{t("csv.subscriptionMatched")}</dt><dd>{t("csv.count", { count: commitResult.subscriptionMatched })}</dd></div>}
+            <div><dt>{t("csv.skippedAll")}</dt><dd>{t("csv.count", { count: commitResult.skippedDuplicates - commitResult.linked + commitResult.skipped })}</dd></div>
+            {commitResult.errors > 0 && <div><dt>{t("csv.errors")}</dt><dd>{t("csv.count", { count: commitResult.errors })}</dd></div>}
           </dl>
           <div className="csv-import-actions">
-            <Button variant="primary" onClick={onClose}>닫기</Button>
+            <Button variant="primary" onClick={onClose}>{t("actions.close")}</Button>
           </div>
         </div>
       )}
@@ -1811,6 +1800,8 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
 // ── 메인 뷰 ──────────────────────────────────────────────────
 
 export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) {
+  // 언어를 바꾸면 모듈 화면 전체를 다시 그린다 (문구는 ./i18n의 t)
+  useTranslation("ledger");
   // 표시 설정(통화·시간대·언어)이 바뀌면 다시 그린다
   // 표시 통화가 바뀌면 목록·합계를 그 통화로 다시 받는다
   const displayCurrency = effectiveCurrency(useDisplayPrefs());
@@ -1904,7 +1895,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
   // ── 삭제 ────────────────────────────────────────────────────
 
   const handleDelete = async (entry: LedgerEntry) => {
-    if (!confirm(`"${entry.description || "이 항목"}"을 삭제하시겠습니까?`)) return;
+    if (!confirm(t("list.confirmDelete", { name: entry.description || t("list.thisEntry") }))) return;
     setDeletingId(entry.id);
     try {
       await apiFetch(`/api/ledger/entries/${entry.id}`, { method: "DELETE" });
@@ -1944,7 +1935,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
       const params = new URLSearchParams({ year: String(year), month: String(month) });
       if (filterType !== "all") params.set("type", filterType);
       const res = await apiFetchRaw(`/api/ledger/entries/export?${params}`);
-      if (!res.ok) throw new Error("내보내기 실패");
+      if (!res.ok) throw new Error(t("export.failed"));
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1977,24 +1968,24 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
   const columns: TableColumn<EntryRow>[] = [
     {
       key: "date",
-      label: "날짜",
+      label: t("entry.date"),
       sortable: true,
       width: "110px",
       render: (_v, row) => <span className="ledger-cell-date">{formatDate(row.date as string)}</span>,
     },
     {
       key: "type",
-      label: "구분",
+      label: t("entry.type"),
       width: "70px",
       render: (_v, row) => (
         <span className={`ledger-badge ${row.type as string}`}>
-          {row.type === "income" ? "수입" : "지출"}
+          {row.type === "income" ? t("entry.income") : t("entry.expense")}
         </span>
       ),
     },
     {
       key: "categoryName",
-      label: "카테고리",
+      label: t("entry.category"),
       width: "120px",
       render: (_v, row) => (
         <span className="ledger-cell-muted">{(row.categoryName as string | null) ?? "—"}</span>
@@ -2002,17 +1993,17 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
     },
     {
       key: "description",
-      label: "내용",
+      label: t("detail.description"),
       render: (_v, row) => (
         <span className="ledger-cell-desc">
           {(row.description as string) || "—"}
-          {isSubscriptionLink(row as unknown as LedgerEntry) && <span className="ledger-link-badge" title="구독 결제와 연결된 거래">구독</span>}
+          {isSubscriptionLink(row as unknown as LedgerEntry) && <span className="ledger-link-badge" title={t("list.subscriptionLinked")}>{t("list.subscription")}</span>}
         </span>
       ),
     },
     {
       key: "paymentMethodName",
-      label: "수단",
+      label: t("manage.methods"),
       width: "110px",
       render: (_v, row) => (
         <span className="ledger-cell-muted">{(row.paymentMethodName as string | null) ?? "—"}</span>
@@ -2020,7 +2011,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
     },
     {
       key: "amount",
-      label: "금액",
+      label: t("entry.amount"),
       sortable: true,
       width: "130px",
       align: "right",
@@ -2032,7 +2023,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
             {e.converted && (
               <span
                 className={`ledger-cell-converted${e.converted.kind === "settled" ? " settled" : ""}`}
-                title={e.converted.kind === "settled" ? "카드사가 실제로 청구한 금액" : `${e.converted.rateDate} 기준 환율 ${e.converted.rate}`}
+                title={e.converted.kind === "settled" ? t("list.settledTitle") : t("list.rateTitle", { date: e.converted.rateDate, rate: e.converted.rate })}
               >
                 {convertedLabel(e.converted)}
               </span>
@@ -2052,14 +2043,14 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
             className="ledger-action-btn"
             onClick={() => setDetailEntry(row as unknown as LedgerEntry)}
           >
-            보기
+            {t("list.view")}
           </button>
           <button
             type="button"
             className="ledger-action-btn edit"
             onClick={() => openEdit(row as unknown as LedgerEntry)}
           >
-            수정
+            {t("actions.edit")}
           </button>
           <button
             type="button"
@@ -2067,7 +2058,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
             disabled={deletingId === row.id}
             onClick={() => { void handleDelete(row as unknown as LedgerEntry); }}
           >
-            {deletingId === row.id ? "…" : "삭제"}
+            {deletingId === row.id ? "…" : t("actions.delete")}
           </button>
         </div>
       ),
@@ -2081,13 +2072,13 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
       {/* 헤더 */}
       <div className="ledger-header">
         <div className="ledger-title-row">
-          <h1 className="ledger-title">가계부</h1>
+          <h1 className="ledger-title">{t("title")}</h1>
           <div className="ledger-header-actions">
             <Button variant="ghost" size="sm" onClick={() => setManageOpen(true)}>
-              카테고리·수단
+              {t("manage.button")}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setImportOpen(true)}>
-              CSV 가져오기
+              {t("import.title")}
             </Button>
             <Button
               variant="secondary"
@@ -2096,18 +2087,18 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
               loading={exporting}
               disabled={exporting}
             >
-              CSV 내보내기
+              {t("export.title")}
             </Button>
-            <Button variant="primary" size="sm" className="ledger-add-btn" onClick={openCreate}>+ 추가</Button>
+            <Button variant="primary" size="sm" className="ledger-add-btn" onClick={openCreate}>{t("list.add")}</Button>
           </div>
         </div>
 
         {/* 월 네비게이션 */}
         <div className="ledger-month-nav">
-          <button type="button" className="ledger-month-btn" onClick={prevMonth} aria-label="이전 달">‹</button>
-          <span className="ledger-month-label">{year}년 {month}월</span>
+          <button type="button" className="ledger-month-btn" onClick={prevMonth} aria-label={t("list.prevMonth")}>‹</button>
+          <span className="ledger-month-label">{t("list.monthTitle", { year, month })}</span>
           <button type="button" className="ledger-month-btn" onClick={nextMonth}
-            aria-label="다음 달" disabled={isCurrentMonth}>›</button>
+            aria-label={t("list.nextMonth")} disabled={isCurrentMonth}>›</button>
         </div>
       </div>
 
@@ -2117,11 +2108,11 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
       {/* 필터 탭 + 뷰 모드 토글 */}
       <div className="ledger-toolbar-row">
         <div className="ledger-filter-tabs">
-          {(["all", "income", "expense"] as const).map((t) => (
-            <button key={t} type="button"
-              className={`ledger-filter-tab ${filterType === t ? "active" : ""}`}
-              onClick={() => setFilterType(t)}>
-              {t === "all" ? "전체" : t === "income" ? "수입" : "지출"}
+          {(["all", "income", "expense"] as const).map((ty) => (
+            <button key={ty} type="button"
+              className={`ledger-filter-tab ${filterType === ty ? "active" : ""}`}
+              onClick={() => setFilterType(ty)}>
+              {ty === "all" ? t("list.all") : ty === "income" ? t("entry.income") : t("entry.expense")}
             </button>
           ))}
         </div>
@@ -2132,14 +2123,14 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
             className={`ledger-view-toggle-btn ${viewMode === "list" ? "active" : ""}`}
             onClick={() => setViewMode("list")}
           >
-            목록
+            {t("list.listView")}
           </button>
           <button
             type="button"
             className={`ledger-view-toggle-btn ${viewMode === "chart" ? "active" : ""}`}
             onClick={() => setViewMode("chart")}
           >
-            차트
+            {t("list.chartView")}
           </button>
         </div>
       </div>
@@ -2157,9 +2148,9 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
           </div>
         ) : entries.length === 0 ? (
           <EmptyState
-            title="기록이 없습니다"
-            description="+ 추가 버튼으로 수입·지출을 기록해 보세요."
-            action={{ label: "+ 항목 추가", onClick: openCreate }}
+            title={t("empty.title")}
+            description={t("empty.desc")}
+            action={{ label: t("empty.addFirst"), onClick: openCreate }}
           />
         ) : (
           <DataTable<EntryRow>
@@ -2176,7 +2167,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
 
       {/* 총 건수 표시 (목록 모드, 페이지네이션 외부) */}
       {viewMode === "list" && !loadingEntries && total > PAGE_SIZE && (
-        <p className="ledger-total-hint">전체 {formatNumber(total)}건 중 {PAGE_SIZE}건씩 표시</p>
+        <p className="ledger-total-hint">{t("list.pageHint", { total: formatNumber(total), size: PAGE_SIZE })}</p>
       )}
 
       {/* 항목 폼 모달 */}
