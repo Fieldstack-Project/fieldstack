@@ -14,10 +14,11 @@ const MODULE_ICONS: Record<string, string> = {
   project: "📊",
 };
 
+// 아직 실제 활동 기록과 연결하지 않은 예시 (문구는 home.mockActivity.*)
 const MOCK_RECENT_ACTIVITY = [
-  { id: 1, text: "로그인 세션이 갱신됨",       time: "방금 전",  dot: "info" as const },
-  { id: 2, text: "모듈 로더 스캔 완료",         time: "2분 전",  dot: "ok"   as const },
-  { id: 3, text: "관리자 권한 상태 확인",        time: "7분 전",  dot: "warn" as const },
+  { id: 1, key: "session", minutes: 0, dot: "info" as const },
+  { id: 2, key: "moduleScan", minutes: 2, dot: "ok" as const },
+  { id: 3, key: "adminCheck", minutes: 7, dot: "warn" as const },
 ];
 
 interface InstalledModule {
@@ -237,7 +238,7 @@ export function HomeView({
         </div>
 
         {/* ── 오른쪽 사이드바 ──────────────────────────────────── */}
-        <aside className="home-sidebar" aria-label="시스템 정보">
+        <aside className="home-sidebar" aria-label={t("home.systemInfo")}>
 
           {/* 시스템 상태 */}
           <section className="home-card" aria-labelledby="home-status-title">
@@ -334,9 +335,11 @@ export function HomeView({
                 <li key={item.id} className="home-activity-item">
                   <span className={`home-activity-dot home-activity-dot-${item.dot}`} aria-hidden="true" />
                   <span>
-                    {item.text}
+                    {t(`home.mockActivity.${item.key}`)}
                     <br />
-                    <span className="home-activity-time">{item.time}</span>
+                    <span className="home-activity-time">
+                      {item.minutes === 0 ? t("time.justNow") : t("time.minutesAgo", { count: item.minutes })}
+                    </span>
                   </span>
                 </li>
               ))}

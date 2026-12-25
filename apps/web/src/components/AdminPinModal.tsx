@@ -1,12 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 
 import { Button, Modal, PinInput } from "@fieldstack/controls";
-import {
-  ADMIN_PIN_HINT,
-  ADMIN_PIN_POLICY,
-  EASY_ADMIN_PIN_MESSAGE,
-  checkNewAdminPin,
-} from "@fieldstack/core/browser";
+import { ADMIN_PIN_POLICY, checkNewAdminPin } from "@fieldstack/core/browser";
 
 import { apiFetch } from "../lib/apiFetch";
 
@@ -24,6 +21,8 @@ interface AdminPinModalProps {
 }
 
 export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPinModalProps) {
+  const { t } = useTranslation();
+  const pinRange = { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength };
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
@@ -62,11 +61,11 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
     if (isSetup) {
       const problem = checkNewAdminPin(pin);
       if (problem) {
-        setError(problem === "easy" ? EASY_ADMIN_PIN_MESSAGE : `PIN은 ${ADMIN_PIN_HINT}로 정하세요.`);
+        setError(problem === "easy" ? t("adminPin.easy") : t("adminPin.format", pinRange));
         return;
       }
       if (pin !== confirm) {
-        setError("두 PIN이 같지 않습니다.");
+        setError(t("adminPin.modal.mismatch"));
         return;
       }
     }
@@ -93,14 +92,14 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
       const message = typeof json.error === "string" ? json.error : "";
       if (res.status === 429 && json.retryAfterSeconds) {
         setLockedUntil(Date.now() + json.retryAfterSeconds * 1000);
-        setError("PIN을 너무 많이 틀려 잠시 잠겼습니다");
+        setError(t("adminPin.modal.locked"));
       } else if (!isSetup && (res.status === 401 || res.status === 403)) {
-        setError("PIN이 올바르지 않습니다.");
+        setError(t("adminPin.modal.wrong"));
       } else {
-        setError(message || "PIN을 확인하지 못했습니다.");
+        setError(message || t("adminPin.modal.failed"));
       }
     } catch {
-      setError("서버 연결 오류. 다시 시도해주세요.");
+      setError(t("app.serverError"));
       setPin("");
       setConfirm("");
     } finally {
@@ -110,7 +109,7 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
 
   const errorText = error
     ? isLocked
-      ? `${error} — ${formatRemaining(remaining)} 뒤에 다시 할 수 있습니다`
+      ? t("adminPin.modal.retryIn", { error, time: formatRemaining(t, remaining) })
       : error
     : undefined;
 
@@ -118,11 +117,11 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
     <Modal
       open
       onClose={onClose}
-      title={isSetup ? "관리자 PIN 정하기" : "관리자 PIN 확인"}
+      title={isSetup ? t("adminPin.modal.titleSetup") : t("adminPin.modal.titleVerify")}
       size="sm"
       footer={
         <>
-          <Button type="button" onClick={onClose} disabled={isVerifying}>취소</Button>
+          <Button type="button" onClick={onClose} disabled={isVerifying}>{t("adminPin.modal.cancel")}</Button>
           <Button
             variant="primary"
             type="submit"
@@ -130,7 +129,7 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
             disabled={!canSubmit || isLocked || isVerifying}
             loading={isVerifying}
           >
-            {isSetup ? "PIN 정하기" : "확인"}
+            {isSetup ? t("adminPin.modal.submitSetup") : t("adminPin.modal.submitVerify")}
           </Button>
         </>
       }
@@ -139,8 +138,8 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
         <span className="pin-modal-icon" aria-hidden="true">🔐</span>
         <p className="pin-modal-desc">
           {isSetup
-            ? `관리자 PIN이 없습니다. 중요한 작업에 쓸 새 PIN을 정하세요 (${ADMIN_PIN_HINT}).`
-            : "중요한 작업이라 관리자 PIN이 필요합니다. 맞게 넣으면 5분 동안은 다시 묻지 않습니다."}
+            ? t("adminPin.modal.descSetup", { hint: t("adminPin.hint", pinRange) })
+            : t("adminPin.modal.descVerify")}
         </p>
       </div>
 
@@ -157,7 +156,7 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
         />
         {isSetup && (
           <>
-            <p className="pin-modal-desc">한 번 더 넣어 주세요.</p>
+            <p className="pin-modal-desc">{t("adminPin.modal.again")}</p>
             <PinInput
               length={ADMIN_PIN_POLICY.maxLength}
               value={confirm}
@@ -175,9 +174,9 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
   );
 }
 
-function formatRemaining(seconds: number): string {
-  if (seconds < 60) return `${seconds}초`;
+function formatRemaining(t: TFunction, seconds: number): string {
+  if (seconds < 60) return t("time.seconds", { count: seconds });
   const m = Math.floor(seconds / 60);
   const sec = seconds % 60;
-  return sec > 0 ? `${m}분 ${sec}초` : `${m}분`;
+  return sec > 0 ? t("time.minutesSeconds", { m, s: sec }) : t("time.minutes", { count: m });
 }

@@ -101,7 +101,13 @@
     "adminConsole": "Console →",
     "adminActiveUsers": "Active users",
     "adminInstalledModules": "Installed modules",
-    "adminSystem": "System"
+    "adminSystem": "System",
+    "systemInfo": "System info",
+    "mockActivity": {
+      "session": "Sign-in session refreshed",
+      "moduleScan": "Module scan finished",
+      "adminCheck": "Admin permission checked"
+    }
   },
   "settings": {
     "title": "Personal settings",
@@ -206,7 +212,22 @@
   "adminPin": {
     "easy": "Easy PINs like 1111 or 1234 can’t be used. Please pick different numbers.",
     "hint": "{{min}}–{{max}} digits (longer is safer).",
-    "format": "The PIN must be {{min}}–{{max}} digits."
+    "format": "The PIN must be {{min}}–{{max}} digits.",
+    "modal": {
+      "titleSetup": "Set the admin PIN",
+      "titleVerify": "Confirm the admin PIN",
+      "descSetup": "There's no admin PIN. Set a new PIN for important actions ({{hint}})",
+      "descVerify": "This is an important action, so the admin PIN is needed. After a correct PIN it isn't asked again for 5 minutes.",
+      "again": "Enter it once more.",
+      "cancel": "Cancel",
+      "submitSetup": "Set PIN",
+      "submitVerify": "Confirm",
+      "mismatch": "The two PINs don't match.",
+      "locked": "Too many wrong PINs, locked for a while",
+      "wrong": "The PIN is not correct.",
+      "failed": "Could not check the PIN.",
+      "retryIn": "{{error}} — try again in {{time}}"
+    }
   },
   "notifications": {
     "title": "Notifications",
@@ -496,5 +517,69 @@
       "done": "(done)",
       "current": "(current)"
     }
+  },
+  "app": {
+    "serverError": "Could not reach the server. Please try again shortly.",
+    "notice": {
+      "signedIn": "Signed in.",
+      "signedOut": "Signed out.",
+      "passwordChanged": "Password changed.",
+      "passwordChangedRevoked_one": "Password changed. Signed out {{count}} other device.",
+      "passwordChangedRevoked_other": "Password changed. Signed out {{count}} other devices.",
+      "otpDone": "Two-step verification complete.",
+      "passwordRecovered": "Password recovered. Sign in with your new password.",
+      "totpEnrolled": "Two-step verification is set up.",
+      "settingsSaved": "Settings saved."
+    },
+    "otp": {
+      "tooMany": "Too many attempts. Please try again later.",
+      "wrong": "The verification code is not correct."
+    },
+    "update": {
+      "available": "A new version is available. Reload to apply it.",
+      "reload": "Reload"
+    }
+  },
+  "time": {
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "minutesSeconds": "{{m}} min {{s}} s",
+    "justNow": "Just now",
+    "minutesAgo_one": "{{count}} minute ago",
+    "minutesAgo_other": "{{count}} minutes ago"
+  },
+  "systemStatus": {
+    "unreachable": "Could not reach the server. Check that it's running.",
+    "recovery": {
+      "title": "Existing data found",
+      "desc": "There's no installation marker (installed.lock), so this looks like a new install, but earlier data was found. Creating a new admin is blocked so the existing data isn't overwritten.",
+      "found": "Data found",
+      "tryThis": "Try this"
+    },
+    "restoring": {
+      "title": "Restoring from a backup",
+      "desc": "An admin started a backup restore. Please wait while the database and attachments are replaced. You'll go to the sign-in screen when it's done (you'll need to sign in again)."
+    },
+    "starting": {
+      "title": "Starting the server",
+      "desc": "Connecting to the database. You'll go to the sign-in screen when it's ready."
+    },
+    "error": {
+      "title": "The server couldn't start",
+      "installed": "Installation info and data are intact. Once the problem below is fixed you'll go to the sign-in screen. (The setup wizard doesn't open, so the existing install isn't replaced.)",
+      "notInstalled": "Not installed yet, but setup didn't start because of the problem below. Once it's fixed you'll go to the setup screen.",
+      "detail": "Details:",
+      "code": "Error code:",
+      "retryable": "The server retries by itself. Fix the problem, then wait or press the button below.",
+      "restartNeeded": "After fixing this, restart the server."
+    },
+    "checking": "Checking...",
+    "recheck": "Check again"
+  },
+  "marketplace": {
+    "title": "Marketplace",
+    "comingSoon": "Browsing, installing and managing modules here is coming later."
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 // ─── 서버 상태 화면 ─────────────────────────────────────────────────────────────
 // 설치 마법사도 로그인 화면도 아닌 경우에 보여 준다.
@@ -19,7 +20,7 @@ export interface ServerStatus {
 export async function fetchServerStatus(): Promise<ServerStatus> {
   const res = await fetch("/setup/status");
   const json = await res.json() as { success: boolean; data?: ServerStatus };
-  if (!json.data) throw new Error("상태를 읽지 못했습니다.");
+  if (!json.data) throw new Error("status unavailable");
   return json.data;
 }
 
@@ -29,6 +30,7 @@ interface Props {
 }
 
 export function SystemStatusView({ status, onChange }: Props) {
+  const { t } = useTranslation();
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
 
@@ -38,7 +40,7 @@ export function SystemStatusView({ status, onChange }: Props) {
     try {
       onChange(await fetchServerStatus());
     } catch {
-      setCheckError("서버에 연결하지 못했습니다. 서버가 켜져 있는지 확인하세요.");
+      setCheckError(t("systemStatus.unreachable"));
     } finally {
       setChecking(false);
     }
@@ -64,13 +66,10 @@ export function SystemStatusView({ status, onChange }: Props) {
         <div className="setup-body">
           {status.state === "recovery_needed" && (
             <>
-              <h2 className="setup-title">기존 데이터가 있습니다</h2>
-              <p className="setup-desc">
-                설치 표시 파일(installed.lock)이 없어 새 설치처럼 보이지만, 이전에 쓰던 데이터를 찾았습니다.
-                기존 데이터를 새 설치로 덮지 않도록 새 관리자 등록을 막았습니다.
-              </p>
+              <h2 className="setup-title">{t("systemStatus.recovery.title")}</h2>
+              <p className="setup-desc">{t("systemStatus.recovery.desc")}</p>
               <div className="setup-alert warn" style={{ marginBottom: 16 }}>
-                <strong>찾은 데이터</strong>
+                <strong>{t("systemStatus.recovery.found")}</strong>
                 <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
                   {(status.recovery?.evidence ?? []).map((ev) => (
                     <li key={`${ev.kind}-${ev.path ?? ""}`}>
@@ -80,7 +79,7 @@ export function SystemStatusView({ status, onChange }: Props) {
                   ))}
                 </ul>
               </div>
-              <p className="setup-section-title">이렇게 해 보세요</p>
+              <p className="setup-section-title">{t("systemStatus.recovery.tryThis")}</p>
               <ol className="setup-desc" style={{ paddingLeft: 18 }}>
                 {(status.recovery?.guide ?? []).map((g) => <li key={g} style={{ marginBottom: 6 }}>{g}</li>)}
               </ol>
@@ -89,53 +88,46 @@ export function SystemStatusView({ status, onChange }: Props) {
 
           {status.state === "restoring" && (
             <>
-              <h2 className="setup-title">백업에서 복원하는 중</h2>
+              <h2 className="setup-title">{t("systemStatus.restoring.title")}</h2>
               <p className="setup-desc">
                 <span className="setup-spinner" style={{ marginRight: 8 }} />
-                관리자가 백업 복원을 시작했습니다. 데이터베이스와 첨부 파일을 바꾸는 동안 잠시 기다려 주세요.
-                끝나면 로그인 화면으로 넘어갑니다 (다시 로그인해야 합니다).
+                {t("systemStatus.restoring.desc")}
               </p>
             </>
           )}
 
           {(status.state === "starting" || status.state === "stopping") && (
             <>
-              <h2 className="setup-title">서버를 준비하는 중</h2>
+              <h2 className="setup-title">{t("systemStatus.starting.title")}</h2>
               <p className="setup-desc">
                 <span className="setup-spinner" style={{ marginRight: 8 }} />
-                데이터베이스에 연결하고 있습니다. 준비되면 로그인 화면으로 넘어갑니다.
+                {t("systemStatus.starting.desc")}
               </p>
             </>
           )}
 
           {status.state === "error" && status.error && (
             <>
-              <h2 className="setup-title">서버를 시작하지 못했습니다</h2>
+              <h2 className="setup-title">{t("systemStatus.error.title")}</h2>
               {status.installed ? (
-                <p className="setup-desc">
-                  설치 정보와 데이터는 그대로 있습니다. 아래 문제를 해결하면 로그인 화면으로 넘어갑니다.
-                  (설치 마법사는 열지 않습니다 — 기존 설치를 새 설치로 바꾸지 않도록.)
-                </p>
+                <p className="setup-desc">{t("systemStatus.error.installed")}</p>
               ) : (
-                <p className="setup-desc">
-                  아직 설치하지 않았지만, 아래 문제 때문에 설치를 시작하지 않았습니다.
-                  문제를 해결하면 설치 화면으로 넘어갑니다.
-                </p>
+                <p className="setup-desc">{t("systemStatus.error.notInstalled")}</p>
               )}
               <div className="setup-alert error" style={{ marginBottom: 16 }}>
                 <strong>{status.error.message}</strong>
                 <div style={{ marginTop: 6 }}>{status.error.hint}</div>
                 {status.error.detail && (
                   <div style={{ marginTop: 6, fontSize: 12, opacity: 0.8, wordBreak: "break-all" }}>
-                    자세한 내용: {status.error.detail}
+                    {t("systemStatus.error.detail")} {status.error.detail}
                   </div>
                 )}
-                <div style={{ marginTop: 6, fontSize: 12, opacity: 0.8 }}>오류 코드: {status.error.code}</div>
+                <div style={{ marginTop: 6, fontSize: 12, opacity: 0.8 }}>{t("systemStatus.error.code")} {status.error.code}</div>
               </div>
               {status.error.retryable ? (
-                <p className="setup-desc">서버가 저절로 다시 시도합니다. 문제를 고친 뒤 기다리거나 아래 버튼을 누르세요.</p>
+                <p className="setup-desc">{t("systemStatus.error.retryable")}</p>
               ) : (
-                <p className="setup-desc">이 문제는 고친 뒤 서버를 다시 시작해야 합니다.</p>
+                <p className="setup-desc">{t("systemStatus.error.restartNeeded")}</p>
               )}
             </>
           )}
@@ -144,7 +136,7 @@ export function SystemStatusView({ status, onChange }: Props) {
 
           <div className="setup-footer">
             <button className="setup-btn primary" onClick={() => { void recheck(); }} disabled={checking}>
-              {checking ? "확인 중..." : "다시 확인"}
+              {checking ? t("systemStatus.checking") : t("systemStatus.recheck")}
             </button>
           </div>
         </div>

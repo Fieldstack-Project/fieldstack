@@ -405,7 +405,7 @@ function App() {
       return;
     }
 
-    setNotice("로그인 성공.");
+    setNotice(t("app.notice.signedIn"));
     try {
       if (localStorage.getItem(LS.firstVisitShown) !== "true") setIsFirstVisit(true);
     } catch { /* ignore */ }
@@ -496,8 +496,8 @@ function App() {
     sessionStorage.removeItem(SS.mustChangePw);
     setNotice(
       revokedSessions > 0
-        ? `비밀번호가 변경되었습니다. 다른 기기 ${revokedSessions}곳의 로그인을 끊었습니다.`
-        : "비밀번호가 변경되었습니다.",
+        ? t("app.notice.passwordChangedRevoked", { count: revokedSessions })
+        : t("app.notice.passwordChanged"),
     );
     navigate("home");
   };
@@ -521,11 +521,11 @@ function App() {
       const json = await res.json() as TotpResponse;
 
       if (res.status === 429) {
-        setOtpApiError(json.error ?? "시도가 너무 많습니다. 잠시 뒤에 다시 시도하세요.");
+        setOtpApiError(t("app.otp.tooMany"));
         return;
       }
       if (!res.ok || !json.success) {
-        setOtpApiError("인증 코드가 올바르지 않습니다.");
+        setOtpApiError(t("app.otp.wrong"));
         return;
       }
 
@@ -536,9 +536,9 @@ function App() {
       setPendingChallengeId(null);
       // 2단계 인증으로 들어온 관리자도 관리자로 (예전에는 늘 일반 사용자로 들어가던 버그)
       handleLoginSuccess(email, json.data!.isAdmin === true, json.data!.isTempPassword);
-      setNotice("2단계 인증 완료.");
+      setNotice(t("app.notice.otpDone"));
     } catch {
-      setOtpApiError("서버 연결에 실패했습니다.");
+      setOtpApiError(t("app.serverError"));
     }
   };
 
@@ -578,7 +578,7 @@ function App() {
     setLoginAttempts(0);
     setLoginLockedUntil(null);
     setSessionExpired(expired);
-    setNotice(expired ? "" : "로그아웃 되었습니다.");
+    setNotice(expired ? "" : t("app.notice.signedOut"));
     // 이 사람의 개인 설정 캐시·알림 수를 지우고, 서비스 워커에 앱 껍데기 말고 남은 캐시가 있으면 지운다
     setPrefs(null);
     setUnreadCount(0);
@@ -594,9 +594,9 @@ function App() {
 
   const updateBanner = applyUpdate ? (
     <div className="shell-update-banner" role="status">
-      <p>새 버전이 있습니다. 새로 고치면 바로 적용됩니다.</p>
+      <p>{t("app.update.available")}</p>
       <button type="button" className="fs-btn fs-btn-primary fs-btn-sm" onClick={() => applyUpdate()}>
-        새로 고침
+        {t("app.update.reload")}
       </button>
     </div>
   ) : null;
@@ -630,7 +630,7 @@ function App() {
       <ForgotPasswordView
         onBack={() => navigate("login")}
         onRecovered={() => {
-          setNotice("비밀번호가 복구되었습니다. 새 비밀번호로 로그인하세요.");
+          setNotice(t("app.notice.passwordRecovered"));
           navigate("login");
         }}
       />
@@ -643,7 +643,7 @@ function App() {
       <TotpSetupRequiredView
         onDone={() => {
           markMfaSetupRequired(false);
-          setNotice("2단계 인증을 등록했습니다.");
+          setNotice(t("app.notice.totpEnrolled"));
           if (mustChangePassword) navigate("change-password");
         }}
         onLogout={() => onLogout()}
@@ -721,7 +721,7 @@ function App() {
             }}
             onSaved={(next) => {
               void applyServerPrefs(next);
-              setNotice("설정이 저장되었습니다.");
+              setNotice(t("app.notice.settingsSaved"));
             }}
           />
         )}

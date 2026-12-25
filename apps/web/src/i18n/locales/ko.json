@@ -101,7 +101,13 @@
     "adminConsole": "콘솔 →",
     "adminActiveUsers": "활성 사용자",
     "adminInstalledModules": "설치 모듈",
-    "adminSystem": "시스템"
+    "adminSystem": "시스템",
+    "systemInfo": "시스템 정보",
+    "mockActivity": {
+      "session": "로그인 세션이 갱신됨",
+      "moduleScan": "모듈 로더 스캔 완료",
+      "adminCheck": "관리자 권한 상태 확인"
+    }
   },
   "settings": {
     "title": "개인 설정",
@@ -206,7 +212,22 @@
   "adminPin": {
     "easy": "1111이나 1234처럼 쉬운 PIN은 쓸 수 없어요. 다른 숫자를 골라 주세요.",
     "hint": "숫자 {{min}}~{{max}}자리 (길수록 안전합니다).",
-    "format": "PIN은 숫자 {{min}}~{{max}}자리여야 합니다."
+    "format": "PIN은 숫자 {{min}}~{{max}}자리여야 합니다.",
+    "modal": {
+      "titleSetup": "관리자 PIN 정하기",
+      "titleVerify": "관리자 PIN 확인",
+      "descSetup": "관리자 PIN이 없습니다. 중요한 작업에 쓸 새 PIN을 정하세요 ({{hint}})",
+      "descVerify": "중요한 작업이라 관리자 PIN이 필요합니다. 맞게 넣으면 5분 동안은 다시 묻지 않습니다.",
+      "again": "한 번 더 넣어 주세요.",
+      "cancel": "취소",
+      "submitSetup": "PIN 정하기",
+      "submitVerify": "확인",
+      "mismatch": "두 PIN이 같지 않습니다.",
+      "locked": "PIN을 너무 많이 틀려 잠시 잠겼습니다",
+      "wrong": "PIN이 올바르지 않습니다.",
+      "failed": "PIN을 확인하지 못했습니다.",
+      "retryIn": "{{error}} — {{time}} 뒤에 다시 할 수 있습니다"
+    }
   },
   "notifications": {
     "title": "알림함",
@@ -496,5 +517,69 @@
       "done": "(완료)",
       "current": "(현재)"
     }
+  },
+  "app": {
+    "serverError": "서버 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+    "notice": {
+      "signedIn": "로그인했습니다.",
+      "signedOut": "로그아웃했습니다.",
+      "passwordChanged": "비밀번호를 바꿨습니다.",
+      "passwordChangedRevoked_one": "비밀번호를 바꿨습니다. 다른 기기 {{count}}곳의 로그인을 끊었습니다.",
+      "passwordChangedRevoked_other": "비밀번호를 바꿨습니다. 다른 기기 {{count}}곳의 로그인을 끊었습니다.",
+      "otpDone": "2단계 인증을 마쳤습니다.",
+      "passwordRecovered": "비밀번호를 되찾았습니다. 새 비밀번호로 로그인하세요.",
+      "totpEnrolled": "2단계 인증을 등록했습니다.",
+      "settingsSaved": "설정을 저장했습니다."
+    },
+    "otp": {
+      "tooMany": "시도가 너무 많습니다. 잠시 뒤에 다시 시도하세요.",
+      "wrong": "인증 코드가 올바르지 않습니다."
+    },
+    "update": {
+      "available": "새 버전이 있습니다. 새로 고치면 바로 적용됩니다.",
+      "reload": "새로 고침"
+    }
+  },
+  "time": {
+    "seconds_one": "{{count}}초",
+    "seconds_other": "{{count}}초",
+    "minutes_one": "{{count}}분",
+    "minutes_other": "{{count}}분",
+    "minutesSeconds": "{{m}}분 {{s}}초",
+    "justNow": "방금 전",
+    "minutesAgo_one": "{{count}}분 전",
+    "minutesAgo_other": "{{count}}분 전"
+  },
+  "systemStatus": {
+    "unreachable": "서버에 연결하지 못했습니다. 서버가 켜져 있는지 확인하세요.",
+    "recovery": {
+      "title": "기존 데이터가 있습니다",
+      "desc": "설치 표시 파일(installed.lock)이 없어 새 설치처럼 보이지만, 이전에 쓰던 데이터를 찾았습니다. 기존 데이터를 새 설치로 덮지 않도록 새 관리자 등록을 막았습니다.",
+      "found": "찾은 데이터",
+      "tryThis": "이렇게 해 보세요"
+    },
+    "restoring": {
+      "title": "백업에서 복원하는 중",
+      "desc": "관리자가 백업 복원을 시작했습니다. 데이터베이스와 첨부 파일을 바꾸는 동안 잠시 기다려 주세요. 끝나면 로그인 화면으로 넘어갑니다 (다시 로그인해야 합니다)."
+    },
+    "starting": {
+      "title": "서버를 준비하는 중",
+      "desc": "데이터베이스에 연결하고 있습니다. 준비되면 로그인 화면으로 넘어갑니다."
+    },
+    "error": {
+      "title": "서버를 시작하지 못했습니다",
+      "installed": "설치 정보와 데이터는 그대로 있습니다. 아래 문제를 해결하면 로그인 화면으로 넘어갑니다. (설치 마법사는 열지 않습니다 — 기존 설치를 새 설치로 바꾸지 않도록.)",
+      "notInstalled": "아직 설치하지 않았지만, 아래 문제 때문에 설치를 시작하지 않았습니다. 문제를 해결하면 설치 화면으로 넘어갑니다.",
+      "detail": "자세한 내용:",
+      "code": "오류 코드:",
+      "retryable": "서버가 저절로 다시 시도합니다. 문제를 고친 뒤 기다리거나 아래 버튼을 누르세요.",
+      "restartNeeded": "이 문제는 고친 뒤 서버를 다시 시작해야 합니다."
+    },
+    "checking": "확인 중...",
+    "recheck": "다시 확인"
+  },
+  "marketplace": {
+    "title": "마켓플레이스",
+    "comingSoon": "모듈 찾기·설치·관리 화면은 아직 준비 중입니다."
   }
 }

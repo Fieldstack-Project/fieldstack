@@ -143,7 +143,7 @@ export function AppShell({
           </button>
         </div>
 
-        <nav className="shell-nav" aria-label="주 메뉴">
+        <nav className="shell-nav" aria-label={t("sidebar.mainMenu")}>
           {/* Workspace */}
           <p className="shell-nav-label" aria-hidden="true">{t('nav.workspace')}</p>
           <ul className="shell-nav-list" onKeyDown={handleNavKeyDown}>
