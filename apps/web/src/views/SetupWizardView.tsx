@@ -957,23 +957,37 @@ function ProgressStep({ entries, hasError }: ProgressStepProps) {
 
 // ─── Step 5: Complete ──────────────────────────────────────────────────────────
 
+const COMPLETE_REDIRECT_SECONDS = 5;
+
 function CompleteStep({ onGoLogin }: { onGoLogin: () => void }) {
   const { t } = useTranslation();
-  const [countdown, setCountdown] = useState(5);
+  const [countdown, setCountdown] = useState(COMPLETE_REDIRECT_SECONDS);
+  // 상위가 다시 그려져 함수가 바뀌어도 타이머는 처음 한 번만 건다 (매번 다시 걸면 이동이 밀림).
+  const goRef = useRef(onGoLogin);
+  goRef.current = onGoLogin;
+  const movedRef = useRef(false);
+  const go = () => {
+    if (movedRef.current) return;
+    movedRef.current = true;
+    goRef.current();
+  };
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCountdown((n) => {
-        if (n <= 1) {
-          clearInterval(timer);
-          onGoLogin();
-          return 0;
-        }
-        return n - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [onGoLogin]);
+    // 남은 초는 시작 시각 기준으로 센다 — 탭이 느려져도 표시와 실제 이동이 어긋나지 않음
+    const deadline = Date.now() + COMPLETE_REDIRECT_SECONDS * 1000;
+    const tick = setInterval(() => {
+      setCountdown(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    }, 250);
+    const redirect = setTimeout(() => {
+      clearInterval(tick);
+      go();
+    }, COMPLETE_REDIRECT_SECONDS * 1000);
+    return () => {
+      clearInterval(tick);
+      clearTimeout(redirect);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="setup-complete">
@@ -984,7 +998,7 @@ function CompleteStep({ onGoLogin }: { onGoLogin: () => void }) {
         {t("setup.complete.desc2")}
       </p>
       <p className="setup-complete-counter">{t("setup.complete.countdown", { count: countdown })}</p>
-      <button className="setup-btn primary" onClick={onGoLogin}>
+      <button className="setup-btn primary" onClick={go}>
         {t("setup.complete.goLogin")}
       </button>
     </div>
