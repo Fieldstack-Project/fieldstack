@@ -1,0 +1,48 @@
+/* ── 2단계 인증 등록 (5부 F5) ───────────────────────────────── */
+.totp-step {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.totp-secret-box {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.totp-secret-label {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.totp-secret {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  word-break: break-all;
+  user-select: all;
+}
+
+.totp-secret-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.totp-link {
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.totp-footer {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}

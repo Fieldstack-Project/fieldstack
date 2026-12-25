@@ -1248,3 +1248,41 @@ details.admin-status-card > summary {
   font-size: 12px;
   color: var(--text-muted);
 }
+
+/* ── 보안 설정: 로그인 방법·회원가입·2단계 인증 요구 (5부 F5) ── */
+.admin-security {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.admin-security-card {
+  gap: 10px;
+}
+
+.admin-security-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-security-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-security-saved {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ok);
+}
+
+/* 관리자 PIN 창은 다른 창(삭제 확인 등) 위에 뜬다 */
+.admin-pin-layer .fs-modal-overlay {
+  z-index: 400;
+}

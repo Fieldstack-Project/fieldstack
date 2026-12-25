@@ -2,7 +2,13 @@ import { Suspense, type FormEvent, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 
-import { setSessionExpiredHandler, apiFetch } from "./lib/apiFetch";
+import {
+  apiFetch,
+  clearAdminPinGrant,
+  setAdminPinPromptHandler,
+  setMfaSetupRequiredHandler,
+  setSessionExpiredHandler,
+} from "./lib/apiFetch";
 import { clearDisplayPrefsCache, setDisplayPrefs } from "./lib/displayPrefs";
 import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
 import { fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
@@ -27,6 +33,7 @@ import { MarketplaceView } from "./views/MarketplaceView";
 import { ChangePasswordView } from "./views/ChangePasswordView";
 import { ForgotPasswordView } from "./views/ForgotPasswordView";
 import { SetupWizardView } from "./views/SetupWizardView";
+import { TotpSetupRequiredView } from "./views/TotpSetupView";
 import { SystemStatusView, fetchServerStatus, type ServerStatus } from "./views/SystemStatusView";
 import {
   MODULE_SUB_NAV,
@@ -89,9 +96,9 @@ registerModuleLocales();
 const SS = {
   auth:            "fs_auth",
   admin:           "fs_admin",
-  pinVerified:     "fs_pin_verified",
   email:           "fs_email",
   mustChangePw:    "fs_must_change_pw",
+  mfaSetup:        "fs_mfa_setup",
   token:           "fs_token",
   refresh:         "fs_refresh",
 } as const;
@@ -138,10 +145,10 @@ function App() {
   const [isAdmin, setIsAdmin] = useState(
     () => sessionStorage.getItem(SS.admin) === "true",
   );
-  const [isPinVerified, setIsPinVerified] = useState(
-    () => sessionStorage.getItem(SS.pinVerified) === "true",
+  // 관리자가 "2단계 인증 요구"를 켰는데 아직 등록하지 않음 — 등록 화면만 보여 준다 (서버도 막음)
+  const [mfaSetupRequired, setMfaSetupRequired] = useState(
+    () => sessionStorage.getItem(SS.mfaSetup) === "true",
   );
-  const [pinVerifiedAt, setPinVerifiedAt] = useState<number | null>(null);
   // OTP 인증 대기 중인 이메일 + challengeId (로그인 완료 전 임시 상태 — sessionStorage 미저장)
   const [pendingOtpEmail, setPendingOtpEmail] = useState<string | null>(null);
   const [pendingChallengeId, setPendingChallengeId] = useState<string | null>(null);
@@ -190,7 +197,8 @@ function App() {
   const startupRoute: StartupRoute = prefs?.startupRoute ?? loadStartupRoute();
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isPinModalOpen, setIsPinModalOpen] = useState(false);
+  // 서버가 "관리자 PIN 필요"(403)로 답했을 때 띄우는 PIN 창 — apiFetch가 맞힌 뒤 원래 요청을 다시 보냄
+  const [pinPrompt, setPinPrompt] = useState<{ pinSet: boolean; resolve: (ok: boolean) => void } | null>(null);
   const [notice, setNotice] = useState("");
   const [route, setRoute] = useState<RouteKey>(() => getRouteFromHash(window.location.hash));
   const [subRoute, setSubRoute] = useState<string>(() => getSubRouteFromHash(window.location.hash));
@@ -228,25 +236,45 @@ function App() {
     });
   }, [isAuthenticated]);
 
-  // 관리자 PIN 세션 30분 만료
+  // 관리자 PIN 창: 중요한 작업에서 서버가 PIN을 요구하면 apiFetch가 이 함수를 부른다.
+  // 맞힌 PIN의 확인 토큰(5분)은 apiFetch가 메모리에만 들고 있다 — 화면은 PIN을 따로 기억하지 않음.
   useEffect(() => {
-    if (!isPinVerified || pinVerifiedAt === null) return;
-    const remaining = pinVerifiedAt + 30 * 60 * 1000 - Date.now();
-    if (remaining <= 0) {
-      setIsPinVerified(false);
-      setPinVerifiedAt(null);
-      sessionStorage.removeItem(SS.pinVerified);
-      setNotice("관리자 세션이 만료되었습니다. 다시 인증해 주세요.");
-      return;
-    }
-    const timer = setTimeout(() => {
-      setIsPinVerified(false);
-      setPinVerifiedAt(null);
-      sessionStorage.removeItem(SS.pinVerified);
-      setNotice("관리자 세션이 만료되었습니다. 다시 인증해 주세요.");
-    }, remaining);
-    return () => clearTimeout(timer);
-  }, [isPinVerified, pinVerifiedAt]);
+    if (!isAuthenticated) return;
+    setAdminPinPromptHandler(
+      ({ pinSet }) => new Promise<boolean>((resolve) => setPinPrompt({ pinSet, resolve })),
+    );
+    return () => setAdminPinPromptHandler(null);
+  }, [isAuthenticated]);
+
+  const closePinPrompt = (ok: boolean) => {
+    pinPrompt?.resolve(ok);
+    setPinPrompt(null);
+  };
+
+  // 2단계 인증 등록이 필요하다고 서버가 답하면(다른 화면에서 요구를 켠 경우 등) 등록 화면으로
+  const markMfaSetupRequired = (required: boolean) => {
+    setMfaSetupRequired(required);
+    if (required) sessionStorage.setItem(SS.mfaSetup, "true");
+    else sessionStorage.removeItem(SS.mfaSetup);
+  };
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    setMfaSetupRequiredHandler(() => markMfaSetupRequired(true));
+    // 새로 고침으로 세션이 이어질 때: 관리자 여부·2단계 인증 요구를 서버 기준으로 맞춘다
+    void apiFetch("/auth/me")
+      .then((res) => res.json() as Promise<{ success?: boolean; data?: { isAdmin: boolean; mfaSetupRequired: boolean } }>)
+      .then((json) => {
+        if (!json.success || !json.data) return;
+        markMfaSetupRequired(json.data.mfaSetupRequired);
+        setIsAdmin(json.data.isAdmin);
+        if (json.data.isAdmin) sessionStorage.setItem(SS.admin, "true");
+        else sessionStorage.removeItem(SS.admin);
+      })
+      .catch(() => { /* ignore */ });
+    return () => setMfaSetupRequiredHandler(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
 
   const effectiveRoute = useMemo<RouteKey>(() => {
     // OTP 대기 중: login 화면 유지 (LoginView 내부에서 step 전환)
@@ -255,10 +283,12 @@ function App() {
     if (!isAuthenticated) {
       return route === "forgot-password" ? "forgot-password" : "login";
     }
+    // 2단계 인증 등록이 먼저 (서버가 등록 전에는 다른 API를 막음 — 비밀번호 변경도 그 뒤)
+    if (mfaSetupRequired) return "home";
     // 비밀번호 변경 강제
     if (mustChangePassword && route !== "change-password") return "change-password";
     return route;
-  }, [isAuthenticated, mustChangePassword, pendingOtpEmail, route]);
+  }, [isAuthenticated, mfaSetupRequired, mustChangePassword, pendingOtpEmail, route]);
 
   useEffect(() => {
     // 인증/비인증 가드로 effectiveRoute가 바뀔 때 해시를 일치시킨다.
@@ -340,7 +370,12 @@ function App() {
   }, [isAuthenticated]);
 
   // ── 로그인 성공 시 공통 처리 ─────────────────────────────────
-  const handleLoginSuccess = (email: string, isAdmin: boolean, isTempPassword: boolean) => {
+  const handleLoginSuccess = (
+    email: string,
+    isAdmin: boolean,
+    isTempPassword: boolean,
+    needsMfaSetup = false,
+  ) => {
     setLoginError(null);
     setLoginAttempts(0);
     setLoginLockedUntil(null);
@@ -351,6 +386,7 @@ function App() {
     setCurrentUser({ email });
     sessionStorage.setItem(SS.auth, "true");
     sessionStorage.setItem(SS.email, email);
+    markMfaSetupRequired(needsMfaSetup);
 
     if (isTempPassword) {
       setMustChangePassword(true);
@@ -380,7 +416,11 @@ function App() {
     const formData = new FormData(event.currentTarget);
     const email = (formData.get("email") as string | null) ?? "";
     const password = (formData.get("password") as string | null) ?? "";
+    await performLogin(email, password);
+  };
 
+  /** 로그인 폼과 회원가입 직후 자동 로그인이 함께 쓴다 */
+  const performLogin = async (email: string, password: string): Promise<void> => {
     try {
       type LoginResponse = {
         success: boolean;
@@ -390,6 +430,7 @@ function App() {
           tokens: { accessToken: string; refreshToken: string };
           isTempPassword: boolean;
           isAdmin: boolean;
+          mfaSetupRequired?: boolean;
         } | {
           type: "totp_required";
           challengeId: string;
@@ -403,11 +444,15 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const json = await res.json() as LoginResponse;
+      const json = await res.json() as LoginResponse & { code?: string };
 
       if (res.status === 429) {
         setLoginLockedUntil(Date.now() + (json.retryAfterSeconds ?? 60) * 1000);
         setLoginError(null);
+        return;
+      }
+      if (json.code === "PASSWORD_LOGIN_DISABLED") {
+        setLoginError(t('login.errors.passwordLoginDisabled'));
         return;
       }
       if (!res.ok || !json.success) {
@@ -430,7 +475,7 @@ function App() {
       // type === "session"
       sessionStorage.setItem(SS.token, data.tokens.accessToken);
       sessionStorage.setItem(SS.refresh, data.tokens.refreshToken);
-      handleLoginSuccess(email, data.isAdmin, data.isTempPassword);
+      handleLoginSuccess(email, data.isAdmin, data.isTempPassword, data.mfaSetupRequired === true);
     } catch {
       setLoginError(t('login.errors.serverError'));
     }
@@ -456,7 +501,7 @@ function App() {
       type TotpResponse = {
         success: boolean;
         error?: string;
-        data?: { accessToken: string; refreshToken: string; isTempPassword: boolean };
+        data?: { accessToken: string; refreshToken: string; isTempPassword: boolean; isAdmin?: boolean };
       };
       const res = await fetch("/auth/totp/verify", {
         method: "POST",
@@ -479,7 +524,8 @@ function App() {
       sessionStorage.setItem(SS.refresh, json.data!.refreshToken);
       setPendingOtpEmail(null);
       setPendingChallengeId(null);
-      handleLoginSuccess(email, false, json.data!.isTempPassword);
+      // 2단계 인증으로 들어온 관리자도 관리자로 (예전에는 늘 일반 사용자로 들어가던 버그)
+      handleLoginSuccess(email, json.data!.isAdmin === true, json.data!.isTempPassword);
       setNotice("2단계 인증 완료.");
     } catch {
       setOtpApiError("서버 연결에 실패했습니다.");
@@ -491,17 +537,6 @@ function App() {
     setPendingChallengeId(null);
     setOtpApiError(null);
     navigate("login");
-  };
-
-  const onPinVerified = () => {
-    setIsAdmin(true);
-    setIsPinVerified(true);
-    setPinVerifiedAt(Date.now());
-    setIsPinModalOpen(false);
-    sessionStorage.setItem(SS.admin, "true");
-    sessionStorage.setItem(SS.pinVerified, "true");
-    setNotice("관리자 인증 완료. 30분간 유효합니다.");
-    if (route !== "admin") navigate("admin");
   };
 
   const onLogout = (expired = false) => {
@@ -516,12 +551,16 @@ function App() {
 
     setIsAuthenticated(false);
     setIsAdmin(false);
-    setIsPinVerified(false);
-    setPinVerifiedAt(null);
     setCurrentUser(null);
+    clearAdminPinGrant();
+    pinPrompt?.resolve(false);
+    setPinPrompt(null);
+    setMfaSetupRequired(false);
     sessionStorage.removeItem(SS.auth);
     sessionStorage.removeItem(SS.admin);
-    sessionStorage.removeItem(SS.pinVerified);
+    sessionStorage.removeItem(SS.mfaSetup);
+    sessionStorage.removeItem(SS.mustChangePw);
+    setMustChangePassword(false);
     sessionStorage.removeItem(SS.email);
     sessionStorage.removeItem(SS.token);
     sessionStorage.removeItem(SS.refresh);
@@ -568,6 +607,7 @@ function App() {
             loginAttempts={loginAttempts}
             isLocked={isLocked}
             sessionExpired={sessionExpired}
+            onSignedUp={performLogin}
           />
         </section>
       </main>
@@ -587,6 +627,20 @@ function App() {
     );
   }
 
+  // 2단계 인증 등록 강제 (shell 없이 전체 화면)
+  if (mfaSetupRequired) {
+    return (
+      <TotpSetupRequiredView
+        onDone={() => {
+          markMfaSetupRequired(false);
+          setNotice("2단계 인증을 등록했습니다.");
+          if (mustChangePassword) navigate("change-password");
+        }}
+        onLogout={() => onLogout()}
+      />
+    );
+  }
+
   // 비밀번호 강제 변경 (shell 없이 전체 화면)
   if (effectiveRoute === "change-password") {
     return (
@@ -600,12 +654,6 @@ function App() {
 
   return (
     <>
-      {isPinModalOpen && (
-        <AdminPinModal
-          onVerified={onPinVerified}
-          onClose={() => setIsPinModalOpen(false)}
-        />
-      )}
       <AppShell
         route={effectiveRoute}
         subRoute={subRoute}
@@ -637,11 +685,7 @@ function App() {
           />
         )}
         {effectiveRoute === "admin" && (
-          <AdminView
-            isPinVerified={isPinVerified}
-            onRequestPin={() => setIsPinModalOpen(true)}
-            section={subRoute}
-          />
+          <AdminView section={subRoute} />
         )}
         {/* ── 모듈 뷰 ────────────────────────────────────── */}
         {ActiveModuleView && (
@@ -672,6 +716,15 @@ function App() {
           />
         )}
       </AppShell>
+      {pinPrompt && (
+        <div className="admin-pin-layer">
+          <AdminPinModal
+            mode={pinPrompt.pinSet ? "verify" : "setup"}
+            onVerified={() => closePinPrompt(true)}
+            onClose={() => closePinPrompt(false)}
+          />
+        </div>
+      )}
     </>
   );
 }

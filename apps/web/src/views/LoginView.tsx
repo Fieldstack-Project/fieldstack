@@ -2,6 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
 
 import { Alert, Button, Checkbox, FormField, Input, OtpInput } from '@fieldstack/controls';
+import { validatePassword } from '@fieldstack/core/browser';
+
+import { passwordProblemText, PasswordRuleList } from '../components/PasswordRuleList';
 
 const MAX_OTP_ATTEMPTS = 5;
 const RESEND_COOLDOWN_SEC = 30;
@@ -18,6 +21,15 @@ interface LoginViewProps {
   loginAttempts: number;
   isLocked: boolean;
   sessionExpired: boolean;
+  /** 가입이 끝나면 같은 이메일·비밀번호로 로그인 */
+  onSignedUp: (email: string, password: string) => Promise<void>;
+}
+
+/** GET /auth/methods — 로그인 화면이 보여 줄 것 (로그인 전에도 읽을 수 있음) */
+interface AuthMethods {
+  passwordLogin: boolean;
+  registration: 'off' | 'whitelist' | 'open';
+  emailVerification: boolean;
 }
 
 export function LoginView({
@@ -31,16 +43,32 @@ export function LoginView({
   loginAttempts,
   isLocked,
   sessionExpired,
+  onSignedUp,
 }: LoginViewProps) {
   const { t } = useTranslation();
   const [remember, setRemember] = useState(false);
+  const [methods, setMethods] = useState<AuthMethods | null>(null);
+  const [signingUp, setSigningUp] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/auth/methods')
+      .then((res) => res.json() as Promise<{ success?: boolean; data?: AuthMethods }>)
+      .then((json) => {
+        if (!cancelled && json.success && json.data) setMethods(json.data);
+      })
+      .catch(() => { /* 예전 서버 — 가입 링크를 보이지 않음 */ });
+    return () => { cancelled = true; };
+  }, []);
+
+  const canSignUp = methods !== null && methods.passwordLogin && methods.registration !== 'off';
 
   const [otpCode, setOtpCode] = useState('');
   const [otpError, setOtpError] = useState('');
   const [otpAttempts, setOtpAttempts] = useState(0);
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  const step = pendingEmail ? 'otp' : 'credentials';
+  const step = pendingEmail ? 'otp' : signingUp && canSignUp ? 'signup' : 'credentials';
 
   useEffect(() => {
     if (step === 'otp') {
@@ -98,13 +126,24 @@ export function LoginView({
         </ul>
       </section>
 
-      <section className="panel login-panel" aria-label={step === 'otp' ? t('login.panelLabel2fa') : t('login.panelLabelSignIn')}>
+      <section
+        className="panel login-panel"
+        aria-label={step === 'otp' ? t('login.panelLabel2fa') : step === 'signup' ? t('signup.panelLabel') : t('login.panelLabelSignIn')}
+      >
         <div className="login-top-label" aria-hidden="true">
           <div className="login-top-line" />
-          <p className="login-top-text">{step === 'otp' ? t('login.step2fa') : t('login.stepSignIn')}</p>
+          <p className="login-top-text">
+            {step === 'otp' ? t('login.step2fa') : step === 'signup' ? t('signup.step') : t('login.stepSignIn')}
+          </p>
         </div>
 
-        {step === 'credentials' ? (
+        {step === 'signup' && methods ? (
+          <SignupForm
+            mode={methods.registration === 'whitelist' ? 'whitelist' : 'open'}
+            onBack={() => setSigningUp(false)}
+            onSignedUp={onSignedUp}
+          />
+        ) : step === 'credentials' ? (
           <div className="login-panel-body">
             <div className="login-panel-head">
               <h2 className="title">{t('login.welcomeBack')}</h2>
@@ -170,6 +209,15 @@ export function LoginView({
               </div>
             </form>
 
+            {canSignUp && (
+              <p className="login-signup-row">
+                {t('login.noAccount')}{' '}
+                <Button variant="ghost" type="button" onClick={() => setSigningUp(true)}>
+                  {t('login.signUpLink')}
+                </Button>
+              </p>
+            )}
+
             {/* OAuth/Passkey: 미설정 시 미노출 — 서버에서 enabled 플래그 수신 시 표시 예정 */}
             {/* TODO(Phase 1.95+): enabled 설정값 기반으로 OAuth/Passkey 버튼 조건부 렌더링 */}
           </div>
@@ -221,5 +269,141 @@ export function LoginView({
         )}
       </section>
     </>
+  );
+}
+
+// ── 회원가입 (관리자 보안 탭에서 "화이트리스트만" 또는 "누구나"로 켰을 때) ─────────────
+// 메일 서버(SMTP)가 아직 없어 이메일 확인 없이 가입되고, 계정은 "이메일 확인 안 됨"으로 남는다.
+// 가입하면 같은 이메일·비밀번호로 바로 로그인한다.
+function SignupForm({
+  mode,
+  onBack,
+  onSignedUp,
+}: {
+  mode: 'whitelist' | 'open';
+  onBack: () => void;
+  onSignedUp: (email: string, password: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [touched, setTouched] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const validation = validatePassword(password);
+  const mismatch = confirm.length > 0 && confirm !== password;
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const canSubmit = emailOk && validation.valid && confirm === password && !submitting;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitted(true);
+    if (!emailOk) {
+      setError(t('signup.errors.invalidEmail'));
+      return;
+    }
+    if (!canSubmit) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await fetch('/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { success?: boolean; code?: string; problems?: string[] };
+      if (res.status === 201 && json.success) {
+        setDone(true);
+        await onSignedUp(email.trim(), password);
+        return;
+      }
+      if (json.code === 'WEAK_PASSWORD') {
+        setError(t('passwordPolicy.weak', { reason: passwordProblemText(t, json.problems ?? []) }));
+      } else if (res.status === 429) {
+        setError(t('signup.errors.locked'));
+      } else if (json.code === 'REGISTRATION_NOT_ALLOWED') {
+        setError(t('signup.errors.notAllowed'));
+      } else if (json.code === 'EMAIL_TAKEN') {
+        setError(t('signup.errors.taken'));
+      } else if (json.code === 'REGISTRATION_DISABLED') {
+        setError(t('signup.errors.disabled'));
+      } else if (json.code === 'EMAIL_VERIFICATION_UNAVAILABLE') {
+        setError(t('signup.errors.mailUnavailable'));
+      } else if (json.code === 'INVALID_INPUT') {
+        setError(t('signup.errors.invalidEmail'));
+      } else {
+        setError(t('signup.errors.server'));
+      }
+    } catch {
+      setError(t('signup.errors.server'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="login-panel-body">
+      <div className="login-panel-head">
+        <h2 className="title">{t('signup.title')}</h2>
+        <p className="subtitle">{mode === 'whitelist' ? t('signup.subtitleWhitelist') : t('signup.subtitleOpen')}</p>
+      </div>
+
+      {error && <Alert variant="error" className="login-alert">{error}</Alert>}
+      {done && !error && <Alert variant="success" className="login-alert">{t('signup.done')}</Alert>}
+
+      <form className="stack login-form" onSubmit={handleSubmit} noValidate>
+        <FormField label={t('signup.emailLabel')} htmlFor="signup-email">
+          <Input
+            id="signup-email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => { setEmail(e.target.value); setError(''); }}
+            required
+          />
+        </FormField>
+        <FormField label={t('signup.passwordLabel')} htmlFor="signup-password">
+          <Input
+            id="signup-password"
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => { setPassword(e.target.value); setTouched(true); setError(''); }}
+            placeholder="••••••••"
+            aria-describedby="signup-policy"
+            required
+          />
+        </FormField>
+        <PasswordRuleList id="signup-policy" value={password} active={touched || submitted} />
+        <FormField
+          label={t('signup.confirmLabel')}
+          htmlFor="signup-confirm"
+          error={mismatch || (submitted && confirm !== password) ? t('signup.mismatch') : undefined}
+        >
+          <Input
+            id="signup-confirm"
+            type="password"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => { setConfirm(e.target.value); setError(''); }}
+            placeholder="••••••••"
+            required
+          />
+        </FormField>
+        <p className="login-signup-note">{t('signup.noVerifyNote')}</p>
+        <div className="actions login-actions">
+          <Button variant="primary" block type="submit" disabled={!canSubmit} loading={submitting}>
+            {t('signup.submit')}
+          </Button>
+          <Button variant="ghost" type="button" onClick={onBack}>
+            {t('signup.backToLogin')}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }

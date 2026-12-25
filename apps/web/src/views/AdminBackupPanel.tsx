@@ -85,7 +85,6 @@ function RestoreModal({ name, onClose }: { name: string; onClose: () => void }) 
   const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
   const [started, setStarted] = useState(false);
 
@@ -127,10 +126,10 @@ function RestoreModal({ name, onClose }: { name: string; onClose: () => void }) 
     setError(null);
     const r = await callApi<{ started: boolean; plan: Plan }>(`/admin/backups/${encodeURIComponent(name)}/restore`, {
       method: "POST",
-      body: JSON.stringify({ attachments, pin, confirm }),
+      // 관리자 PIN은 서버가 물어본다 (apiFetch가 PIN 창을 띄우고 다시 보냄, 5분 안에 맞혔으면 안 물음)
+      body: JSON.stringify({ attachments, confirm }),
     });
     setBusy(false);
-    setPin("");
     if (!r.ok) { setError(r.error); return; }
     setStarted(true);
   };
@@ -207,15 +206,13 @@ function RestoreModal({ name, onClose }: { name: string; onClose: () => void }) 
               <p className="admin-status-err-text" role="alert">막힌 항목이 있어 복원할 수 없습니다. 위 내용을 해결하고 미리보기를 다시 여세요.</p>
             ) : (
               <form className="admin-storage-form" onSubmit={(e) => void run(e)}>
-                <FormField label="관리자 PIN">
-                  <Input type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value)} />
-                </FormField>
                 <FormField label="확인: 백업 파일 이름을 그대로 입력" helpText={name}>
                   <Input autoComplete="off" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
                 </FormField>
+                <p className="admin-help-text">복원을 누르면 관리자 PIN을 묻습니다 (5분 안에 맞혔으면 묻지 않음).</p>
                 <div className="admin-status-actions">
                   <Button size="sm" type="button" onClick={onClose}>닫기</Button>
-                  <Button size="sm" variant="danger" type="submit" disabled={busy || confirm !== name || pin.length < 4} loading={busy}>이 백업으로 복원</Button>
+                  <Button size="sm" variant="danger" type="submit" disabled={busy || confirm !== name} loading={busy}>이 백업으로 복원</Button>
                 </div>
               </form>
             )}
@@ -327,6 +324,10 @@ export function AdminBackupPanel() {
     setActionError(null);
     try {
       const res = await apiFetch(`/admin/backups/${encodeURIComponent(name)}/download`);
+      if (res.status === 403 && res.headers.get("x-admin-pin")) {
+        setActionError("관리자 PIN을 넣지 않아 받지 않았습니다.");
+        return;
+      }
       if (!res.ok) { setActionError(`받지 못했습니다 (HTTP ${res.status}).`); return; }
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");

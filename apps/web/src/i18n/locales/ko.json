@@ -53,8 +53,11 @@
       "tooManyAttempts": "로그인 시도 횟수를 초과했습니다. 잠시 후 다시 시도하세요.",
       "sessionExpired": "세션이 만료되었습니다. 다시 로그인해 주세요.",
       "attemptsWarning": "로그인 시도 {{n}}/{{max}} — 초과 시 일시 잠금됩니다.",
-      "serverError": "서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요."
-    }
+      "serverError": "서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요.",
+      "passwordLoginDisabled": "비밀번호 로그인이 꺼져 있습니다. 관리자에게 문의하세요."
+    },
+    "noAccount": "계정이 없으신가요?",
+    "signUpLink": "가입하기"
   },
   "home": {
     "kicker": "Workspace Overview",
@@ -251,5 +254,52 @@
       "noSpecial": "특수문자를 포함해야 합니다."
     },
     "weak": "비밀번호 규칙에 맞지 않습니다: {{reason}}"
+  },
+  "signup": {
+    "step": "Sign up",
+    "panelLabel": "회원가입",
+    "title": "계정 만들기",
+    "subtitleWhitelist": "허용된 이메일만 가입할 수 있습니다.",
+    "subtitleOpen": "이메일과 비밀번호로 가입합니다.",
+    "emailLabel": "이메일 주소",
+    "passwordLabel": "비밀번호",
+    "confirmLabel": "비밀번호 확인",
+    "mismatch": "두 비밀번호가 같지 않습니다.",
+    "submit": "가입하기",
+    "backToLogin": "로그인으로 돌아가기",
+    "noVerifyNote": "메일 서버(SMTP)가 아직 없어 이메일 확인 없이 가입됩니다. 가입한 계정은 관리 화면에 \"이메일 확인 안 됨\"으로 표시됩니다.",
+    "done": "가입했습니다. 로그인합니다…",
+    "errors": {
+      "invalidEmail": "이메일 주소 형식이 맞지 않습니다.",
+      "notAllowed": "이 이메일은 가입할 수 없습니다. 관리자에게 초대를 요청하세요.",
+      "taken": "이미 가입한 이메일입니다. 로그인하거나 비밀번호 찾기를 쓰세요.",
+      "disabled": "지금은 가입을 받지 않습니다. 관리자에게 초대를 요청하세요.",
+      "locked": "가입 시도가 너무 많습니다. 잠시 뒤에 다시 하세요.",
+      "mailUnavailable": "확인 메일을 보낼 수 없어 가입을 받지 못했습니다. 관리자에게 문의하세요.",
+      "server": "서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요."
+    }
+  },
+  "totpSetup": {
+    "titleRequired": "2단계 인증 등록이 필요합니다",
+    "descRequired": "관리자가 모든 계정에 2단계 인증을 요구합니다. 인증 앱(Google Authenticator, 1Password 등)에 등록해야 앱을 쓸 수 있습니다.",
+    "titleOptional": "2단계 인증 등록",
+    "descOptional": "인증 앱에 등록하면 로그인할 때 6자리 코드를 한 번 더 묻습니다.",
+    "step1": "1. 인증 앱에서 \"설정 키 입력\"을 고르고 아래 키를 넣으세요. 이 기기에 인증 앱이 있으면 링크를 눌러도 됩니다.",
+    "secretLabel": "설정 키",
+    "openLink": "인증 앱에서 열기",
+    "copy": "키 복사",
+    "copied": "복사했습니다",
+    "step2": "2. 인증 앱에 나온 6자리 코드를 넣으세요.",
+    "confirm": "등록 확인",
+    "wrongCode": "코드가 맞지 않습니다. 인증 앱에 지금 나온 코드를 넣으세요.",
+    "already": "이미 2단계 인증을 등록했습니다.",
+    "serverError": "서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요.",
+    "loading": "등록 준비 중…",
+    "logout": "로그아웃",
+    "close": "닫기",
+    "done": "2단계 인증을 등록했습니다."
+  },
+  "adminSecurity": {
+    "lastLoginMethod": "모든 로그인 방법을 비활성화할 수는 없습니다. 최소한 하나의 로그인 방법은 활성화된 상태로 유지되어야 합니다."
   }
 }

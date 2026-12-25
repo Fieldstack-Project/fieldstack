@@ -53,8 +53,11 @@
       "tooManyAttempts": "Too many login attempts. Please try again later.",
       "sessionExpired": "Your session has expired. Please sign in again.",
       "attemptsWarning": "Login attempt {{n}}/{{max}} — account will be temporarily locked if exceeded.",
-      "serverError": "Failed to connect to server. Please try again later."
-    }
+      "serverError": "Failed to connect to server. Please try again later.",
+      "passwordLoginDisabled": "Password sign-in is turned off. Please contact your administrator."
+    },
+    "noAccount": "Don't have an account?",
+    "signUpLink": "Sign up"
   },
   "home": {
     "kicker": "Workspace Overview",
@@ -251,5 +254,52 @@
       "noSpecial": "Must include a special character."
     },
     "weak": "The password does not meet the rules: {{reason}}"
+  },
+  "signup": {
+    "step": "Sign up",
+    "panelLabel": "Sign up",
+    "title": "Create an account",
+    "subtitleWhitelist": "Only allowed email addresses can sign up.",
+    "subtitleOpen": "Sign up with your email and a password.",
+    "emailLabel": "Email address",
+    "passwordLabel": "Password",
+    "confirmLabel": "Confirm password",
+    "mismatch": "The two passwords do not match.",
+    "submit": "Sign up",
+    "backToLogin": "Back to sign in",
+    "noVerifyNote": "No mail server (SMTP) is set up yet, so you sign up without email confirmation. The account is shown as \"email not verified\" to administrators.",
+    "done": "Signed up. Signing you in…",
+    "errors": {
+      "invalidEmail": "The email address is not valid.",
+      "notAllowed": "This email address cannot sign up. Ask an administrator for an invite.",
+      "taken": "This email is already registered. Sign in or use password recovery.",
+      "disabled": "Sign-up is closed right now. Ask an administrator for an invite.",
+      "locked": "Too many sign-up attempts. Please try again later.",
+      "mailUnavailable": "A confirmation email cannot be sent, so the sign-up was not accepted. Please contact your administrator.",
+      "server": "Could not reach the server. Please try again shortly."
+    }
+  },
+  "totpSetup": {
+    "titleRequired": "Two-step verification is required",
+    "descRequired": "Your administrator requires two-step verification for every account. Add this account to an authenticator app (Google Authenticator, 1Password, …) to continue.",
+    "titleOptional": "Set up two-step verification",
+    "descOptional": "Once set up, signing in asks for a 6-digit code from your authenticator app.",
+    "step1": "1. In your authenticator app, choose \"enter a setup key\" and type the key below. If the app is on this device, you can also tap the link.",
+    "secretLabel": "Setup key",
+    "openLink": "Open in authenticator app",
+    "copy": "Copy key",
+    "copied": "Copied",
+    "step2": "2. Enter the 6-digit code shown in the app.",
+    "confirm": "Confirm",
+    "wrongCode": "That code is not right. Enter the code the app shows now.",
+    "already": "Two-step verification is already set up.",
+    "serverError": "Could not reach the server. Please try again shortly.",
+    "loading": "Preparing…",
+    "logout": "Sign out",
+    "close": "Close",
+    "done": "Two-step verification is set up."
+  },
+  "adminSecurity": {
+    "lastLoginMethod": "You cannot disable every sign-in method. At least one sign-in method must stay enabled."
   }
 }

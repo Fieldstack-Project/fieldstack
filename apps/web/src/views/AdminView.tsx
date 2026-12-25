@@ -10,6 +10,7 @@ import { apiFetch } from "../lib/apiFetch";
 import { formatDate } from "../lib/displayPrefs";
 import { AdminAuditPanel } from "./AdminAuditPanel";
 import { AdminBackupPanel } from "./AdminBackupPanel";
+import { AdminSecurityPanel } from "./AdminSecurityPanel";
 import { AdminStatusPanel } from "./AdminStatusPanel";
 import { AdminStoragePanel } from "./AdminStoragePanel";
 
@@ -17,12 +18,10 @@ import { AdminStoragePanel } from "./AdminStoragePanel";
 // 초기화 플로우 단계
 type ResetPhase =
   | "idle"
-  | "p-confirm"   // 부분 초기화 확인
-  | "p-pin"       // 부분 초기화 PIN 입력
+  | "p-confirm"   // 부분 초기화 확인 (실행하면 서버가 관리자 PIN을 물음)
   | "p-done"      // 부분 초기화 완료
   | "f-confirm-1" // 완전 초기화 1차 확인
-  | "f-confirm-2" // 완전 초기화 2차 경고
-  | "f-pin"       // 완전 초기화 PIN 입력
+  | "f-confirm-2" // 완전 초기화 2차 경고 (실행하면 서버가 관리자 PIN을 물음)
   | "f-done";     // 완전 초기화 완료 (설치 화면으로 돌아감)
 
 interface ModuleInfo {
@@ -38,7 +37,18 @@ interface AdminUser {
   isAdmin: boolean;
   isActive: boolean;
   isTempPassword: boolean;
+  /** 스스로 가입해 이메일을 확인하지 않은 계정이면 false (5부 F5) */
+  emailVerified?: boolean;
+  totpEnabled?: boolean;
   createdAt: string;
+}
+
+// 관리자 PIN이 필요한 작업에서 PIN 창을 닫으면 서버 답이 403 PIN_REQUIRED로 그대로 온다
+const PIN_CANCELLED = "관리자 PIN을 넣지 않아 실행하지 않았습니다.";
+
+function pinAwareError(json: { code?: string; error?: unknown }, fallback: string): string {
+  if (json.code === "PIN_REQUIRED") return PIN_CANCELLED;
+  return typeof json.error === "string" && json.error ? json.error : fallback;
 }
 
 interface WhitelistRule {
@@ -51,8 +61,6 @@ interface WhitelistRule {
 type UsersSubTab = "list" | "whitelist";
 
 interface AdminViewProps {
-  isPinVerified: boolean;
-  onRequestPin: () => void;
   /** 주소의 하위 경로 (#admin/backup → "backup") — 알림의 "열기"가 바로 그 화면으로 */
   section?: string;
 }
@@ -65,7 +73,7 @@ const ADMIN_SECTIONS = [
   { id: "modules",  icon: "📦", name: "모듈 레지스트리",  desc: "모듈 활성화·비활성화, 버전 관리" },
   { id: "tunnel",   icon: "🌐", name: "터널",            desc: "Cloudflare Tunnel 외부 접근 설정" },
   { id: "system",   icon: "🗄️", name: "시스템 설정",     desc: "DB 설정, 업데이트" },
-  { id: "security", icon: "🔐", name: "보안 설정",        desc: "PIN 변경, 세션 정책" },
+  { id: "security", icon: "🔐", name: "보안 설정",        desc: "로그인 방법·회원가입·2단계 인증 요구, PIN 변경" },
   { id: "audit",    icon: "📋", name: "감사 로그",        desc: "로그인·계정·관리자 동작 기록" },
 ];
 
@@ -74,7 +82,7 @@ type ActiveSection = "overview" | "storage" | "backup" | "users" | "modules" | "
 
 const SECTION_IDS: readonly string[] = ADMIN_SECTIONS.map((s) => s.id);
 
-export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminViewProps) {
+export function AdminView({ section = "" }: AdminViewProps) {
   const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<ActiveSection>(
     () => (SECTION_IDS.includes(section) ? (section as ActiveSection) : "overview"),
@@ -121,12 +129,10 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
 
   // 사용자 삭제 모달
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
-  // 토큰 재발급 — 있는 계정의 비밀번호를 새로 정하게 되므로 관리자 PIN을 다시 받는다
+  // 토큰 재발급 — 있는 계정의 비밀번호를 새로 정하게 되므로 서버가 관리자 PIN을 묻는다 (5분 안에 맞혔으면 안 물음)
   const [reissueTarget, setReissueTarget] = useState<AdminUser | null>(null);
-  const [reissuePin, setReissuePin] = useState("");
   const [reissueError, setReissueError] = useState<string | null>(null);
   const [reissueSubmitting, setReissueSubmitting] = useState(false);
-  const [deletePin, setDeletePin] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
 
@@ -153,7 +159,6 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
 
   // 초기화 플로우
   const [resetPhase, setResetPhase] = useState<ResetPhase>("idle");
-  const [resetPin, setResetPin] = useState("");
   const [resetPinError, setResetPinError] = useState("");
   const [isResetting, setIsResetting] = useState(false);
   const [isPinChanging, setIsPinChanging] = useState(false);
@@ -354,7 +359,6 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
 
   const resetResetFlow = () => {
     setResetPhase("idle");
-    setResetPin("");
     setResetPinError("");
   };
 
@@ -382,13 +386,11 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
 
   const closeReissue = () => {
     setReissueTarget(null);
-    setReissuePin("");
     setReissueError(null);
   };
 
   const closeDelete = () => {
     setDeleteTarget(null);
-    setDeletePin("");
     setDeleteError(null);
   };
 
@@ -420,10 +422,10 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
           addToWhitelist: createAddToWhitelist,
         }),
       });
-      type Resp = { success: boolean; error?: string; data?: Record<string, unknown> };
+      type Resp = { success: boolean; code?: string; error?: string; data?: Record<string, unknown> };
       const json = await res.json() as Resp;
       if (!res.ok || !json.success || !json.data) {
-        setCreateError(json.error ?? "사용자 생성 실패");
+        setCreateError(pinAwareError(json, "사용자 생성 실패"));
         return;
       }
       const token = extractInviteToken(json.data);
@@ -471,9 +473,9 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isAdmin: !user.isAdmin }),
       });
-      const json = await res.json() as { success: boolean; error?: string };
+      const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
-        setUsersNotice(json.error ?? "변경 실패");
+        setUsersNotice(pinAwareError(json, "변경 실패"));
         return;
       }
       void fetchUsers();
@@ -486,10 +488,6 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
     e.preventDefault();
     const user = reissueTarget;
     if (!user || reissueSubmitting) return;
-    if (reissuePin.length < ADMIN_PIN_POLICY.minLength) {
-      setReissueError(`PIN을 ${ADMIN_PIN_POLICY.minLength}자리 이상 입력하세요.`);
-      return;
-    }
     setUsersNotice(null);
     setReissueSubmitting(true);
     setReissueError(null);
@@ -497,13 +495,12 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
       const res = await apiFetch(`/admin/users/${user.id}/invite`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: reissuePin }),
+        body: JSON.stringify({}),
       });
-      type Resp = { success: boolean; error?: string; data?: Record<string, unknown> };
+      type Resp = { success: boolean; code?: string; error?: string; data?: Record<string, unknown> };
       const json = await res.json() as Resp;
       if (!res.ok || !json.success || !json.data) {
-        setReissueError(json.error ?? "토큰 발급 실패");
-        setReissuePin("");
+        setReissueError(pinAwareError(json, "토큰 발급 실패"));
         return;
       }
       const token = extractInviteToken(json.data);
@@ -523,22 +520,13 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
   const handleDeleteSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!deleteTarget || deleteSubmitting) return;
-    if (deletePin.length < ADMIN_PIN_POLICY.minLength) {
-      setDeleteError(`PIN을 ${ADMIN_PIN_POLICY.minLength}자리 이상 입력하세요.`);
-      return;
-    }
     setDeleteSubmitting(true);
     setDeleteError(null);
     try {
-      const res = await apiFetch(`/admin/users/${deleteTarget.id}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: deletePin }),
-      });
-      const json = await res.json() as { success: boolean; error?: string };
+      const res = await apiFetch(`/admin/users/${deleteTarget.id}`, { method: "DELETE" });
+      const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
-        setDeleteError(json.error ?? "삭제 실패");
-        setDeletePin("");
+        setDeleteError(pinAwareError(json, "삭제 실패"));
         return;
       }
       closeDelete();
@@ -648,8 +636,7 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
     if (next !== "system") resetResetFlow();
   };
 
-  const handlePartialResetSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handlePartialResetSubmit = async () => {
     if (isResetting) return;
     setIsResetting(true);
     setResetPinError("");
@@ -657,12 +644,11 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
       const res = await apiFetch("/admin/partial-reset", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: resetPin }),
+        body: JSON.stringify({}),
       });
-      const json = await res.json() as { success: boolean; error?: string };
+      const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
-        setResetPinError(json.error ?? "초기화 실패");
-        setResetPin("");
+        setResetPinError(pinAwareError(json, "초기화 실패"));
         return;
       }
       setResetPhase("p-done");
@@ -673,8 +659,7 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
     }
   };
 
-  const handleFactoryResetSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleFactoryResetSubmit = async () => {
     if (isResetting) return;
     setIsResetting(true);
     setResetPinError("");
@@ -682,12 +667,11 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
       const res = await apiFetch("/admin/factory-reset", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: resetPin }),
+        body: JSON.stringify({}),
       });
-      const json = await res.json() as { success: boolean; error?: string };
+      const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
-        setResetPinError(json.error ?? "초기화 실패");
-        setResetPin("");
+        setResetPinError(pinAwareError(json, "초기화 실패"));
         return;
       }
       setResetPhase("f-done");
@@ -731,25 +715,6 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
       setIsPinChanging(false);
     }
   };
-
-  if (!isPinVerified) {
-    return (
-      <section className="panel admin-root" aria-labelledby="admin-gate-title">
-        <div className="admin-lock-wrap">
-          <div className="admin-lock-icon" aria-hidden="true">🔒</div>
-          <h1 className="admin-lock-title" id="admin-gate-title">
-            Admin 인증이 필요합니다
-          </h1>
-          <p className="admin-lock-desc">
-            관리자 콘솔은 PIN Step-up 인증 이후에만 접근 가능합니다.
-          </p>
-          <Button variant="primary" type="button" onClick={onRequestPin}>
-            PIN 인증하기
-          </Button>
-        </div>
-      </section>
-    );
-  }
 
   return (
     <div className="admin-page">
@@ -854,6 +819,16 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
                               {u.email}
                               {u.isTempPassword && (
                                 <span className="admin-table-pill admin-table-pill-warn">임시</span>
+                              )}
+                              {u.emailVerified === false && (
+                                <span className="admin-table-pill admin-table-pill-warn" title="스스로 가입했고 이메일을 확인하지 않았습니다">
+                                  이메일 확인 안 됨
+                                </span>
+                              )}
+                              {u.totpEnabled && (
+                                <span className="admin-table-pill admin-table-pill-ok" title="2단계 인증(인증 앱)을 등록했습니다">
+                                  2단계 인증
+                                </span>
                               )}
                             </td>
                             <td>
@@ -1030,23 +1005,19 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
               </div>
             </Modal>
 
-            {/* ── 토큰 재발급 확인 모달 (PIN) ─────────────────── */}
+            {/* ── 토큰 재발급 확인 모달 (발급할 때 서버가 관리자 PIN을 물음) ── */}
             <Modal open={reissueTarget !== null} onClose={closeReissue} title="초대·복구 토큰 재발급" size="sm">
               <form onSubmit={handleReissueSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
                 <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
                   <strong style={{ color: "var(--text)" }}>{reissueTarget?.email}</strong> 계정의
                   비밀번호를 새로 정할 수 있는 토큰(30분, 한 번만 사용)을 발급합니다.
-                  <br />본인에게 직접 전하세요.
+                  <br />본인에게 직접 전하세요. 발급할 때 관리자 PIN을 묻습니다 (5분 안에 맞혔으면 묻지 않음).
                 </p>
-                <FormField label="관리자 PIN 확인">
-                  <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={reissuePin}
-                    onChange={(v: string) => { setReissuePin(v); setReissueError(null); }} />
-                </FormField>
                 {reissueError && <p className="admin-pin-error" role="alert">{reissueError}</p>}
                 <div className="admin-modal-actions">
                   <Button size="sm" type="button" onClick={closeReissue}>취소</Button>
                   <Button size="sm" variant="primary" type="submit"
-                    disabled={reissuePin.length < ADMIN_PIN_POLICY.minLength || reissueSubmitting} loading={reissueSubmitting}>
+                    disabled={reissueSubmitting} loading={reissueSubmitting}>
                     발급
                   </Button>
                 </div>
@@ -1059,17 +1030,13 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
                 <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
                   <strong style={{ color: "var(--text)" }}>{deleteTarget?.email}</strong> 계정과
                   관련 세션·TOTP·복구 토큰이 모두 삭제됩니다.<br />
-                  이 작업은 되돌릴 수 없습니다.
+                  이 작업은 되돌릴 수 없습니다. 삭제할 때 관리자 PIN을 묻습니다.
                 </p>
-                <FormField label="관리자 PIN 확인">
-                  <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={deletePin}
-                    onChange={(v: string) => { setDeletePin(v); setDeleteError(null); }} />
-                </FormField>
                 {deleteError && <p className="admin-pin-error" role="alert">{deleteError}</p>}
                 <div className="admin-modal-actions">
                   <Button size="sm" type="button" onClick={closeDelete}>취소</Button>
                   <Button size="sm" variant="danger" type="submit"
-                    disabled={deletePin.length < ADMIN_PIN_POLICY.minLength || deleteSubmitting} loading={deleteSubmitting}>
+                    disabled={deleteSubmitting} loading={deleteSubmitting}>
                     삭제
                   </Button>
                 </div>
@@ -1253,33 +1220,16 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
               {resetPhase === "p-confirm" && (
                 <div className="admin-reset-confirm">
                   <p className="admin-reset-confirm-text">
-                    공유 링크와 열람 기록이 모두 삭제됩니다.<br />계속하시겠습니까?
+                    공유 링크와 열람 기록이 모두 삭제됩니다.<br />계속하시겠습니까? (실행할 때 관리자 PIN을 묻습니다)
                   </p>
+                  {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
                   <div className="admin-reset-actions">
                     <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
-                    <Button size="sm" variant="primary" type="button"
-                      onClick={() => { setResetPin(""); setResetPhase("p-pin"); }}>
-                      계속
+                    <Button size="sm" variant="primary" type="button" loading={isResetting} disabled={isResetting}
+                      onClick={() => void handlePartialResetSubmit()}>
+                      초기화 실행
                     </Button>
                   </div>
-                </div>
-              )}
-
-              {resetPhase === "p-pin" && (
-                <div className="admin-reset-confirm">
-                  <form onSubmit={handlePartialResetSubmit} noValidate style={{ display: "grid", gap: "10px" }}>
-                    <FormField label="관리자 PIN 확인" htmlFor="reset-p-pin">
-                      <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={resetPin}
-                        onChange={(v: string) => { setResetPin(v); setResetPinError(""); }} />
-                    </FormField>
-                    {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
-                    <div className="admin-reset-actions">
-                      <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
-                      <Button size="sm" variant="primary" type="submit" disabled={resetPin.length < ADMIN_PIN_POLICY.minLength}>
-                        초기화 실행
-                      </Button>
-                    </div>
-                  </form>
                 </div>
               )}
 
@@ -1297,7 +1247,6 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
             {(resetPhase === "idle" ||
               resetPhase === "f-confirm-1" ||
               resetPhase === "f-confirm-2" ||
-              resetPhase === "f-pin" ||
               resetPhase === "f-done") && (
               <div className="admin-reset-zone admin-reset-zone-danger">
                 <div className="admin-reset-zone-header">
@@ -1335,33 +1284,16 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
                     <p className="admin-reset-confirm-text">
                       <strong>이 작업은 되돌릴 수 없습니다.</strong><br />
                       서버를 다시 켜지 않고 바로 설치 화면으로 돌아갑니다.<br />
-                      정말 진행하시겠습니까?
+                      정말 진행하시겠습니까? (실행할 때 관리자 PIN을 묻습니다)
                     </p>
+                    {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
                     <div className="admin-reset-actions">
                       <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
-                      <Button size="sm" variant="danger" type="button"
-                        onClick={() => { setResetPin(""); setResetPhase("f-pin"); }}>
-                        PIN으로 확인
+                      <Button size="sm" variant="danger" type="button" loading={isResetting} disabled={isResetting}
+                        onClick={() => void handleFactoryResetSubmit()}>
+                        완전 초기화 실행
                       </Button>
                     </div>
-                  </div>
-                )}
-
-                {resetPhase === "f-pin" && (
-                  <div className="admin-reset-confirm">
-                    <form onSubmit={handleFactoryResetSubmit} noValidate style={{ display: "grid", gap: "10px" }}>
-                      <FormField label="관리자 PIN 입력" htmlFor="reset-f-pin">
-                        <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={resetPin}
-                          onChange={(v: string) => { setResetPin(v); setResetPinError(""); }} />
-                      </FormField>
-                      {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
-                      <div className="admin-reset-actions">
-                        <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
-                        <Button size="sm" variant="danger" type="submit" disabled={resetPin.length < ADMIN_PIN_POLICY.minLength}>
-                          완전 초기화 실행
-                        </Button>
-                      </div>
-                    </form>
                   </div>
                 )}
 
@@ -1383,13 +1315,16 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
             <div className="admin-content-header">
               <h1 className="admin-content-title">보안 설정</h1>
             </div>
+            <AdminSecurityPanel />
             <p className="admin-panel-sub-title">관리자 PIN 변경</p>
 
             {pinSuccess ? (
               <div className="admin-pin-success">
                 <p className="admin-pin-success-icon" aria-hidden="true">✓</p>
                 <p className="admin-pin-success-title">PIN이 변경되었습니다</p>
-                <p className="admin-pin-success-desc">다음 PIN 확인부터 새 PIN을 사용합니다.</p>
+                <p className="admin-pin-success-desc">
+                  다음 PIN 확인부터 새 PIN을 사용합니다. 다른 곳에서 받아 둔 PIN 확인(5분)은 모두 끝났습니다.
+                </p>
                 <Button size="sm" type="button" onClick={resetPinForm}>다시 변경</Button>
               </div>
             ) : (
