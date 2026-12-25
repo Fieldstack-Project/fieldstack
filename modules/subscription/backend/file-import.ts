@@ -106,20 +106,59 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-function parseDate(raw: Cell | undefined): string | undefined {
-  if (raw === undefined || raw === null || raw === '') return undefined;
+// ── 날짜 ───────────────────────────────────────────────────────
+// 가계부 CSV(modules/ledger/backend/csv-import.ts의 dateError·parseDate)와 같은 기준.
+// 모듈끼리 import할 수 없어 같은 규칙을 여기에 둔다.
+
+/** 그 달의 마지막 날 (윤년 포함) */
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** 연도가 앞에 오는 날짜를 읽는다: 2026-04-19 · 2026.04.19 · 2026/4/9 · 2026. 04. 19. · 20260419 (뒤에 시간이 붙어도 됨) */
+function readYearFirst(raw: string): { year: number; month: number; day: number } | null {
+  const t = raw.trim();
+  const m =
+    /^(\d{4})(\d{2})(\d{2})(?:$|[^\d])/.exec(t) ??
+    /^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})(?:$|[^\d])/.exec(t);
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+}
+
+function isEmptyCell(raw: Cell | undefined): raw is undefined {
+  return raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '');
+}
+
+/**
+ * 시작일이 왜 안 읽히는지 (미리보기 행 오류 문구). 비어 있거나 읽히면 null.
+ * - 연도가 앞에 오지 않는 날짜(미국식 04/19/2026, 19.04.2026 등)는 달·일 순서를 알 수 없어 읽지 않는다
+ *   — 조용히 틀린 날짜로 넣지 않게 (예전에는 숫자만 모아 04192026 → "0419-20-26"으로 읽었음).
+ * - 달은 1~12, 일은 1~그 달의 말일 (2026-02-30, 2026-13-01은 오류)
+ */
+export function startDateError(raw: Cell | undefined): string | null {
+  if (isEmptyCell(raw)) return null;
   // 엑셀의 날짜 서식 셀은 날짜로 읽힌다 (read-excel-file은 UTC 자정으로 돌려준다).
+  if (raw instanceof Date) return isNaN(raw.getTime()) ? `시작일 파싱 실패: "${String(raw)}"` : null;
+  const t = String(raw).trim();
+  if (/^\d{1,2}\s*[-./]\s*\d{1,2}\s*[-./]\s*\d{4}(?:$|[^\d])/.test(t)) {
+    return `시작일 형식을 알 수 없음: "${t}" — 연도가 앞에 오는 날짜(예: 2026-04-19)만 읽습니다. 월/일/연도(04/19/2026)나 일.월.연도는 달·일 순서를 알 수 없어 읽지 않습니다`;
+  }
+  const d = readYearFirst(t);
+  if (!d) return `시작일 파싱 실패: "${t}"`;
+  if (d.month < 1 || d.month > 12) return `시작일 범위 오류: "${t}" — 달은 1~12여야 합니다`;
+  const last = daysInMonth(d.year, d.month);
+  if (d.day < 1 || d.day > last) return `시작일 범위 오류: "${t}" — ${d.year}년 ${d.month}월은 1~${last}일입니다`;
+  return null;
+}
+
+/** 시작일 → YYYY-MM-DD (비어 있거나 읽을 수 없으면 undefined — 읽을 수 없는 이유는 startDateError) */
+function parseDate(raw: Cell | undefined): string | undefined {
+  if (isEmptyCell(raw) || startDateError(raw) !== null) return undefined;
   if (raw instanceof Date) {
-    if (isNaN(raw.getTime())) return undefined;
     return `${raw.getUTCFullYear()}-${pad2(raw.getUTCMonth() + 1)}-${pad2(raw.getUTCDate())}`;
   }
-  const s = String(raw).trim().slice(0, 10).replace(/[./]/g, '-');
-  const compact = String(raw).trim().replace(/\D/g, '').slice(0, 8);
-  if (compact.length === 8) {
-    return `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
-  }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  return undefined;
+  const d = readYearFirst(String(raw))!;
+  return `${String(d.year).padStart(4, '0')}-${pad2(d.month)}-${pad2(d.day)}`;
 }
 
 // ── CSV 디코딩 ─────────────────────────────────────────────────
@@ -278,7 +317,13 @@ export async function parseSubscriptionFile(buf: Buffer, ext: string): Promise<I
       ? normalizeCycle(String(raw[colMap.billingCycle] ?? 'monthly'))
       : 'monthly';
 
-    const startedAt = parseDate(colMap.startedAt ? raw[colMap.startedAt] : undefined);
+    const startedRaw = colMap.startedAt ? raw[colMap.startedAt] : undefined;
+    const startedError = startDateError(startedRaw);
+    if (startedError) {
+      result.errors.push({ row: rowNum, message: startedError });
+      continue;
+    }
+    const startedAt = parseDate(startedRaw);
 
     const category = colMap.category
       ? String(raw[colMap.category] ?? '').trim() || undefined

@@ -192,27 +192,60 @@ describe('parseSubscriptionFile — CSV 세부 동작', () => {
     expect(result.errors).toEqual([{ row: 5, message: '금액 파싱 실패: "-5"' }]);
   });
 
-  it('날짜: 하이픈·슬래시·점·숫자 8자리·시간 포함, 해석할 수 없는 값은 비움', async () => {
+  it('날짜: 하이픈·슬래시·점·숫자 8자리·시간 포함, 비어 있으면 비움', async () => {
     const dates = [
       '2024-01-15',
       '2024/01/15',
       '2024.01.15',
       '20240115',
       '2024-01-15 10:00',
-      'Jan 15 2024',
-      'abc',
+      '2024/1/5',
+      '2024. 01. 15.',
+      '',
     ];
     const text = ['서비스명,금액,결제일,시작일', ...dates.map((d) => `X,1,1,${d}`)].join('\n');
     const result = await parseSubscriptionFile(csv(text), 'csv');
+    expect(result.errors).toEqual([]);
     expect(result.rows.map((r) => r.startedAt)).toEqual([
       '2024-01-15',
       '2024-01-15',
       '2024-01-15',
       '2024-01-15',
       '2024-01-15',
-      undefined,
+      '2024-01-05',
+      '2024-01-15',
       undefined,
     ]);
+  });
+
+  it('날짜: 미국식·일.월.연도·없는 날짜·읽을 수 없는 값은 조용히 넣지 않고 행 오류 (가계부와 같은 기준)', async () => {
+    const dates = [
+      '04/19/2026', // 미국식 — 예전에는 "0419-20-26"으로 읽었음
+      '04192026', // 숫자만 써도 연도가 앞이 아니면 오류
+      '19.04.2026', // 일.월.연도
+      '2026-13-01', // 13월
+      '2026-02-29', // 2026년은 평년
+      '2026-04-31', // 4월은 30일까지
+      '2026-00-10', // 0월
+      'Jan 15 2024',
+      'abc',
+      '2028-02-29', // 윤년 — 통과
+    ];
+    const text = ['서비스명,금액,결제일,시작일', ...dates.map((d, i) => `S${i},1,1,${d}`)].join('\n');
+    const result = await parseSubscriptionFile(csv(text), 'csv');
+    expect(result.rows.map((r) => [r.serviceName, r.startedAt])).toEqual([['S9', '2028-02-29']]);
+    expect(result.errors.map((e) => e.row)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const [us, compact, dmy, m13, feb29, apr31, m0, eng, abc] = result.errors.map((e) => e.message);
+    expect(us).toContain('연도가 앞에 오는 날짜');
+    expect(us).toContain('"04/19/2026"');
+    expect(dmy).toContain('연도가 앞에 오는 날짜');
+    expect(compact).toContain('시작일 범위 오류'); // 0419-20-26 → 20월
+    expect(m13).toContain('달은 1~12');
+    expect(feb29).toContain('2026년 2월은 1~28일');
+    expect(apr31).toContain('2026년 4월은 1~30일');
+    expect(m0).toContain('달은 1~12');
+    expect(eng).toContain('시작일 파싱 실패');
+    expect(abc).toContain('시작일 파싱 실패');
   });
 
   it('빈 줄은 건너뛰고, 오류 행 번호는 파일의 실제 행 번호', async () => {
