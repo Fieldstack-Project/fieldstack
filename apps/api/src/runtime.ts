@@ -48,6 +48,7 @@ import {
 } from './setup/existing-data';
 import { Installer, type DbConfigInput, type InstallStep, type StartAppResult } from './setup/installer';
 import { getInstallState, readSetupState } from './setup/mode';
+import { checkProductionSecrets } from './setup/secret-check';
 import { SetupCode } from './setup/setup-code';
 import type { ListenInfo, RuntimeInfoSource } from './system-status';
 import { tunnelManager } from './tunnel/cloudflare-tunnel';
@@ -611,7 +612,8 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource, Maintenan
           recovery: { evidence: this.evidence, guide: recoveryGuide(this.evidence, getSettings().paths) },
         };
       }
-      return { installed, ready: false, state: 'setup', setupCodeRequired: true };
+      const secrets = checkProductionSecrets(this.deps.env);
+      return { installed, ready: false, state: 'setup', setupCodeRequired: true, ...(secrets ? { secrets } : {}) };
     }
 
     if (this.mode === 'error' && this.lastError) {

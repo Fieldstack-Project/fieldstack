@@ -1,5 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 
+import type { SecretCheck } from '../setup/secret-check';
+
 // ── 상태 확인 API (모든 모드에서 같은 곳이 답함) ────────────────
 //
 // GET /health        살아 있는지 (기존 의미 유지: 서버가 답하면 항상 HTTP 200, status 'ok').
@@ -35,6 +37,8 @@ export interface SetupStatus {
   state: RuntimeMode;
   /** 설치 API에 설치 코드가 필요한지 (설치 마법사 화면에서만) */
   setupCodeRequired?: boolean;
+  /** 운영 모드에 필요한 비밀값 문제 (설치 마법사 화면에서만, 이름·문제 종류만 — 값은 없음) */
+  secrets?: SecretCheck;
   /** 설치 중이면 지금 단계 */
   setupStep?: string;
   /** recovery_needed일 때: 찾은 흔적과 복구 안내 */

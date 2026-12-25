@@ -3,6 +3,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 import { getSettings } from '../config/settings';
 import { log } from '../middleware/logger';
 import { classifyDbError, type DbErrorInfo } from './db-errors';
+import { checkProductionSecrets } from './secret-check';
 import {
   assessDatabase,
   findFileEvidence,
@@ -225,6 +226,16 @@ export class Installer {
         'CONFIG_MISSING_SECRET',
         '운영 모드에 필요한 JWT_SECRET 환경변수가 없습니다.',
         'JWT_SECRET(32글자 이상)을 환경변수로 정하고 서버를 다시 시작한 뒤 설치하세요. 설치 전이라 아무것도 저장하지 않았습니다.',
+      );
+    }
+    // 32글자보다 짧으면 설치 뒤 앱 시작(환경변수 검사)에서 멈추므로 설치 전에 막는다
+    const short = (checkProductionSecrets(env)?.warnings ?? []).filter((w) => w.problem === 'too_short');
+    if (short.length > 0) {
+      throw new InstallBlockedError(
+        400,
+        'CONFIG_INVALID',
+        `${short.map((w) => w.name).join('·')} 값이 32글자보다 짧습니다.`,
+        '32글자 이상인 무작위 값으로 바꾸고 서버를 다시 시작한 뒤 설치하세요. 설치 전이라 아무것도 저장하지 않았습니다.',
       );
     }
   }

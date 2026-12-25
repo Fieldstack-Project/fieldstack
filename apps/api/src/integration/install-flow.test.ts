@@ -67,6 +67,24 @@ describe('새 설치 → 재시작 없이 로그인', () => {
     expect(fs.existsSync(lockFile())).toBe(false);
   });
 
+  it('운영 모드에 비밀값이 없으면 설치 상태에 이름만 알려 준다 (값은 없음)', async () => {
+    const shortValue = 'too-short-refresh-secret';
+    h.setEnv('NODE_ENV', 'production');
+    h.setEnv('JWT_REFRESH_SECRET', shortValue);
+    const s = await h.start();
+    const status = await getJson(s.url, '/setup/status');
+    expect(status.body.data).toMatchObject({
+      state: 'setup',
+      secrets: {
+        warnings: [
+          { name: 'JWT_SECRET', problem: 'missing', blocksInstall: true },
+          { name: 'JWT_REFRESH_SECRET', problem: 'too_short', blocksInstall: true },
+        ],
+      },
+    });
+    expect(JSON.stringify(status.body)).not.toContain(shortValue);
+  });
+
   it('설치가 끝나면 같은 프로세스·같은 포트에서 앱 모드가 되고 바로 로그인된다', async () => {
     const s = await h.start();
     const verify = await sendJson(s.url, 'POST', '/setup/verify-code', {}, { setupCode: 'test-code-0001' });
