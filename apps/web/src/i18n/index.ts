@@ -1,6 +1,8 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
+import { setControlLabels } from '@fieldstack/controls';
+
 import ko from './locales/ko.json';
 import en from './locales/en.json';
 import { setDisplayPrefs } from '../lib/displayPrefs';
@@ -23,6 +25,45 @@ i18n
     defaultNS: 'common',
     interpolation: { escapeValue: false },
   });
+
+/** 컨트롤(닫기·검색·페이지 등) 안의 짧은 문구도 지금 언어로 */
+function applyControlLabels(): void {
+  const t = i18n.t.bind(i18n);
+  setControlLabels({
+    close: t('controls.close'),
+    closeNotification: t('controls.closeNotification'),
+    clearSearch: t('controls.clearSearch'),
+    loading: t('controls.loading'),
+    pinInput: t('controls.pinInput'),
+    otpDigit: (n) => t('controls.otpDigit', { n }),
+    showPassword: t('controls.showPassword'),
+    hidePassword: t('controls.hidePassword'),
+    strength: { weak: t('controls.strength.weak'), fair: t('controls.strength.fair'), strong: t('controls.strength.strong') },
+    table: {
+      searchPlaceholder: t('controls.table.searchPlaceholder'),
+      searchLabel: t('controls.table.searchLabel'),
+      region: t('controls.table.region'),
+      empty: t('controls.table.empty'),
+      noMatch: (query) => t('controls.table.noMatch', { query }),
+      count: (count) => t('controls.table.count', { count }),
+      rows: t('controls.table.rows'),
+      pageSize: t('controls.table.pageSize'),
+      first: t('controls.table.first'),
+      prev: t('controls.table.prev'),
+      next: t('controls.table.next'),
+      last: t('controls.table.last'),
+    },
+    steps: {
+      position: (current, total) => t('controls.steps.position', { current, total }),
+      done: t('controls.steps.done'),
+      current: t('controls.steps.current'),
+    },
+  });
+}
+
+applyControlLabels();
+i18n.on('initialized', applyControlLabels);
+i18n.on('languageChanged', applyControlLabels);
 
 export default i18n;
 
