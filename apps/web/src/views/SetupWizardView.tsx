@@ -1210,7 +1210,7 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
       <div className="setup-card">
         <div className="setup-header">
           <div className="setup-brand">
-            <div className="setup-brand-logo">F</div>
+            <img className="setup-brand-logo" src="/icons/icon.svg" alt="" aria-hidden="true" />
             <span className="setup-brand-name">{t("setup.brand")}</span>
           </div>
           <StepDots current={step} />

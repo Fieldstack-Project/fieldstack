@@ -120,7 +120,7 @@ export function AppShell({
         aria-label={t('sidebar.ariaLabel')}
       >
         <div className="shell-brand">
-          <div className="shell-brand-logo" aria-hidden="true">FS</div>
+          <img className="shell-brand-logo" src="/icons/icon.svg" alt="" aria-hidden="true" />
           <span className="shell-brand-name">Fieldstack</span>
           {/* 데스크톱: 접기/펼치기 버튼 */}
           <button
@@ -301,7 +301,7 @@ export function AppShell({
           >
             <span aria-hidden="true">☰</span>
           </button>
-          <div className="shell-brand-logo" aria-hidden="true">FS</div>
+          <img className="shell-brand-logo" src="/icons/icon.svg" alt="" aria-hidden="true" />
           <span className="shell-brand-name">Fieldstack</span>
           <button
             type="button"

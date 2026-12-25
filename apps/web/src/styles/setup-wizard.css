@@ -33,17 +33,10 @@
 }
 
 .setup-brand-logo {
+  /* 앱 아이콘(public/icons/icon.svg) — 예전 "F" 글자 배지와 같은 크기·자리 */
+  display: block;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
-  background: var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 700;
-  font-family: monospace;
   flex-shrink: 0;
 }
 
