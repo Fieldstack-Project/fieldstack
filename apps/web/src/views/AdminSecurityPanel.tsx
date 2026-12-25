@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Alert, Button, Modal, RadioGroup, Switch } from "@fieldstack/controls";
 
 import { apiFetch } from "../lib/apiFetch";
+import { mergeDraft, type AuthPolicy, type Registration } from "../lib/securityDraft";
 import { TotpSetupModal } from "./TotpSetupView";
 
 // 관리 화면 "보안 설정" 위쪽 — 로그인 방법·회원가입·2단계 인증 요구 (5부 F5).
@@ -11,13 +12,7 @@ import { TotpSetupModal } from "./TotpSetupView";
 // 마지막 로그인 방법을 끄는 것은 화면도 막고 서버도 거절한다(LAST_LOGIN_METHOD).
 // 패스키·외부 로그인(OIDC)이 생기면 서버의 methods 목록에 함께 나온다 — 화면은 그 목록으로 센다.
 
-type Registration = "off" | "whitelist" | "open";
 
-interface AuthPolicy {
-  passwordLogin: boolean;
-  registration: Registration;
-  requireMfa: boolean;
-}
 
 interface LoginMethod {
   id: string;
@@ -35,11 +30,7 @@ interface SecurityOverview {
   activeWhitelistRules: number;
 }
 
-const REGISTRATION_OPTIONS: { value: Registration; label: string }[] = [
-  { value: "off", label: "끔 — 관리자가 만든 초대 링크로만 가입 (기본)" },
-  { value: "whitelist", label: "화이트리스트에 있는 이메일·도메인만 스스로 가입" },
-  { value: "open", label: "누구나 스스로 가입" },
-];
+const REGISTRATION_VALUES: Registration[] = ["off", "whitelist", "open"];
 
 function samePolicy(a: AuthPolicy, b: AuthPolicy): boolean {
   return a.passwordLogin === b.passwordLogin && a.registration === b.registration && a.requireMfa === b.requireMfa;
@@ -55,29 +46,40 @@ export function AdminSecurityPanel() {
   const [saving, setSaving] = useState(false);
   const [lastMethodAlert, setLastMethodAlert] = useState(false);
   const [totpOpen, setTotpOpen] = useState(false);
+  // 다시 읽을 때 "이전 저장값"과 비교하려고 (초안 맞추기)
+  const overviewRef = useRef<SecurityOverview | null>(null);
+  overviewRef.current = overview;
 
-  const load = useCallback(async () => {
+  /**
+   * keepDraft: 저장하지 않은 바뀐 값을 그대로 둔다 (예: "내 2단계 인증 등록"을 마친 뒤 — 등록 여부만 새로 읽음).
+   * 저장한 값과 같은 칸은 새로 읽은 값을 따르고, 고친 칸만 남는다.
+   */
+  const load = useCallback(async (keepDraft = false) => {
     setLoadError(null);
     try {
       const res = await apiFetch("/admin/security");
       const json = (await res.json()) as { success: boolean; error?: string; data?: SecurityOverview };
       if (!res.ok || !json.success || !json.data) {
-        setLoadError(json.error ?? "보안 설정을 불러오지 못했습니다.");
+        setLoadError(json.error ?? t("adminSecurity.loadFailed"));
         return;
       }
-      setOverview(json.data);
-      setDraft(json.data.policy);
+      const fresh = json.data;
+      const before = overviewRef.current;
+      setOverview(fresh);
+      setDraft((prevDraft) =>
+        keepDraft && prevDraft && before ? mergeDraft(before.policy, prevDraft, fresh.policy) : fresh.policy,
+      );
     } catch {
-      setLoadError("서버 연결 실패");
+      setLoadError(t("adminSecurity.serverError"));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   if (loadError) return <Alert variant="error">{loadError}</Alert>;
-  if (!overview || !draft) return <p className="admin-help-text">불러오는 중…</p>;
+  if (!overview || !draft) return <p className="admin-help-text">{t("adminSecurity.loading")}</p>;
 
   // 비밀번호 말고 켜져 있고 쓸 수 있는 로그인 방법이 있는지 (지금은 비밀번호뿐 — 패스키·OIDC 자리)
   const otherUsableMethod = overview.methods.some((m) => m.id !== "password" && m.enabled && m.usable);
@@ -123,8 +125,8 @@ export function AdminSecurityPanel() {
       if (!res.ok || !json.success || !json.data) {
         setSaveError(
           json.code === "PIN_REQUIRED"
-            ? "관리자 PIN을 넣지 않아 저장하지 않았습니다."
-            : json.error ?? "저장하지 못했습니다.",
+            ? t("adminSecurity.pinRequired")
+            : json.error ?? t("adminSecurity.saveFailed"),
         );
         return;
       }
@@ -132,7 +134,7 @@ export function AdminSecurityPanel() {
       setDraft(json.data.policy);
       setSaved(true);
     } catch {
-      setSaveError("서버 연결 실패");
+      setSaveError(t("adminSecurity.serverError"));
     } finally {
       setSaving(false);
     }
@@ -141,81 +143,69 @@ export function AdminSecurityPanel() {
   return (
     <div className="admin-security">
       {/* 로그인 방법 */}
-      <p className="admin-panel-sub-title">로그인 방법</p>
+      <p className="admin-panel-sub-title">{t("adminSecurity.methodsTitle")}</p>
       <div className="admin-reset-zone admin-security-card">
         <div className="admin-security-row">
           <div className="admin-reset-zone-info">
-            <p className="admin-reset-zone-title">비밀번호 로그인</p>
-            <p className="admin-reset-zone-desc">이메일과 비밀번호로 로그인합니다.</p>
+            <p className="admin-reset-zone-title">{t("adminSecurity.passwordLogin")}</p>
+            <p className="admin-reset-zone-desc">{t("adminSecurity.passwordLoginDesc")}</p>
           </div>
           <Switch
             id="sec-password-login"
             checked={draft.passwordLogin}
             onChange={onPasswordLogin}
-            label={draft.passwordLogin ? "켜짐" : "꺼짐"}
+            label={draft.passwordLogin ? t("adminSecurity.on") : t("adminSecurity.off")}
           />
         </div>
         {otherMethods.length === 0 && (
-          <p className="admin-help-text">
-            패스키·외부 계정 로그인(OIDC)은 아직 없습니다. 생기면 여기에 함께 나오고, 그때부터 비밀번호 로그인을 끌 수 있습니다.
-          </p>
+          <p className="admin-help-text">{t("adminSecurity.noOtherMethods")}</p>
         )}
       </div>
 
       {/* 회원가입 */}
-      <p className="admin-panel-sub-title">회원가입 허용</p>
+      <p className="admin-panel-sub-title">{t("adminSecurity.registrationTitle")}</p>
       <div className="admin-reset-zone admin-security-card">
         <RadioGroup
           name="sec-registration"
-          options={REGISTRATION_OPTIONS}
+          options={REGISTRATION_VALUES.map((value) => ({ value, label: t(`adminSecurity.registration.${value}`) }))}
           value={draft.registration}
           onChange={(value) => update({ registration: value as Registration })}
         />
         <p className="admin-help-text">
-          초대 링크는 어느 쪽이든 그대로 됩니다.
-          {!overview.emailVerificationAvailable &&
-            " 메일 서버(SMTP)가 아직 없어 가입할 때 이메일 확인을 하지 않습니다 — 스스로 가입한 계정은 일반 사용자로 바로 쓸 수 있고, 사용자 목록에 \"이메일 확인 안 됨\"으로 표시됩니다."}
+          {t("adminSecurity.inviteStillWorks")}
+          {!overview.emailVerificationAvailable && ` ${t("adminSecurity.noSmtp")}`}
         </p>
         {draft.registration === "whitelist" && overview.activeWhitelistRules === 0 && (
-          <Alert variant="warning">
-            켜진 화이트리스트 규칙이 없어 지금은 아무도 가입할 수 없습니다. 사용자 관리 → Whitelist에서 이메일이나 도메인을 추가하세요.
-          </Alert>
+          <Alert variant="warning">{t("adminSecurity.whitelistEmpty")}</Alert>
         )}
         {draft.registration === "open" && overview.activeWhitelistRules > 0 && (
-          <Alert variant="warning">
-            켜진 화이트리스트 규칙이 {overview.activeWhitelistRules}개 있어, "누구나"여도 규칙에 맞는 이메일만 가입·로그인할 수 있습니다
-            (설치할 때 관리자 이메일 규칙이 하나 생깁니다). 정말 누구나 받으려면 사용자 관리 → Whitelist에서 규칙을 끄세요.
-          </Alert>
+          <Alert variant="warning">{t("adminSecurity.whitelistActive", { count: overview.activeWhitelistRules })}</Alert>
         )}
       </div>
 
       {/* 2단계 인증 요구 */}
-      <p className="admin-panel-sub-title">2단계 인증 요구</p>
+      <p className="admin-panel-sub-title">{t("adminSecurity.mfaTitle")}</p>
       <div className="admin-reset-zone admin-security-card">
         <div className="admin-security-row">
           <div className="admin-reset-zone-info">
-            <p className="admin-reset-zone-title">모든 계정에 2단계 인증 요구</p>
-            <p className="admin-reset-zone-desc">
-              켜면 인증 앱을 등록하지 않은 사용자는 로그인한 뒤 등록을 마쳐야 앱을 쓸 수 있습니다.
-            </p>
+            <p className="admin-reset-zone-title">{t("adminSecurity.requireMfa")}</p>
+            <p className="admin-reset-zone-desc">{t("adminSecurity.requireMfaDesc")}</p>
           </div>
           <Switch
             id="sec-require-mfa"
             checked={draft.requireMfa}
             onChange={(next) => update({ requireMfa: next })}
             disabled={mfaBlocked}
-            label={draft.requireMfa ? "켜짐" : "꺼짐"}
+            label={draft.requireMfa ? t("adminSecurity.on") : t("adminSecurity.off")}
           />
         </div>
         {overview.selfTotpEnabled ? (
-          <p className="admin-help-text">내 계정은 2단계 인증을 등록했습니다.</p>
+          <p className="admin-help-text">{t("adminSecurity.selfTotpDone")}</p>
         ) : (
           <div className="admin-security-row">
-            <p className="admin-help-text">
-              켜려면 먼저 내 계정에 2단계 인증을 등록해야 합니다 (켠 사람이 먼저 막히지 않도록).
-            </p>
+            <p className="admin-help-text">{t("adminSecurity.selfTotpNeeded")}</p>
             <Button size="sm" type="button" onClick={() => setTotpOpen(true)}>
-              내 2단계 인증 등록
+              {t("adminSecurity.selfTotpSetup")}
             </Button>
           </div>
         )}
@@ -223,24 +213,24 @@ export function AdminSecurityPanel() {
 
       <div className="admin-security-actions">
         {saveError && <p className="admin-pin-error" role="alert">{saveError}</p>}
-        {saved && !dirty && <p className="admin-security-saved" role="status">저장했습니다.</p>}
+        {saved && !dirty && <p className="admin-security-saved" role="status">{t("adminSecurity.saved")}</p>}
         <Button size="sm" type="button" disabled={!dirty || saving} onClick={() => setDraft(overview.policy)}>
-          되돌리기
+          {t("adminSecurity.revert")}
         </Button>
         <Button size="sm" variant="primary" type="button" disabled={!dirty || saving} loading={saving} onClick={() => void save()}>
-          저장
+          {t("adminSecurity.save")}
         </Button>
       </div>
-      <p className="admin-help-text">저장할 때 관리자 PIN을 묻습니다 (5분 안에 맞혔으면 묻지 않음).</p>
+      <p className="admin-help-text">{t("adminSecurity.pinNote")}</p>
 
       <Modal
         open={lastMethodAlert}
         onClose={() => setLastMethodAlert(false)}
-        title="로그인 방법"
+        title={t("adminSecurity.methodsTitle")}
         size="sm"
         footer={
           <Button variant="primary" type="button" onClick={() => setLastMethodAlert(false)}>
-            확인
+            {t("adminSecurity.ok")}
           </Button>
         }
       >
@@ -252,7 +242,8 @@ export function AdminSecurityPanel() {
           onClose={() => setTotpOpen(false)}
           onDone={() => {
             setTotpOpen(false);
-            void load();
+            // 등록 여부만 새로 읽고, 저장하지 않은 바뀐 값은 그대로 둔다
+            void load(true);
           }}
         />
       )}

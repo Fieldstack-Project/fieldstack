@@ -302,7 +302,39 @@
     "done": "Two-step verification is set up."
   },
   "adminSecurity": {
-    "lastLoginMethod": "You cannot disable every sign-in method. At least one sign-in method must stay enabled."
+    "lastLoginMethod": "You cannot disable every sign-in method. At least one sign-in method must stay enabled.",
+    "loadFailed": "Could not load security settings.",
+    "serverError": "Could not reach the server",
+    "loading": "Loading…",
+    "pinRequired": "Not saved because the admin PIN wasn't entered.",
+    "saveFailed": "Could not save.",
+    "methodsTitle": "Sign-in methods",
+    "passwordLogin": "Password sign-in",
+    "passwordLoginDesc": "Sign in with email and password.",
+    "on": "On",
+    "off": "Off",
+    "noOtherMethods": "Passkeys and external sign-in (OIDC) aren't available yet. When they are, they'll appear here and password sign-in can then be turned off.",
+    "registrationTitle": "Allow sign-up",
+    "registration": {
+      "off": "Off — only through invite links made by an admin (default)",
+      "whitelist": "Only emails/domains on the whitelist can sign up",
+      "open": "Anyone can sign up"
+    },
+    "inviteStillWorks": "Invite links work in every mode.",
+    "noSmtp": "There's no mail server (SMTP) yet, so emails aren't verified at sign-up — self-registered accounts can be used right away as regular users and are marked \"Email not verified\" in the user list.",
+    "whitelistEmpty": "No whitelist rules are on, so nobody can sign up right now. Add an email or domain in User management → Whitelist.",
+    "whitelistActive": "{{count}} whitelist rule(s) are on, so even with \"Anyone\" only matching emails can sign up and sign in (setup creates one rule for the admin email). To really accept anyone, turn the rules off in User management → Whitelist.",
+    "mfaTitle": "Require two-step verification",
+    "requireMfa": "Require two-step verification for every account",
+    "requireMfaDesc": "When on, users without an authenticator app must finish enrolling after sign-in before using the app.",
+    "selfTotpDone": "Your account has two-step verification set up.",
+    "selfTotpNeeded": "To turn this on, first set up two-step verification for your own account (so you don't lock yourself out).",
+    "selfTotpSetup": "Set up my two-step verification",
+    "saved": "Saved.",
+    "revert": "Revert",
+    "save": "Save",
+    "pinNote": "Saving asks for the admin PIN (not again within 5 minutes of a correct PIN).",
+    "ok": "OK"
   },
   "passwordMatch": {
     "match": "Match",
