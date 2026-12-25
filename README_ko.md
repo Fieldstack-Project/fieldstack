@@ -57,13 +57,14 @@ Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데�
 
 ### Docker로 설치
 
-호스트에는 Docker(Compose v2)만 있으면 됩니다. Node.js·pnpm은 필요 없습니다. 예제는 두 가지입니다.
+호스트에는 Docker(Compose v2)만 있으면 됩니다. Node.js·pnpm은 필요 없습니다. 예제는 두 가지입니다. 기본은 PostgreSQL이고,
+SQLite는 가볍고 설치가 간편한 다른 선택지입니다(컨테이너 하나, 파일 하나).
 
-| | `compose.sqlite.yml` (간편형) | `compose.postgres.yml` |
+| | `compose.postgres.yml` (기본) | `compose.sqlite.yml` (가벼운 간편형) |
 | --- | --- | --- |
-| 컨테이너 | 앱 하나 | 앱 + PostgreSQL |
-| DB | 데이터 볼륨 안 파일 하나 (`/data/db/fieldstack.db`) | 따로 된 볼륨, DB 포트는 호스트에 공개하지 않음 |
-| 남겨야 할 볼륨 | `fieldstack-sqlite_data` | `fieldstack-pg_app-data`, `fieldstack-pg_db-data` |
+| 컨테이너 | 앱 + PostgreSQL | 앱 하나 |
+| DB | 따로 된 볼륨, DB 포트는 호스트에 공개하지 않음 | 데이터 볼륨 안 파일 하나 (`/data/db/fieldstack.db`) |
+| 남겨야 할 볼륨 | `fieldstack-pg_app-data`, `fieldstack-pg_db-data` | `fieldstack-sqlite_data` |
 
 ```bash
 git clone https://github.com/fieldstack-project/fieldstack.git
@@ -74,8 +75,8 @@ cp .env.example .env
 openssl rand -hex 32
 # (openssl이 없으면) docker run --rm node:22-bookworm-slim node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
-docker compose -f compose.sqlite.yml up -d --build      # PostgreSQL형: -f compose.postgres.yml
-docker compose -f compose.sqlite.yml logs app            # 설치 코드 확인
+docker compose -f compose.postgres.yml up -d --build    # 가벼운 SQLite형: -f compose.sqlite.yml
+docker compose -f compose.postgres.yml logs app          # 설치 코드 확인
 ```
 
 `http://127.0.0.1:3000`을 열고 설치 코드 → 관리자 → "연결 테스트"(DB는 Compose 파일이 정해 둠) → 설치.
@@ -91,9 +92,9 @@ docker compose -f compose.sqlite.yml logs app            # 설치 코드 확인
   만들고, 호스트 밖으로 복사하거나(`docker compose cp app:/data/backups/app ./backups`) 다른 디스크를 붙여 `FIELDSTACK_BACKUP_DIR`로 정하세요.
 - 컨테이너 상태 확인은 `/health/ready`를 봅니다. 설치를 마치기 전에는 unhealthy로 보이는 것이 정상입니다.
 - 컨테이너 안에서는 설치 마법사가 DB를 직접 띄우지 않습니다(`FIELDSTACK_DB_AUTO_SETUP=off`).
+- PostgreSQL은 16을 지원·검증 버전으로 씁니다(Compose 예제·CI·개발용 DB 모두 `postgres:16-alpine`). 다른 버전은 검증하지 않았습니다.
 - SQLite형 주의: 데이터 볼륨 하나에 앱 컨테이너 하나만, 볼륨은 로컬 디스크에(네트워크 공유 폴더 X).
   SQLite와 PostgreSQL 사이에 데이터를 옮기는 도구는 아직 없습니다.
-- PostgreSQL은 16을 지원·검증 버전으로 씁니다(Compose 예제·CI·개발용 DB 모두 `postgres:16-alpine`). 다른 버전은 검증하지 않았습니다.
 - Cloudflare Tunnel: 이미지에 `cloudflared` 실행 파일이 없어서, 지금은 관리 화면에서 터널을 시작하면 실패합니다.
 
 ### 리눅스 직접 설치 (Ubuntu·Debian, systemd)
@@ -412,5 +413,5 @@ API 서버와 웹 개발 서버는 기본으로 `127.0.0.1`에서만 받으므�
 
 MIT 라이선스 - 자세한 내용은 [LICENSE](LICENSE)를 확인하세요.
 
-**Copyright © 2026 Fieldstack Project Contributors**<br>
+**Copyright © 2026 PSquare DIVISION**<br>
 **개발 및 유지관리: PSquare DIVISION**

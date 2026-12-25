@@ -58,13 +58,14 @@ Fieldstack is being **refactored** so that a single person can install it on the
 
 ### Install with Docker
 
-The host only needs Docker with Compose v2 — no Node.js or pnpm. Two examples are included:
+The host only needs Docker with Compose v2 — no Node.js or pnpm. Two examples are included. PostgreSQL is the
+default; SQLite is the lighter option that is quicker to set up (one container, one file).
 
-| | `compose.sqlite.yml` (simple) | `compose.postgres.yml` |
+| | `compose.postgres.yml` (default) | `compose.sqlite.yml` (light, simple setup) |
 | --- | --- | --- |
-| Containers | app only | app + PostgreSQL |
-| Database | one file in the data volume (`/data/db/fieldstack.db`) | separate volume; the DB port is not published |
-| Volumes (keep these) | `fieldstack-sqlite_data` | `fieldstack-pg_app-data`, `fieldstack-pg_db-data` |
+| Containers | app + PostgreSQL | app only |
+| Database | separate volume; the DB port is not published | one file in the data volume (`/data/db/fieldstack.db`) |
+| Volumes (keep these) | `fieldstack-pg_app-data`, `fieldstack-pg_db-data` | `fieldstack-sqlite_data` |
 
 ```bash
 git clone https://github.com/fieldstack-project/fieldstack.git
@@ -75,8 +76,8 @@ cp .env.example .env
 openssl rand -hex 32
 # (no openssl? docker run --rm node:22-bookworm-slim node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
 
-docker compose -f compose.sqlite.yml up -d --build      # or: -f compose.postgres.yml
-docker compose -f compose.sqlite.yml logs app            # shows the setup code
+docker compose -f compose.postgres.yml up -d --build    # or the lighter SQLite example: -f compose.sqlite.yml
+docker compose -f compose.postgres.yml logs app          # shows the setup code
 ```
 
 Open `http://127.0.0.1:3000`, enter the setup code, create the admin, and press "connection test" — the database
@@ -93,10 +94,10 @@ is already chosen by the Compose file. After installing, the same address shows 
   (`docker compose cp app:/data/backups/app ./backups`), or mount another disk and set `FIELDSTACK_BACKUP_DIR`.
 - The container health check uses `/health/ready`; it reports unhealthy until installation is finished.
 - Inside the container the install wizard does not start databases itself (`FIELDSTACK_DB_AUTO_SETUP=off`).
-- SQLite notes: run one app container per data volume, keep the volume on a local disk (not a network share), and
-  there is no tool yet to move data between SQLite and PostgreSQL.
 - PostgreSQL: version 16 is the supported and tested version (the Compose example, CI and the development DB all
   use `postgres:16-alpine`). Other versions are untested.
+- SQLite notes: run one app container per data volume, keep the volume on a local disk (not a network share), and
+  there is no tool yet to move data between SQLite and PostgreSQL.
 - Cloudflare Tunnel: the image has no `cloudflared` binary, so starting a tunnel from the admin screen fails for now.
 
 ### Install on Linux (Ubuntu/Debian, systemd)
@@ -444,5 +445,5 @@ The API server and the web dev server listen on `127.0.0.1` by default, so other
 
 MIT License - see [LICENSE](LICENSE) for details
 
-**Copyright © 2026 Fieldstack Project Contributors**<br>
+**Copyright © 2026 PSquare DIVISION**<br>
 **Developed and maintained by PSquare DIVISION**
