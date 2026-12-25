@@ -29,8 +29,8 @@ Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데�
 
 - 지금 코드에 있는 것: 기본 인증(이메일·비밀번호, TOTP 2단계 인증, 관리자 PIN), 설치 마법사, 모듈 시스템, Docker·리눅스
   설치, 파일 저장소(로컬·NAS·S3 호환), 백업·복원, 앱 안 알림, **가계부(Ledger)**·**구독 관리(Subscription)**·**미디어 기록(Media)** 모듈
-- 진행 상황(단계·순서·완료 기준)은 이 README에 적지 않습니다. 저장소 밖의 기준 문서 한 곳에서 관리합니다:
-  `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md`
+- 진행 상황(단계·순서·완료 기준)은 이 README에 적지 않습니다. 저장소 밖의 계획 문서 한 곳(오너 문서 볼트의
+  `Current_Plan.md`)에서 관리합니다.
 
 ---
 

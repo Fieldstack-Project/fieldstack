@@ -30,8 +30,8 @@ Fieldstack is being **refactored** so that a single person can install it on the
 - Working in code today: core auth (email/password, TOTP 2FA, admin PIN), setup wizard, module system, Docker and
   Linux installs, file storage (local, NAS, S3-compatible), backup and restore, in-app notifications, and the
   **Ledger**, **Subscription** and **Media log** modules.
-- Progress (steps, order, done-criteria) is not tracked in this README. It lives in a single plan document maintained outside this repo:
-  `D:\5. Development\A. Project\Fieldstack-Project\Fieldstack Project\Current_Plan.md`
+- Progress (steps, order, done-criteria) is not tracked in this README. It lives in a single plan document kept
+  outside this repo (`Current_Plan.md` in the maintainer's documentation vault).
 
 ---
 
