@@ -20,6 +20,7 @@ let h: Harness;
 let s: Server;
 
 beforeEach(async () => {
+  pinToken = null;
   h = await createHarness();
   s = await h.start();
 });
@@ -36,7 +37,12 @@ async function install(pin = ADMIN.pin) {
   expect(s.runtime.currentMode).toBe('ready');
 }
 
-const pinVerify = (pin: string) => sendJson(s.url, 'POST', '/auth/pin/verify', { pin });
+// PIN 확인은 관리자 로그인이 있어야 한다 (5부 F5 ④ — 로그인 없이 PIN을 맞혀 보는 길을 막음)
+let pinToken: string | null = null;
+async function pinVerify(pin: string) {
+  pinToken ??= await login(s.url, ADMIN.email, ADMIN.password);
+  return sendJson(s.url, 'POST', '/auth/pin/verify', { pin }, { token: pinToken ?? '' });
+}
 
 describe('관리자 PIN 자릿수 (4~6자리)', () => {
   it.each(['1235', '12346', '135790'])('설치 때 %s 자리 PIN을 정하고 확인할 수 있다', async (pin) => {
@@ -67,7 +73,7 @@ describe('관리자 PIN 자릿수 (4~6자리)', () => {
 
     expect((await change('24680', '135791')).status).toBe(200);
     expect((await pinVerify('135791')).status).toBe(200);
-  });
+  }, 20_000); // bcrypt 비교가 여러 번이라 전체 실행 중에는 5초를 넘길 수 있음
 
   it('이미 정해 둔 4자리 PIN은 그대로 통하고, 다시 정하라고 하지 않는다', async () => {
     await install('4826');

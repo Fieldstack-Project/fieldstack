@@ -22,6 +22,10 @@ export interface AdminUserSummary {
   isAdmin: boolean;
   isActive: boolean;
   isTempPassword: boolean;
+  /** 이메일을 확인했는지. 메일 확인 없이 스스로 가입한 계정은 false (결정 #28 — 싱글 사인온이 저절로 붙지 않게) */
+  emailVerified: boolean;
+  /** 2단계 인증(TOTP)을 등록했는지 */
+  totpEnabled: boolean;
   createdAt: string;
 }
 
@@ -76,7 +80,10 @@ export class UserAuthService {
 
   // ── TOTP 인증 완료 후 세션 발급 ──────────────────────────────────
 
-  public async completeTotpLogin(challengeId: string, code: string): Promise<SessionToken & { isTempPassword: boolean }> {
+  public async completeTotpLogin(
+    challengeId: string,
+    code: string,
+  ): Promise<SessionToken & { isTempPassword: boolean; isAdmin: boolean }> {
     type ChallengeRow = { user_id: string };
     const [challenge] = await this.db.query<ChallengeRow>(
       'SELECT user_id FROM totp_challenges WHERE id = $1',
@@ -87,9 +94,9 @@ export class UserAuthService {
     const verified = await this.totpService.verifyLoginChallenge(challengeId, code);
     if (!verified) throw new Error('Invalid OTP code');
 
-    type UserRow = { is_temp_password: boolean };
+    type UserRow = { is_temp_password: boolean; is_admin: boolean };
     const [user] = await this.db.query<UserRow>(
-      'SELECT is_temp_password FROM users WHERE id = $1',
+      'SELECT is_temp_password, is_admin FROM users WHERE id = $1',
       [challenge.user_id],
     );
 
@@ -98,7 +105,7 @@ export class UserAuthService {
       userId: challenge.user_id,
       sessionId,
     });
-    return { ...tokens, isTempPassword: user?.is_temp_password ?? false };
+    return { ...tokens, isTempPassword: user?.is_temp_password ?? false, isAdmin: user?.is_admin ?? false };
   }
 
   // ── 유저 생성 ────────────────────────────────────────────────────
@@ -118,6 +125,44 @@ export class UserAuthService {
       [email, passwordHash, isTempPassword, isAdmin],
     );
     return row.id;
+  }
+
+  /**
+   * 스스로 가입한 계정 (보안 탭 "회원가입 허용"). 일반 사용자·활성으로 만들고, 메일로 확인하지 않았으므로
+   * 이메일은 "확인 안 됨"(email_verified = FALSE)으로 남긴다. 이메일은 소문자로 저장한다.
+   */
+  public async createSelfRegisteredUser(email: string, rawPassword: string): Promise<string> {
+    const passwordHash = await hashPassword(rawPassword);
+    type Row = { id: string };
+    const [row] = await this.db.query<Row>(
+      `INSERT INTO users (email, password_hash, is_temp_password, is_admin, is_active, email_verified)
+       VALUES ($1, $2, FALSE, FALSE, TRUE, FALSE)
+       RETURNING id`,
+      [email.trim().toLowerCase(), passwordHash],
+    );
+    return row.id;
+  }
+
+  /** 대소문자를 무시하고 같은 이메일의 계정이 있는지 (가입 때 중복 확인) */
+  public async emailTaken(email: string): Promise<boolean> {
+    const rows = await this.db.query<{ id: string }>('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [
+      email.trim(),
+    ]);
+    return rows.length > 0;
+  }
+
+  /** 2단계 인증(TOTP)을 등록(확인까지)했는지 */
+  public async hasVerifiedTotp(userId: string): Promise<boolean> {
+    const rows = await this.db.query<{ user_id: string }>(
+      'SELECT user_id FROM totp_credentials WHERE user_id = $1 AND verified = TRUE',
+      [userId],
+    );
+    return rows.length > 0;
+  }
+
+  /** 사용자 한 명의 요약 (없으면 null) */
+  public async getUserSummary(userId: string): Promise<AdminUserSummary | null> {
+    return (await this.listUsers()).find((u) => u.id === userId) ?? null;
   }
 
   // ── 비밀번호 변경 ─────────────────────────────────────────────────
@@ -189,12 +234,16 @@ export class UserAuthService {
       is_admin: boolean;
       is_active: boolean;
       is_temp_password: boolean;
+      email_verified: boolean;
+      totp_enabled: boolean | number | null;
       created_at: string;
     };
     const rows = await this.db.query<Row>(
-      `SELECT id, email, is_admin, is_active, is_temp_password, created_at
-       FROM users
-       ORDER BY created_at`,
+      `SELECT u.id, u.email, u.is_admin, u.is_active, u.is_temp_password, u.email_verified,
+              (SELECT COUNT(*) FROM totp_credentials t WHERE t.user_id = u.id AND t.verified = TRUE) AS totp_enabled,
+              u.created_at
+       FROM users u
+       ORDER BY u.created_at`,
     );
     return rows.map((r) => ({
       id: r.id,
@@ -202,6 +251,8 @@ export class UserAuthService {
       isAdmin: r.is_admin,
       isActive: r.is_active,
       isTempPassword: r.is_temp_password,
+      emailVerified: r.email_verified,
+      totpEnabled: Number(r.totp_enabled ?? 0) > 0,
       createdAt: r.created_at,
     }));
   }

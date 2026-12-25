@@ -24,15 +24,20 @@ export const AUDIT_ACTIONS = {
   // 로그인
   'auth.login': { label: '로그인', category: 'auth' },
   'auth.logout': { label: '로그아웃', category: 'auth' },
+  'auth.register': { label: '회원가입', category: 'auth' },
   // 계정
   'account.password.change': { label: '비밀번호 변경', category: 'account' },
   'account.recovery.issue': { label: '복구 토큰 발급', category: 'account' },
   'account.recovery.use': { label: '복구 토큰으로 비밀번호 재설정', category: 'account' },
   'account.sessions.revoke': { label: '다른 기기 로그인 끊기', category: 'account' },
   'account.totp.enable': { label: '2단계 인증(TOTP) 등록', category: 'account' },
+  'account.reset.local': { label: '서버 셸에서 관리자 재설정 (Mode 1)', category: 'account' },
   // 관리자 PIN
   'admin.pin.verify': { label: '관리자 PIN 확인', category: 'pin' },
   'admin.pin.change': { label: '관리자 PIN 변경', category: 'pin' },
+  'admin.pin.setup': { label: '관리자 PIN 새로 정하기 (지운 뒤)', category: 'pin' },
+  // 보안 탭
+  'admin.security.update': { label: '보안 설정 (로그인·가입·2단계 인증 요구)', category: 'settings' },
   // 사용자·화이트리스트
   'admin.user.create': { label: '사용자 만들기', category: 'users' },
   'admin.user.invite': { label: '초대·복구 토큰 다시 발급', category: 'users' },

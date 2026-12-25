@@ -19,7 +19,7 @@ import { log } from '../middleware/logger';
 //
 // PIN·비밀번호 값은 기록하지도 로그에 찍지도 않는다. 이메일 같은 대상은 해시로만 저장한다.
 
-export type AttemptScope = 'admin_pin' | 'login' | 'totp';
+export type AttemptScope = 'admin_pin' | 'login' | 'totp' | 'register';
 
 export interface AttemptPolicy {
   /** 처음 잠기기까지 연속 실패 횟수 */

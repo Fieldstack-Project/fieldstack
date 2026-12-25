@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { AppServices } from '../app';
 import { log } from '../middleware/logger';
+import { pinStepUp } from '../security/pin-step-up';
 import { StorageError } from '../storage/service';
 
 // ── 저장소 관리 (관리자만) ─────────────────────────────────────
@@ -106,6 +107,8 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
     const parsed = CreateBody.safeParse(req.body);
     if (!parsed.success) return badInput(res, parsed.error);
     const b = parsed.data;
+    // S3 접근 키 넣기는 PIN 확인 (연동 키와 같음)
+    if (b.kind === 's3' && !(await pinStepUp(services, req, res))) return;
     const id =
       b.kind === 'nas'
         ? await storage.createBackend('nas', { name: b.name, nas: { path: b.path } })
@@ -137,6 +140,7 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
       res.status(400).json({ success: false, code: 'STORAGE_INVALID', error: '접근 키를 바꾸려면 키 ID와 비밀 키를 함께 넣으세요.' });
       return;
     }
+    if (p.accessKeyId !== undefined && !(await pinStepUp(services, req, res))) return;
     const s3Patch = {
       ...(p.endpoint !== undefined ? { endpoint: p.endpoint } : {}),
       ...(p.region !== undefined ? { region: p.region } : {}),
@@ -167,6 +171,7 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
       res.status(404).json({ success: false, code: 'STORAGE_UNKNOWN', error: '알 수 없는 저장소입니다.' });
       return;
     }
+    if (!(await pinStepUp(services, req, res))) return;
     const target = await backendTarget(id.data);
     await storage.deleteBackend(id.data);
     await audit.recordFor(req, { action: 'admin.storage.remove', target });
@@ -227,6 +232,8 @@ export function createAdminStorageRouter(services: AppServices, adminGuard: Requ
       return;
     }
     const dryRun = (req.body as { dryRun?: unknown } | undefined)?.dryRun === true;
+    // 원본 파일을 지우는 것은 PIN 확인 (미리보기는 PIN 없이)
+    if (!dryRun && !(await pinStepUp(services, req, res))) return;
     const out = await storageMoves.cleanupSource(id.data, { dryRun });
     if (!dryRun) await audit.recordFor(req, { action: 'admin.storage.cleanup', target: `move:${id.data}` });
     res.json({ success: true, data: { ...out, dryRun, job: await storageMoves.get(id.data) } });

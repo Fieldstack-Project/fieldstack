@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 
 import { requireAdmin } from '../middleware/require-admin';
@@ -6,6 +6,16 @@ import { getSettingSources } from '../config/settings';
 import { log } from '../middleware/logger';
 import { resolveModulesDir } from '../modules-dir';
 import { checkAdminPin, findEasyNewPin, NewPinSchema, PinInputSchema } from '../security/admin-pin';
+import {
+  AuthPolicyPatchSchema,
+  describePolicyChange,
+  hasUsableLoginMethod,
+  LAST_LOGIN_METHOD_MESSAGE,
+  LAST_LOGIN_METHOD_MESSAGE_EN,
+  loginMethods,
+  MFA_SELF_REQUIRED_MESSAGE,
+} from '../security/auth-policy';
+import { PIN_TOKEN_HEADER, pinStepUp, requirePinStepUp, sendGrantHeaders } from '../security/pin-step-up';
 import { clearConfig, clearInstalled, getInstallState } from '../setup/mode';
 import { dropAllTables, PARTIAL_RESET_TABLES } from '../setup/reset-tables';
 import { tunnelManager } from '../tunnel/cloudflare-tunnel';
@@ -30,8 +40,17 @@ const WRONG_PIN = { status: 403, error: 'PIN이 올바르지 않습니다.' };
 
 // ── 입력 스키마 ───────────────────────────────────────────────
 
+/** 본문 PIN은 이제 고르기 — PIN 확인 증표(X-Admin-Pin-Token)가 있으면 없어도 된다 (security/pin-step-up.ts) */
 const ResetBody = z.object({
+  pin: PinInputSchema.optional(),
+});
+
+const VerifyPinBody = z.object({
   pin: PinInputSchema,
+});
+
+const SetupPinBody = z.object({
+  newPin: NewPinSchema,
 });
 
 const ChangePinBody = z.object({
@@ -55,12 +74,12 @@ const PatchUserBody = z
   });
 
 const DeleteUserBody = z.object({
-  pin: PinInputSchema,
+  pin: PinInputSchema.optional(),
 });
 
-/** 초대·복구 토큰 재발급 — 있는 계정의 비밀번호를 새로 정할 수 있게 되므로 PIN을 다시 받는다 */
+/** 초대·복구 토큰 재발급 — 있는 계정의 비밀번호를 새로 정할 수 있게 되므로 PIN 확인이 필요하다 */
 const ReissueBody = z.object({
-  pin: PinInputSchema,
+  pin: PinInputSchema.optional(),
 });
 
 const WhitelistAddBody = z.object({
@@ -81,7 +100,9 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   const router = Router();
   // 관리자 API는 모두 로그인 + DB의 관리자 표시를 확인한다 (초기화·사용자 삭제는 PIN도 확인).
   const adminGuard = requireAdmin(services.jwtManager, services.userAuth);
-  const { audit } = services;
+  // 중요한 동작: 관리자 + PIN 확인(5분짜리 증표 또는 본문 pin). 들어갈 때는 PIN을 묻지 않는다 (결정 #2 바뀜 줄)
+  const pinGuard = requirePinStepUp(services);
+  const { audit, pinGrants } = services;
 
   // ── 서버 설정 출처 ─────────────────────────────────────────
 
@@ -130,6 +151,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     const { email, isAdmin = false, addToWhitelist = false } = parsed.data;
 
     try {
+      // 관리자 계정을 만드는 것은 관리자 권한을 주는 것과 같다 → PIN 확인
+      if (isAdmin && !(await pinStepUp(services, req, res))) return;
       const existing = await services.userAuth.findUserIdByEmail(email);
       if (existing) {
         res.status(409).json({ success: false, error: '이미 존재하는 이메일입니다.' });
@@ -204,12 +227,16 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         }
       }
 
+      // 관리자 권한 바꾸기 → PIN 확인 (켜기·끄기만 하는 요청은 PIN 없이). 위 검사에 걸릴 요청에는 PIN을 묻지 않는다
+      if (isAdmin !== undefined && !(await pinStepUp(services, req, res))) return;
+
       const target = await audit.userTarget(targetId);
       if (isActive !== undefined) {
         await services.userAuth.setUserActive(targetId, isActive);
         // 비활성으로 바꾸면 그 사용자의 로그인(모든 기기)을 바로 끊는다.
         // 세션 확인·리프레시도 is_active를 보므로, 이 줄이 실패해도 비활성 계정은 통하지 않는다.
         const revoked = isActive ? 0 : await services.jwtManager.revokeUserSessions(targetId);
+        if (!isActive) pinGrants.revokeUser(targetId);
         await audit.recordFor(req, {
           action: 'admin.user.active',
           target,
@@ -225,6 +252,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       }
       if (isAdmin !== undefined) {
         await services.userAuth.setUserAdmin(targetId, isAdmin);
+        if (!isAdmin) pinGrants.revokeUser(targetId);
         await audit.recordFor(req, { action: 'admin.user.role', target, detail: isAdmin ? '관리자로' : '일반 사용자로' });
       }
       res.json({ success: true });
@@ -247,7 +275,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     }
 
     try {
-      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
+      if (!(await pinStepUp(services, req, res))) return;
       const { adminToken } = await services.userAuth.issueRecoveryToken(idParse.data);
       await audit.recordFor(req, { action: 'admin.user.invite', target: await audit.userTarget(idParse.data), detail: '30분 유효' });
       res.json({ success: true, data: { inviteToken: adminToken, adminToken, expiresInMinutes: 30 } });
@@ -273,8 +301,6 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     const requesterId = req.auth!.userId;
 
     try {
-      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
-
       if (targetId === requesterId) {
         res.status(400).json({ success: false, error: '본인 계정은 삭제할 수 없습니다.' });
         return;
@@ -293,8 +319,11 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         }
       }
 
+      if (!(await pinStepUp(services, req, res))) return;
+
       const deletedTarget = await audit.userTarget(targetId);
       await services.userAuth.deleteUser(targetId);
+      pinGrants.revokeUser(targetId);
       await audit.recordFor(req, { action: 'admin.user.delete', target: deletedTarget });
       // 알림함·알림 설정도 함께 지운다 (user_id 에 FK 가 없어 저절로 안 지워짐)
       await services.notifications.safe('remove-user', () => services.notifications.removeUser(targetId));
@@ -409,6 +438,9 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       }
       if (!(await checkAdminPin(services, req, res, parsed.data.currentPin, { status: 403, error: '현재 PIN이 올바르지 않습니다.' }))) return;
       await services.adminPin.setPin(parsed.data.newPin);
+      // 예전 PIN으로 받은 증표는 모두 지우고, 방금 PIN을 확인한 이 세션에만 새로 준다
+      pinGrants.revokeAll();
+      sendGrantHeaders(res, pinGrants.issue(req.auth!.userId, req.auth!.sessionId));
       log.info('admin', 'admin PIN changed');
       await audit.recordFor(req, { action: 'admin.pin.change' });
       res.json({ success: true });
@@ -417,23 +449,136 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     }
   });
 
+  // ── 관리자 PIN 확인 증표 (5분, security/pin-step-up.ts) ─────────────
+
+  /** GET /admin/pin/status — PIN을 정해 두었는지, 이 세션의 증표가 살아 있는지 (헤더 X-Admin-Pin-Token) */
+  router.get('/pin/status', adminGuard, async (req, res) => {
+    try {
+      const grant = pinGrants.check(req.get(PIN_TOKEN_HEADER), req.auth!.userId, req.auth!.sessionId);
+      res.json({
+        success: true,
+        data: {
+          pinSet: await services.adminPin.hasPin(),
+          verified: Boolean(grant),
+          expiresAt: grant?.expiresAt ?? null,
+          ttlSeconds: Math.round(pinGrants.ttlMs / 1000),
+        },
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
+    }
+  });
+
   /**
-   * POST /admin/verify-pin — 관리자 PIN 단독 검증
-   *
-   * 프론트엔드 AdminPinModal에서 PIN 인증 전용으로 호출한다.
-   * 성공 시 { success: true }만 반환하며 세션/토큰을 별도로 발급하지 않는다.
-   * 실제 인가는 각 관리자 액션 API에서 PIN을 재검증한다.
+   * POST /admin/pin/verify (예전 이름 /admin/verify-pin) — PIN을 확인하고, 맞으면 5분짜리 증표를 준다.
+   * 증표는 이 사용자·이 로그인 세션에서만 통한다. 화면은 받은 증표를 메모리에만 두고 중요한 요청에 헤더로 붙인다.
    */
-  router.post('/verify-pin', adminGuard, async (req, res) => {
-    const parsed = ResetBody.safeParse(req.body);
+  const verifyPin: RequestHandler = async (req, res) => {
+    const parsed = VerifyPinBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
       return;
     }
 
     try {
-      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
-      res.json({ success: true });
+      if (!(await checkAdminPin(services, req, res, parsed.data.pin, { ...WRONG_PIN, code: 'PIN_INVALID' }))) return;
+      const grant = pinGrants.issue(req.auth!.userId, req.auth!.sessionId);
+      sendGrantHeaders(res, grant);
+      res.json({ success: true, data: { verified: true, token: grant.token, expiresAt: grant.expiresAt } });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
+    }
+  };
+  router.post('/pin/verify', adminGuard, verifyPin);
+  router.post('/verify-pin', adminGuard, verifyPin);
+
+  /**
+   * POST /admin/pin/setup — PIN이 없을 때만 새로 정한다 (서버 셸의 관리자 재설정 명령으로 PIN을 지운 뒤).
+   * 이미 PIN이 있으면 409 — 바꾸기는 /admin/change-pin (지금 PIN 필요).
+   */
+  router.post('/pin/setup', adminGuard, async (req, res) => {
+    const parsed = SetupPinBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: parsed.error.flatten() });
+      return;
+    }
+    try {
+      const easy = await findEasyNewPin(parsed.data.newPin);
+      if (easy) {
+        res.status(400).json({ success: false, code: 'EASY_PIN', error: easy });
+        return;
+      }
+      if (await services.adminPin.hasPin()) {
+        res.status(409).json({ success: false, code: 'PIN_ALREADY_SET', error: '이미 PIN이 있습니다. 보안 탭에서 바꾸세요.' });
+        return;
+      }
+      await services.adminPin.setPin(parsed.data.newPin);
+      pinGrants.revokeAll();
+      const grant = pinGrants.issue(req.auth!.userId, req.auth!.sessionId);
+      sendGrantHeaders(res, grant);
+      await audit.recordFor(req, { action: 'admin.pin.setup' });
+      res.json({ success: true, data: { verified: true, token: grant.token, expiresAt: grant.expiresAt } });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
+    }
+  });
+
+  // ── 보안 탭: 가입·로그인 방식 (5부 F5 ①, 결정 #28) ───────────────────
+
+  const securityOverview = async (userId: string) => {
+    const policy = await services.authPolicy.get();
+    return {
+      policy,
+      methods: loginMethods(policy),
+      // 메일 보내기(SMTP)가 아직 없어 스스로 가입하면 메일 확인 없이 바로 만들어진다
+      emailVerificationAvailable: false,
+      // 2단계 인증 요구를 켜려면 켜는 관리자 본인이 먼저 TOTP를 등록해야 한다
+      selfTotpEnabled: await services.userAuth.hasVerifiedTotp(userId),
+      activeWhitelistRules: (await services.whitelist.listRules()).filter((r) => r.enabled).length,
+    };
+  };
+
+  /** GET /admin/security — 보안 탭 값 */
+  router.get('/security', adminGuard, async (req, res) => {
+    try {
+      res.json({ success: true, data: await securityOverview(req.auth!.userId) });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
+    }
+  });
+
+  /**
+   * PUT /admin/security — 보안 탭 저장 (관리자 + PIN 확인)
+   * - 마지막 로그인 방법은 끌 수 없다 (LAST_LOGIN_METHOD)
+   * - 2단계 인증 요구는 켜는 관리자 본인이 TOTP를 등록했을 때만 켤 수 있다 (MFA_SELF_REQUIRED)
+   */
+  router.put('/security', adminGuard, async (req, res) => {
+    const parsed = AuthPolicyPatchSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ success: false, code: 'INVALID_INPUT', error: '보안 설정 값을 확인하세요.' });
+      return;
+    }
+    try {
+      const before = await services.authPolicy.get();
+      const next = await services.authPolicy.preview(parsed.data);
+      // 값 검사를 PIN보다 먼저 — 막힐 요청에 PIN을 묻지 않게
+      if (!hasUsableLoginMethod(next)) {
+        res.status(400).json({
+          success: false,
+          code: 'LAST_LOGIN_METHOD',
+          error: LAST_LOGIN_METHOD_MESSAGE,
+          errorEn: LAST_LOGIN_METHOD_MESSAGE_EN,
+        });
+        return;
+      }
+      if (next.requireMfa && !before.requireMfa && !(await services.userAuth.hasVerifiedTotp(req.auth!.userId))) {
+        res.status(400).json({ success: false, code: 'MFA_SELF_REQUIRED', error: MFA_SELF_REQUIRED_MESSAGE });
+        return;
+      }
+      if (!(await pinStepUp(services, req, res))) return;
+      await services.authPolicy.save(next);
+      await audit.recordFor(req, { action: 'admin.security.update', detail: describePolicyChange(before, next) });
+      res.json({ success: true, data: await securityOverview(req.auth!.userId) });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }
@@ -454,9 +599,9 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       return;
     }
 
-    // PIN 검증 (시도 제한)
+    // PIN 확인 (증표 또는 본문 pin, 시도 제한)
     try {
-      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
+      if (!(await pinStepUp(services, req, res))) return;
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
       return;
@@ -481,6 +626,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       });
 
       // lock + config 삭제 → Setup 모드로 복귀
+      pinGrants.revokeAll();
       clearInstalled();
       clearConfig();
 
@@ -519,9 +665,9 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       return;
     }
 
-    // PIN 검증 (시도 제한)
+    // PIN 확인 (증표 또는 본문 pin, 시도 제한)
     try {
-      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
+      if (!(await pinStepUp(services, req, res))) return;
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
       return;
@@ -564,7 +710,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     token: z.string().optional(),
   });
 
-  router.put('/tunnel/config', adminGuard, async (req, res) => {
+  // 터널 토큰·설정과 시작(바깥에 공개)은 PIN 확인 — 멈추기는 PIN 없이
+  router.put('/tunnel/config', adminGuard, pinGuard, async (req, res) => {
     const parsed = TunnelConfigBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
@@ -580,7 +727,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   });
 
   /** POST /admin/tunnel/start */
-  router.post('/tunnel/start', adminGuard, async (req, res) => {
+  router.post('/tunnel/start', adminGuard, pinGuard, async (req, res) => {
     try {
       const { url } = await tunnelManager.start();
       await audit.recordFor(req, { action: 'admin.tunnel.start', target: url ? `url:${url}` : null });

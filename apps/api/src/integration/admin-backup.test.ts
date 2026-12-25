@@ -148,8 +148,15 @@ describe('관리자 백업 API', () => {
     expect(o.list.some((x) => x.sidecar?.trigger === 'pre-restore')).toBe(true);
     expect(await login(s.url, 'after@example.test', 'fake-password-7')).toBeNull();
 
-    // 받기
-    const dl = await fetch(`${s.url}/admin/backups/${name}/download`, { headers: { Authorization: `Bearer ${adminToken}` } });
+    // 받기 — PIN 확인 증표가 필요하다 (GET이라 본문 PIN 대신 /admin/pin/verify로 받은 증표를 헤더에)
+    const noPin = await fetch(`${s.url}/admin/backups/${name}/download`, { headers: { Authorization: `Bearer ${adminToken}` } });
+    expect(noPin.status).toBe(403);
+    expect(noPin.headers.get('x-admin-pin')).toBe('required');
+    const grant = await sendJson(s.url, 'POST', '/admin/pin/verify', { pin: ADMIN.pin }, { token: adminToken });
+    const pinToken = (grant.body.data as { token: string }).token;
+    const dl = await fetch(`${s.url}/admin/backups/${name}/download`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Admin-Pin-Token': pinToken },
+    });
     expect(dl.status).toBe(200);
     expect(Buffer.from(await dl.arrayBuffer()).length).toBe(fs.statSync(file).size);
 

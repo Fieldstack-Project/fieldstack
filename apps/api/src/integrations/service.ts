@@ -132,6 +132,11 @@ export class IntegrationService {
     this.defs.delete(id);
   }
 
+  /** 이 연동이 API 키를 쓰는지 (안 쓰면 키 넣기·지우기를 PIN 확인 전에 거절) */
+  public usesKey(id: string): boolean {
+    return this.def(id).keyMode !== 'none';
+  }
+
   public has(id: string): boolean {
     return this.defs.has(id);
   }

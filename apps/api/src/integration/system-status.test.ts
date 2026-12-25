@@ -162,9 +162,9 @@ describe('관리 상태 화면', () => {
   it('관리자는 한 화면에서 버전·실행 환경·데이터 폴더·DB·모듈 실패 이유·외부 API를 본다 — 비밀값은 응답·로그에 없음', async () => {
     const services = s.runtime.appServices!;
     // 비밀값 넣기: 터널 토큰, 키가 필요한 시험용 연동
-    expect((await sendJson(s.url, 'PUT', '/admin/tunnel/config', { mode: 'named', token: FAKE_TUNNEL }, { token: adminToken })).status).toBe(200);
+    expect((await sendJson(s.url, 'PUT', '/admin/tunnel/config', { mode: 'named', token: FAKE_TUNNEL, pin: ADMIN.pin }, { token: adminToken })).status).toBe(200);
     services.integrations.register({ id: 'keyed', name: '시험용 키 API', description: '시험', usedBy: '시험', keyMode: 'required' });
-    const putKey = await sendJson(s.url, 'PUT', '/admin/integrations/keyed/key', { key: FAKE_API_KEY }, { token: adminToken });
+    const putKey = await sendJson(s.url, 'PUT', '/admin/integrations/keyed/key', { key: FAKE_API_KEY, pin: ADMIN.pin }, { token: adminToken });
     expect(putKey.status).toBe(200);
     expect(putKey.body.data).toMatchObject({ key: { set: true, hint: '••••5678' } });
 

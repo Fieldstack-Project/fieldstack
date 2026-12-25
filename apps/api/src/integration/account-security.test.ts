@@ -221,20 +221,20 @@ describe('감사 로그 API (PGlite)', () => {
     expect((await sendJson(s.url, 'POST', '/auth/login', { email: 'ghost@example.test', password: 'wrong-password' })).status).toBe(401);
     expect((await sendJson(s.url, 'POST', '/admin/verify-pin', { pin: '0000' }, { token: adminToken })).status).toBe(403);
     expect((await sendJson(s.url, 'POST', '/admin/verify-pin', { pin: ADMIN.pin }, { token: adminToken })).status).toBe(200);
-    expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isAdmin: true }, { token: adminToken })).status).toBe(200);
+    expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isAdmin: true, pin: ADMIN.pin }, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isActive: false }, { token: adminToken })).status).toBe(200);
     // 비활성 관리자를 일반 사용자로 내리기 — 활성 관리자 수에 들지 않으므로 "마지막 관리자" 검사에 걸리지 않아야 한다
-    expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isAdmin: false }, { token: adminToken })).status).toBe(200);
+    expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isAdmin: false, pin: ADMIN.pin }, { token: adminToken })).status).toBe(200);
     const rule = await sendJson(s.url, 'POST', '/admin/whitelist', { type: 'domain', value: 'example.test' }, { token: adminToken });
     const ruleId = (rule.body.data as { rule: { id: string } }).rule.id;
     expect((await sendJson(s.url, 'PATCH', `/admin/whitelist/${ruleId}`, { enabled: false }, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'DELETE', `/admin/whitelist/${ruleId}`, {}, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'POST', '/admin/change-pin', { currentPin: ADMIN.pin, newPin: '9012' }, { token: adminToken })).status).toBe(200);
     s.runtime.appServices!.integrations.register({ id: 'keyed', name: '시험용 키 API', description: '시험', usedBy: '시험', keyMode: 'required' });
-    expect((await sendJson(s.url, 'PUT', '/admin/integrations/keyed/key', { key: 'fake-integration-key-123' }, { token: adminToken })).status).toBe(200);
-    expect((await sendJson(s.url, 'DELETE', '/admin/integrations/keyed/key', {}, { token: adminToken })).status).toBe(200);
+    expect((await sendJson(s.url, 'PUT', '/admin/integrations/keyed/key', { key: 'fake-integration-key-123', pin: '9012' }, { token: adminToken })).status).toBe(200);
+    expect((await sendJson(s.url, 'DELETE', '/admin/integrations/keyed/key', { pin: '9012' }, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'PATCH', '/core/share/settings', { enabled: true }, { token: adminToken })).status).toBe(200);
-    expect((await sendJson(s.url, 'PUT', '/admin/tunnel/config', { mode: 'named', token: 'fake-tunnel-token-xyz' }, { token: adminToken })).status).toBe(200);
+    expect((await sendJson(s.url, 'PUT', '/admin/tunnel/config', { mode: 'named', token: 'fake-tunnel-token-xyz', pin: '9012' }, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'DELETE', `/admin/users/${userId}`, { pin: '9012' }, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'POST', '/admin/partial-reset', { pin: '9012' }, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'POST', '/auth/logout', {}, { token: memberToken })).status).toBe(401); // 지운 사용자는 바로 막힘
@@ -345,16 +345,20 @@ describe('비활성 사용자·토큰 발급 권한·마지막 관리자 (PGlite
     expect(JSON.stringify(noLogin.body)).not.toContain('adminToken');
     // 관리자가 아닌 로그인
     expect((await issue({ userId, adminPin: ADMIN.pin }, memberToken)).status).toBe(403);
-    // 관리자 로그인 + 틀린 PIN
-    expect((await issue({ userId, adminPin: '0000' }, adminToken)).status).toBe(401);
+    // 관리자 로그인 + 틀린 PIN (관리자 PIN 확인은 어디서든 403 PIN_INVALID — 5부 F5 ④에서 하나로 맞춤)
+    const wrongPin = await issue({ userId, adminPin: '0000' }, adminToken);
+    expect(wrongPin.status).toBe(403);
+    expect(wrongPin.body).toMatchObject({ code: 'PIN_INVALID' });
     // 관리자 로그인 + PIN
     const ok = await issue({ userId, adminPin: ADMIN.pin }, adminToken);
     expect(ok.status).toBe(200);
     expect(typeof (ok.body.data as { adminToken: string }).adminToken).toBe('string');
 
-    // 관리 화면 재발급(POST /admin/users/:id/invite): PIN 없음 400, 틀림 403, 맞음 200
+    // 관리 화면 재발급(POST /admin/users/:id/invite): PIN 없음 403 PIN_REQUIRED(화면은 PIN 창), 틀림 403, 맞음 200
     const reissue = (body: unknown) => sendJson(s.url, 'POST', `/admin/users/${userId}/invite`, body, { token: adminToken });
-    expect((await reissue({})).status).toBe(400);
+    const none = await reissue({});
+    expect(none.status).toBe(403);
+    expect(none.body).toMatchObject({ code: 'PIN_REQUIRED' });
     expect((await reissue({ pin: '0000' })).status).toBe(403);
     const r = await reissue({ pin: ADMIN.pin });
     expect(r.status).toBe(200);
@@ -372,12 +376,12 @@ describe('비활성 사용자·토큰 발급 권한·마지막 관리자 (PGlite
     const userId = await createMember(adminToken);
     const patch = (body: unknown) => sendJson(s.url, 'PATCH', `/admin/users/${userId}`, body, { token: adminToken });
 
-    expect((await patch({ isAdmin: true })).status).toBe(200);
+    expect((await patch({ isAdmin: true, pin: ADMIN.pin })).status).toBe(200);
     expect((await patch({ isActive: false })).status).toBe(200);
     // 활성 관리자는 요청한 관리자 1명뿐이지만, 대상은 비활성이라 수가 줄지 않는다
-    const demote = await patch({ isAdmin: false });
+    const demote = await patch({ isAdmin: false, pin: ADMIN.pin });
     expect(demote.status, JSON.stringify(demote.body)).toBe(200);
-    expect((await patch({ isAdmin: true })).status).toBe(200);
+    expect((await patch({ isAdmin: true, pin: ADMIN.pin })).status).toBe(200);
     const del = await sendJson(s.url, 'DELETE', `/admin/users/${userId}`, { pin: ADMIN.pin }, { token: adminToken });
     expect(del.status, JSON.stringify(del.body)).toBe(200);
 

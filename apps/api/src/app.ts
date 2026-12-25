@@ -50,6 +50,9 @@ import { createPublicRouter } from './routes/public';
 import { createSetupRouter, type SetupRouterDeps } from './routes/setup';
 import { createShareRouter } from './routes/share';
 import { AttemptLimiter } from './security/attempt-limiter';
+import { AuthPolicyService } from './security/auth-policy';
+import { createMfaGate } from './security/mfa-gate';
+import { PinGrantStore } from './security/pin-step-up';
 import { StorageMoveService } from './storage/move';
 import { StorageService } from './storage/service';
 
@@ -96,6 +99,10 @@ export interface AppServices {
   prefs: { get(userId: string): Promise<{ timezone: string | null; currency: string | null }> };
   // 감사 로그 (5부 F4) — 로그인·계정·관리자 동작. 비밀값은 넣지 않는다.
   audit: AuditLogService;
+  // 관리자 PIN 확인 증표 (5부 F5 ④) — PIN을 맞히면 5분, 사용자·세션에 묶임. 서버 메모리에만.
+  pinGrants: PinGrantStore;
+  // 가입·로그인 방식 (보안 탭, 5부 F5 ①) — system_settings의 auth.* 키
+  authPolicy: AuthPolicyService;
 }
 
 export interface InitServicesOptions {
@@ -204,6 +211,8 @@ export function createAppWithPublicRouter(
   const app = createBaseApp(opts.status ?? READY_STATUS);
   mountSetupClosed(app);
 
+  // 2단계 인증 요구가 켜져 있으면 TOTP를 등록하지 않은 사용자는 등록·로그아웃만 (모든 API 앞에서)
+  app.use(createMfaGate(services));
   app.use('/auth', createAuthRouter(services));
   app.use('/core/share', createShareRouter(services));
   app.use('/core/notifications', createNotificationsRouter(services));
@@ -378,5 +387,8 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
     },
   };
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit };
+  const pinGrants = new PinGrantStore();
+  const authPolicy = new AuthPolicyService(settings);
+
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit, pinGrants, authPolicy };
 }

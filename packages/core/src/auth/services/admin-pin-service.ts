@@ -34,6 +34,17 @@ export class AdminPinServiceImpl implements AdminPinService {
     return bcrypt.compare(rawPin, row.pin_hash);
   }
 
+  /** PIN을 정해 두었는지 (Mode 1 재설정으로 지웠으면 false — 다음에 관리자가 새로 정한다) */
+  public async hasPin(): Promise<boolean> {
+    const rows = await this.db.query<{ id: number }>('SELECT id FROM admin_pin WHERE id = 1');
+    return rows.length > 0;
+  }
+
+  /** PIN 지우기 — 서버 셸의 관리자 재설정 명령(Mode 1)만 쓴다. 지운 뒤에는 관리자가 화면에서 새로 정한다. */
+  public async clearPin(): Promise<void> {
+    await this.db.query('DELETE FROM admin_pin WHERE id = 1');
+  }
+
   public async rotatePin(currentPin: string, nextPin: string): Promise<void> {
     const valid = await this.verifyPin(currentPin);
     if (!valid) throw new Error('Current PIN is incorrect');

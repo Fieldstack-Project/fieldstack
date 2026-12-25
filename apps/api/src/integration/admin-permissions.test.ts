@@ -103,7 +103,7 @@ describe('관리자 API 권한', () => {
 
 describe('터널 설정 토큰 가림', () => {
   it('조회는 토큰 대신 hasToken만 주고, 토큰 없이 저장하면 기존 토큰을 지키며, 파일은 데이터 루트에', async () => {
-    const put = await call('PUT', '/admin/tunnel/config', { mode: 'named', token: 'fake-tunnel-token-123' }, adminToken);
+    const put = await call('PUT', '/admin/tunnel/config', { mode: 'named', token: 'fake-tunnel-token-123', pin: ADMIN.pin }, adminToken);
     expect(put.status).toBe(200);
     expect(JSON.stringify(put.body)).not.toContain('fake-tunnel-token-123');
 
@@ -112,8 +112,8 @@ describe('터널 설정 토큰 가림', () => {
     expect(JSON.stringify(got.body)).not.toContain('fake-tunnel-token-123');
 
     // 화면이 모드만 바꿔 저장 (토큰 칸 비움) → 저장된 토큰 유지
-    await call('PUT', '/admin/tunnel/config', { mode: 'quick', token: '' }, adminToken);
-    await call('PUT', '/admin/tunnel/config', { mode: 'named' }, adminToken);
+    await call('PUT', '/admin/tunnel/config', { mode: 'quick', token: '', pin: ADMIN.pin }, adminToken);
+    await call('PUT', '/admin/tunnel/config', { mode: 'named', pin: ADMIN.pin }, adminToken);
     const file = path.join(h.dataDir, 'tunnel.config.json');
     const saved = JSON.parse(fs.readFileSync(file, 'utf-8')) as { mode: string; token: string };
     expect(saved).toEqual({ mode: 'named', token: 'fake-tunnel-token-123' });

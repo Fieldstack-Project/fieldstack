@@ -8,6 +8,7 @@ import { checkCurrentDataDir } from '../config/data-dir-check';
 import { MAX_KEY_LENGTH } from '../integrations/service';
 import { log } from '../middleware/logger';
 import { resolveModulesDir } from '../modules-dir';
+import { pinStepUp } from '../security/pin-step-up';
 import { buildSystemStatus, type RuntimeInfoSource } from '../system-status';
 
 // ── 관리 상태 화면 · 외부 API 연동 (관리자만) ───────────────────
@@ -130,6 +131,9 @@ export function createAdminSystemRouter(
         res.status(400).json({ success: false, error: `키는 1~${MAX_KEY_LENGTH}자여야 합니다.` });
         return;
       }
+      // 연동 키 넣기는 PIN 확인 (키를 쓰지 않는 연동이면 PIN을 묻기 전에 거절)
+      if (!services.integrations.usesKey(id)) throw new Error('이 연동은 API 키를 쓰지 않습니다.');
+      if (!(await pinStepUp(services, req, res))) return;
       await services.integrations.setKey(id, parsed.data.key);
       // 키 값은 남기지 않는다
       await services.audit.recordFor(req, { action: 'admin.integration.key_set', target: `integration:${id}` });
@@ -141,6 +145,8 @@ export function createAdminSystemRouter(
     '/integrations/:id/key',
     adminGuard,
     withId(async (id, req, res) => {
+      if (!services.integrations.usesKey(id)) throw new Error('이 연동은 API 키를 쓰지 않습니다.');
+      if (!(await pinStepUp(services, req, res))) return;
       await services.integrations.setKey(id, null);
       await services.audit.recordFor(req, { action: 'admin.integration.key_remove', target: `integration:${id}` });
       res.json({ success: true, data: await services.integrations.status(id) });

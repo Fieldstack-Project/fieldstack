@@ -50,7 +50,7 @@ export async function checkAdminPin(
   req: Request,
   res: Response,
   pin: string,
-  wrong: { status: number; error: string },
+  wrong: { status: number; error: string; code?: string },
 ): Promise<boolean> {
   const outcome = await deps.attempts.run('admin_pin', requestIp(req), ADMIN_PIN_TARGET, async () =>
     (await deps.adminPin.verifyPin(pin)) ? { kind: 'success', value: true } : { kind: 'failure' },
@@ -71,6 +71,7 @@ export async function checkAdminPin(
     sendLocked(res, outcome.lockedForSeconds);
     return false;
   }
-  res.status(wrong.status).json({ success: false, error: wrong.error });
+  res.setHeader('x-admin-pin', 'invalid');
+  res.status(wrong.status).json({ success: false, ...(wrong.code ? { code: wrong.code } : {}), error: wrong.error });
   return false;
 }

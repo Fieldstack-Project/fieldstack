@@ -8,7 +8,8 @@ import { BackupBusyError } from '../backup/manager';
 import { planSummaryJson, RestoreError } from '../backup/restore';
 import { BackupError } from '../backup/service';
 import { log } from '../middleware/logger';
-import { checkAdminPin, PinInputSchema } from '../security/admin-pin';
+import { PinInputSchema } from '../security/admin-pin';
+import { pinStepUp } from '../security/pin-step-up';
 
 // ── 백업·복원 (관리자만) ───────────────────────────────────────
 //
@@ -16,8 +17,11 @@ import { checkAdminPin, PinInputSchema } from '../security/admin-pin';
 // POST /admin/backups                    지금 백업 (뒤에서 시작 → 202, 화면이 GET으로 진행을 봄)
 // PUT  /admin/backups/settings           { schedule:{enabled,cron,timezone}, retention:{keepLast,maxAgeDays}, includeSecretKey }
 // POST /admin/backups/:name/preview      { attachments: auto|original|local } — 아무것도 바꾸지 않음
-// POST /admin/backups/:name/restore      { attachments, pin, confirm: <백업 이름> } — 복원 전 자동 백업 → 앱을 잠깐 멈추고 복원 → 다시 시작
+// POST /admin/backups/:name/restore      { attachments, pin?, confirm: <백업 이름> } — 복원 전 자동 백업 → 앱을 잠깐 멈추고 복원 → 다시 시작
 // GET  /admin/backups/:name/download     묶음 파일 받기 (다른 환경으로 옮길 때)
+//
+// 관리자 PIN 확인(5분짜리 증표 X-Admin-Pin-Token 또는 본문 pin — security/pin-step-up.ts)이 필요한 것:
+//   복원, 내려받기, 백업에 secret.key 넣기로 바꾸기
 
 const NameParam = z.string().regex(/^fieldstack-backup-\d{8}-\d{6}-[0-9a-f]{4}\.tar\.gz$/);
 const Attachments = z.enum(['auto', 'original', 'local']).default('auto');
@@ -27,7 +31,7 @@ const SettingsBody = z.object({
   includeSecretKey: z.boolean(),
 });
 const PreviewBody = z.object({ attachments: Attachments });
-const RestoreBody = z.object({ attachments: Attachments, pin: PinInputSchema, confirm: z.string() });
+const RestoreBody = z.object({ attachments: Attachments, pin: PinInputSchema.optional(), confirm: z.string() });
 
 function sendError(res: Response, err: unknown, what: string): void {
   if (err instanceof BackupBusyError) {
@@ -95,6 +99,8 @@ export function createAdminBackupRouter(services: AppServices, adminGuard: Reque
       res.status(400).json({ success: false, code: 'BACKUP_INVALID', error: `입력을 확인하세요: ${[...new Set(parsed.error.issues.map((i) => i.path.join('.')))].join(', ')}` });
       return;
     }
+    // 백업에 secret.key(외부 API 키·S3 키를 푸는 열쇠)를 넣기로 바꾸는 것은 PIN 확인
+    if (parsed.data.includeSecretKey && !backups.settings().includeSecretKey && !(await pinStepUp(services, req, res))) return;
     backups.updateSettings(parsed.data);
     const s = parsed.data;
     await audit.recordFor(req, {
@@ -126,7 +132,7 @@ export function createAdminBackupRouter(services: AppServices, adminGuard: Reque
       res.status(400).json({ success: false, code: 'RESTORE_CONFIRM', error: '확인 칸에 백업 파일 이름을 그대로 넣으세요.' });
       return;
     }
-    if (!(await checkAdminPin(services, req, res, body.data.pin, { status: 403, error: 'PIN이 올바르지 않습니다.' }))) return;
+    if (!(await pinStepUp(services, req, res))) return;
     // 결과는 백업 기록에서 감사 로그로 옮겨진다 (backup.restore — 복원 뒤 앱이 다시 시작할 때도 채움)
     const { plan, done } = await backups.startRestore(name.data, body.data.attachments, await who(req));
     if (plan.blocked) {
@@ -152,6 +158,8 @@ export function createAdminBackupRouter(services: AppServices, adminGuard: Reque
       res.status(404).json({ success: false, code: 'RESTORE_NOT_FOUND', error: '백업 파일을 찾지 못했습니다.' });
       return;
     }
+    // 백업 묶음에는 모든 데이터가 들어 있다 → PIN 확인 (증표 헤더)
+    if (!(await pinStepUp(services, req, res))) return;
     await audit.recordFor(req, { action: 'backup.download', target: `backup:${name.data}` });
     const st = fs.statSync(file);
     res.setHeader('Content-Type', 'application/gzip');

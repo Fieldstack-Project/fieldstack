@@ -97,7 +97,7 @@ describe('저장소 관리 API', () => {
       s.url,
       'POST',
       '/admin/storage/backends',
-      { kind: 's3', name: '시험 S3', endpoint: 'http://127.0.0.1:9', bucket: 'fs-test', region: 'us-east-1', pathStyle: true, accessKeyId: FAKE_ACCESS, secretAccessKey: FAKE_SECRET },
+      { kind: 's3', name: '시험 S3', endpoint: 'http://127.0.0.1:9', bucket: 'fs-test', region: 'us-east-1', pathStyle: true, accessKeyId: FAKE_ACCESS, secretAccessKey: FAKE_SECRET, pin: ADMIN.pin },
       auth,
     );
     expect(s3.status).toBe(201);
@@ -140,7 +140,7 @@ describe('저장소 관리 API', () => {
     expect(retest.body.data!['test']).toMatchObject({ ok: true });
 
     // 쓰는 중인 저장소는 지우지 못함
-    expect((await sendJson(s.url, 'DELETE', `/admin/storage/backends/${nasId}`, {}, auth)).status).toBe(409);
+    expect((await sendJson(s.url, 'DELETE', `/admin/storage/backends/${nasId}`, { pin: ADMIN.pin }, auth)).status).toBe(409);
 
     // 옮기기 실행 (옮길 파일 없음) → 끝남
     const start = await sendJson(s.url, 'POST', '/admin/storage/moves', { from: 'local', to: nasId }, auth);
