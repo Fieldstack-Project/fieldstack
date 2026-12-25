@@ -152,8 +152,36 @@ describe('알림함 API', () => {
     const saved = await sendJson(s.url, 'PATCH', '/core/users/me/settings', { language: 'ko', timezone: 'Asia/Seoul', currency: 'USD', theme: 'light' }, { token: userToken });
     expect(saved.status).toBe(200);
     const after = await getJson(s.url, '/core/users/me/settings', userToken);
-    expect(after.body.data).toEqual({ language: 'ko', timezone: 'Asia/Seoul', currency: 'USD', theme: 'light', startupRoute: 'marketplace', saved: true });
+    expect(after.body.data).toEqual({ language: 'ko', timezone: 'Asia/Seoul', currency: 'USD', theme: 'light', startupRoute: 'marketplace', languageSource: 'user', saved: true });
     // 다른 사람 설정은 그대로
     expect((await getJson(s.url, '/core/users/me/settings', adminToken)).body.data).toMatchObject({ currency: null, saved: false });
+  });
+
+  it('첫 로그인 언어 맞추기: 아직 정하지 않았을 때만 한 번, 본인이 고른 값은 덮어쓰지 않음', async () => {
+    const detect = (token: string, body: unknown, headers: Record<string, string> = {}) =>
+      sendJson(s.url, 'POST', '/core/users/me/settings/detect-language', body, { token, headers });
+
+    // 새 사용자: 아직 아무도 정하지 않음 → 브라우저 목록의 첫 지원 언어(ko-KR → ko)
+    expect((await getJson(s.url, '/core/users/me/settings', userToken)).body.data).toMatchObject({ language: 'en', languageSource: null });
+    const first = await detect(userToken, { candidates: ['fr-FR', 'ko-KR', 'en-US'] });
+    expect(first.status).toBe(200);
+    expect(first.body.data).toMatchObject({ language: 'ko', languageSource: 'auto', saved: false });
+    // 한 번 맞춘 뒤에는 다른 브라우저 언어가 와도 그대로
+    expect((await detect(userToken, { candidates: ['en-US'] })).body.data).toMatchObject({ language: 'ko', languageSource: 'auto' });
+    // 본인이 고르면 'user' — 그 뒤로도 그대로
+    await sendJson(s.url, 'PATCH', '/core/users/me/settings', { language: 'en' }, { token: userToken });
+    expect((await detect(userToken, { candidates: ['ko'] })).body.data).toMatchObject({ language: 'en', languageSource: 'user' });
+
+    // 목록이 없으면 Accept-Language, 지원 언어가 없으면 서버 기본값(en)
+    const services = s.runtime.appServices!;
+    await services.userAuth.createUser('second@example.test', USER.password, false, false);
+    await services.whitelist.addRule({ type: 'email', value: 'second@example.test', enabled: true });
+    const second = (await login(s.url, 'second@example.test', USER.password))!;
+    expect((await detect(second, {}, { 'Accept-Language': 'de-DE,ko;q=0.8,en;q=0.5' })).body.data).toMatchObject({ language: 'ko', languageSource: 'auto' });
+    await services.userAuth.createUser('third@example.test', USER.password, false, false);
+    await services.whitelist.addRule({ type: 'email', value: 'third@example.test', enabled: true });
+    const third = (await login(s.url, 'third@example.test', USER.password))!;
+    expect((await detect(third, { candidates: ['ja-JP', 'zh'] })).body.data).toMatchObject({ language: 'en', languageSource: 'auto' });
+    expect((await detect(third, { candidates: 'ko' })).status).toBe(400);
   });
 });

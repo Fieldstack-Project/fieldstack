@@ -11,6 +11,10 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 // 시간대·통화는 예전에 저장한 곳이 없어 옮길 값이 없다 (시간대는 NULL = 기기 시간대 그대로).
 
 export const LANGUAGES = ['ko', 'en'] as const;
+/** 서버 기본 언어 — users.language 열의 기본값과 같다 (브라우저 언어가 지원 언어가 아닐 때) */
+export const DEFAULT_LANGUAGE: (typeof LANGUAGES)[number] = 'en';
+/** 언어를 누가 정했는지: null=아직, auto=첫 로그인 때 브라우저 언어로, user=본인이 고름 */
+export const LANGUAGE_SOURCES = ['auto', 'user'] as const;
 export const THEMES = ['light', 'dark', 'system'] as const;
 export const STARTUP_ROUTES = ['home', 'marketplace'] as const;
 /** 표시 통화 — 구독 모듈이 받는 통화와 같은 목록 */
@@ -22,6 +26,8 @@ export interface UserPrefs {
   currency: (typeof CURRENCIES)[number] | null;
   theme: (typeof THEMES)[number] | null;
   startupRoute: (typeof STARTUP_ROUTES)[number] | null;
+  /** 언어를 누가 정했는지 (null 이면 화면이 브라우저 언어로 한 번 맞춤 — detect-language) */
+  languageSource: (typeof LANGUAGE_SOURCES)[number] | null;
   /** 개인 설정을 서버에 저장한 적이 있는지 (false 면 화면이 예전 값을 한 번 옮김) */
   saved: boolean;
 }
@@ -53,6 +59,46 @@ export const PrefsPatch = z
 export type PrefsPatchInput = z.infer<typeof PrefsPatch>;
 
 /** 예전 값 옮기기: 모르는 값은 버린다 (옮기기가 로그인을 막지 않게) */
+/** 첫 로그인 언어 맞추기: 브라우저가 주는 언어 목록 (navigator.languages) */
+export const LanguageDetect = z.object({
+  candidates: z.array(z.string().max(35)).max(20).optional(),
+});
+
+/** Accept-Language 헤더 → 언어 태그 목록 (q 값이 큰 순서, q=0 은 뺌) */
+export function parseAcceptLanguage(header: string | undefined): string[] {
+  if (!header) return [];
+  return header
+    .split(',')
+    .slice(0, 20)
+    .map((part, index) => {
+      const [tag = '', ...params] = part.trim().split(';');
+      const qParam = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+      const q = qParam ? Number(qParam.slice(2)) : 1;
+      return { tag: tag.trim(), q: Number.isFinite(q) ? q : 0, index };
+    })
+    .filter((x) => x.tag.length > 0 && x.tag !== '*' && x.q > 0)
+    .sort((a, b) => b.q - a.q || a.index - b.index)
+    .map((x) => x.tag);
+}
+
+/**
+ * 지원 언어 고르기: 브라우저 목록(navigator.languages) → Accept-Language → 서버 기본값 순서.
+ * 'ko-KR' 처럼 지역이 붙어도 앞부분(ko)으로 맞춘다.
+ */
+export function pickLanguage(
+  candidates: readonly string[] | undefined,
+  acceptLanguage: string | undefined,
+  fallback: (typeof LANGUAGES)[number] = DEFAULT_LANGUAGE,
+): (typeof LANGUAGES)[number] {
+  const list = [...(candidates ?? []), ...parseAcceptLanguage(acceptLanguage)];
+  for (const tag of list) {
+    const primary = tag.trim().toLowerCase().split(/[-_]/)[0] ?? '';
+    const hit = pick(LANGUAGES, primary);
+    if (hit) return hit;
+  }
+  return fallback;
+}
+
 export const PrefsMigrate = z.object({
   theme: z.string().optional(),
   startupRoute: z.string().optional(),
@@ -64,6 +110,7 @@ type Row = {
   currency: string | null;
   theme: string | null;
   startup_route: string | null;
+  language_source: string | null;
   prefs_updated_at: string | null;
 };
 
@@ -78,13 +125,14 @@ function toPrefs(r: Row | undefined): UserPrefs {
     currency: pick(CURRENCIES, r?.currency),
     theme: pick(THEMES, r?.theme),
     startupRoute: pick(STARTUP_ROUTES, r?.startup_route),
+    languageSource: pick(LANGUAGE_SOURCES, r?.language_source),
     saved: Boolean(r?.prefs_updated_at),
   };
 }
 
 export async function readPrefs(db: DbProvider, userId: string): Promise<UserPrefs> {
   const [row] = await db.query<Row>(
-    'SELECT language, timezone, currency, theme, startup_route, prefs_updated_at FROM users WHERE id = $1',
+    'SELECT language, timezone, currency, theme, startup_route, language_source, prefs_updated_at FROM users WHERE id = $1',
     [userId],
   );
   return toPrefs(row);
@@ -106,6 +154,8 @@ export async function writePrefs(db: DbProvider, userId: string, patch: PrefsPat
     params.push(patch[key]);
     sets.push(`${COLUMNS[key]} = $${params.length}`);
   }
+  // 본인이 언어를 고르면 그 뒤로는 저절로 바꾸지 않는다
+  if (patch.language !== undefined) sets.push(`language_source = 'user'`);
   const at = now.toISOString();
   params.push(at);
   sets.push(`prefs_updated_at = $${params.length}`);
@@ -113,6 +163,23 @@ export async function writePrefs(db: DbProvider, userId: string, patch: PrefsPat
   sets.push(`updated_at = $${params.length}`);
   params.push(userId);
   await db.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length}`, params);
+  return readPrefs(db, userId);
+}
+
+/**
+ * 첫 로그인 언어 맞추기: 아직 아무도 언어를 정하지 않았을 때(language_source IS NULL)만 한 번 바꾼다.
+ * 본인이 고른 값('user')이나 이미 맞춘 값('auto')은 그대로. 설정 저장 표시(prefs_updated_at)는 건드리지 않는다.
+ */
+export async function applyDetectedLanguage(
+  db: DbProvider,
+  userId: string,
+  language: (typeof LANGUAGES)[number],
+  now = new Date(),
+): Promise<UserPrefs> {
+  await db.query(
+    `UPDATE users SET language = $1, language_source = 'auto', updated_at = $2 WHERE id = $3 AND language_source IS NULL`,
+    [language, now.toISOString(), userId],
+  );
   return readPrefs(db, userId);
 }
 

@@ -23,6 +23,8 @@ const ALLOWED = new Set([
   'GET /auth/methods',
   // 언어·테마를 불러오는 개인 설정 읽기 (등록 화면도 사용자의 언어로 보이게)
   'GET /core/users/me/settings',
+  // 첫 로그인 언어 맞추기 (언어 열만 바꿈 — 등록 화면도 브라우저 언어로)
+  'POST /core/users/me/settings/detect-language',
 ]);
 
 export const MFA_SETUP_REQUIRED_ERROR =

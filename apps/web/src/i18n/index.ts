@@ -4,6 +4,7 @@ import { initReactI18next } from 'react-i18next';
 import ko from './locales/ko.json';
 import en from './locales/en.json';
 import { setDisplayPrefs } from '../lib/displayPrefs';
+import { browserLanguages, initialLanguage } from './detect';
 
 const savedLang = (() => {
   try { return localStorage.getItem('fs_language') ?? undefined; } catch { return undefined; }
@@ -12,7 +13,8 @@ const savedLang = (() => {
 i18n
   .use(initReactI18next)
   .init({
-    lng: savedLang ?? 'en',
+    // 이 기기에 고른 언어가 없으면 브라우저 언어 (지원하지 않으면 en). 여기서는 저장하지 않는다.
+    lng: initialLanguage(savedLang, browserLanguages()),
     fallbackLng: 'en',
     resources: {
       ko: { common: ko },

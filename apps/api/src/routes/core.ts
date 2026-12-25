@@ -8,7 +8,16 @@ import { requireAdmin } from '../middleware/require-admin';
 import { requireAuth } from '../middleware/require-auth';
 import { ModuleRegistry, reloadModules } from '../module-registry';
 import { resolveModulesDir } from '../modules-dir';
-import { migrateLocalPrefs, PrefsMigrate, PrefsPatch, readPrefs, writePrefs } from '../user-prefs';
+import {
+  applyDetectedLanguage,
+  LanguageDetect,
+  migrateLocalPrefs,
+  pickLanguage,
+  PrefsMigrate,
+  PrefsPatch,
+  readPrefs,
+  writePrefs,
+} from '../user-prefs';
 
 // 모듈 폴더: 빌드본은 dist/modules, 개발은 저장소 루트 modules/ (modules-dir.ts)
 const MODULES_DIR = resolveModulesDir();
@@ -254,6 +263,31 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
     }
     try {
       res.json({ success: true, data: await migrateLocalPrefs(services.db, req.auth!.userId, parsed.data) });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
+    }
+  });
+
+  /**
+   * POST /core/users/me/settings/detect-language — 첫 로그인 때 화면 언어를 브라우저 언어로 한 번 맞춤
+   * Body: { candidates?: navigator.languages }. 목록 → Accept-Language → 서버 기본값(en) 순서로 지원 언어를 고른다.
+   * 언어를 이미 정했으면(본인이 고름·이미 맞춤) 바꾸지 않고 지금 설정을 돌려준다.
+   */
+  router.post('/users/me/settings/detect-language', auth, async (req, res) => {
+    const parsed = LanguageDetect.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ success: false, code: 'INVALID', error: '언어 목록이 올바르지 않습니다.' });
+      return;
+    }
+    try {
+      const userId = req.auth!.userId;
+      const current = await readPrefs(services.db, userId);
+      if (current.languageSource !== null) {
+        res.json({ success: true, data: current });
+        return;
+      }
+      const language = pickLanguage(parsed.data.candidates, req.get('accept-language'));
+      res.json({ success: true, data: await applyDetectedLanguage(services.db, userId, language) });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }

@@ -161,7 +161,7 @@ export async function sendJson(
   method: string,
   pathname: string,
   body: unknown,
-  opts: { token?: string; setupCode?: string } = {},
+  opts: { token?: string; setupCode?: string; headers?: Record<string, string> } = {},
 ) {
   const res = await fetch(`${url}${pathname}`, {
     method,
@@ -169,6 +169,7 @@ export async function sendJson(
       'Content-Type': 'application/json',
       ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
       ...(opts.setupCode ? { 'x-setup-code': opts.setupCode } : {}),
+      ...opts.headers,
     },
     body: JSON.stringify(body),
   });

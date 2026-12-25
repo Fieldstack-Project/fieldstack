@@ -12,10 +12,12 @@ export interface ServerPrefs {
   currency: CurrencyCode | null;
   theme: ThemeSetting | null;
   startupRoute: StartupRoute | null;
+  /** 언어를 누가 정했는지: null=아직(첫 로그인 때 브라우저 언어로 맞춤), auto=맞춤, user=본인이 고름 */
+  languageSource?: "auto" | "user" | null;
   saved: boolean;
 }
 
-export type PrefsPatch = Partial<Omit<ServerPrefs, "saved">>;
+export type PrefsPatch = Partial<Omit<ServerPrefs, "saved" | "languageSource">>;
 
 interface Envelope<T> {
   success: boolean;
@@ -41,6 +43,18 @@ export function savePrefs(patch: PrefsPatch): Promise<ServerPrefs> {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
+  });
+}
+
+/**
+ * 첫 로그인 언어 맞추기: 서버가 아직 아무도 언어를 정하지 않았을 때만 이 브라우저 언어(목록 → Accept-Language →
+ * 서버 기본값)로 한 번 정한다. 본인이 고른 언어는 바꾸지 않는다.
+ */
+export function detectLanguage(candidates: string[]): Promise<ServerPrefs> {
+  return call<ServerPrefs>("/core/users/me/settings/detect-language", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ candidates: candidates.slice(0, 20) }),
   });
 }
 

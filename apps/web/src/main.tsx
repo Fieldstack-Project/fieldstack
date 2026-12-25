@@ -11,11 +11,12 @@ import {
 } from "./lib/apiFetch";
 import { clearDisplayPrefsCache, setDisplayPrefs } from "./lib/displayPrefs";
 import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
-import { fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
+import { detectLanguage, fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
 
 // i18n 초기화 — 다른 import보다 먼저 로드되어야 함
 import './i18n/index';
 import { changeLanguage } from './i18n/index';
+import { browserLanguages } from './i18n/detect';
 
 import "./styles/global.css";
 import "./styles/login.css";
@@ -316,27 +317,36 @@ function App() {
   };
 
   /**
-   * 로그인 직후·새로 고침 뒤: 서버 개인 설정을 불러온다. 서버에 저장한 적이 없으면(예전 버전 사용자)
-   * 이 브라우저에 남은 테마·첫 화면 값을 한 번 서버로 옮긴다. 실패해도 로그인은 그대로.
+   * 로그인 직후·새로 고침 뒤: 서버 개인 설정을 불러온다.
+   * - 개인 언어를 아직 아무도 정하지 않았으면(새 사용자·관리자가 만든 계정·초대 계정의 첫 로그인)
+   *   이 브라우저 언어로 한 번 맞춘다. 본인이 고른 언어는 바꾸지 않는다 (서버가 확인).
+   * - 서버에 저장한 적이 없으면(예전 버전 사용자) 이 브라우저에 남은 테마·첫 화면 값을 한 번 서버로 옮긴다.
+   * 맞추기·옮기기가 실패해도(예: 2단계 인증 등록 전) 불러온 설정은 그대로 쓴다. 실패해도 로그인은 그대로.
    */
   const loadServerPrefs = async (): Promise<ServerPrefs | null> => {
+    let next: ServerPrefs;
     try {
-      let next = await fetchPrefs();
-      if (!next.saved) {
-        let legacyTheme: string | undefined;
-        let legacyStartup: string | undefined;
-        try {
-          legacyTheme = localStorage.getItem("fs_theme") ?? undefined;
-          legacyStartup = localStorage.getItem(LS.startupRoute) ?? undefined;
-        } catch { /* ignore */ }
-        next = (await migrateLocalPrefs({ theme: legacyTheme, startupRoute: legacyStartup })).prefs;
-        try { localStorage.removeItem(LS.startupRoute); } catch { /* ignore */ }
-      }
-      await applyServerPrefs(next);
-      return next;
+      next = await fetchPrefs();
     } catch {
       return null;
     }
+    if (next.languageSource === null) {
+      try { next = await detectLanguage(browserLanguages()); } catch { /* ignore */ }
+    }
+    if (!next.saved) {
+      let legacyTheme: string | undefined;
+      let legacyStartup: string | undefined;
+      try {
+        legacyTheme = localStorage.getItem("fs_theme") ?? undefined;
+        legacyStartup = localStorage.getItem(LS.startupRoute) ?? undefined;
+      } catch { /* ignore */ }
+      try {
+        next = (await migrateLocalPrefs({ theme: legacyTheme, startupRoute: legacyStartup })).prefs;
+        try { localStorage.removeItem(LS.startupRoute); } catch { /* ignore */ }
+      } catch { /* ignore */ }
+    }
+    try { await applyServerPrefs(next); } catch { /* ignore */ }
+    return next;
   };
 
   // 안 읽은 알림 수 (메뉴 표시) — 로그인해 있는 동안 1분마다·화면을 다시 볼 때
