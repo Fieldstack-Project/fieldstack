@@ -22,6 +22,8 @@ function sha256(value: string): string {
  *   그래서 로그아웃·"다른 기기에서 로그아웃"·사용자 삭제로 세션 줄이 지워지면 이미 준 access 토큰도
  *   만료(15분)를 기다리지 않고 바로 막힌다.
  * - 리프레시로 토큰을 바꿔도 세션 id는 그대로다 (같은 기기). 예전 리프레시 토큰은 해시가 바뀌어 다시 쓸 수 없다.
+ * - access 확인·리프레시 모두 사용자의 `is_active`도 본다. 관리자가 비활성으로 바꾸면 세션을 지우지만,
+ *   지우는 사이에 들어온 요청이나 지우지 못한 경우에도 비활성 계정은 통하지 않는다.
  */
 export class JwtSessionManagerImpl implements JwtSessionManager {
   public constructor(
@@ -60,30 +62,36 @@ export class JwtSessionManagerImpl implements JwtSessionManager {
    */
   public async verifyAccessToken(token: string): Promise<JwtSessionPayload> {
     const decoded = jwt.verify(token, this.accessSecret) as JwtSessionPayload;
-    type Row = { id: string };
+    type Row = { id: string; is_active: boolean };
     let rows: Row[];
     try {
-      rows = await this.db.query<Row>('SELECT id FROM sessions WHERE id = $1 AND user_id = $2', [
-        decoded.sessionId,
-        decoded.userId,
-      ]);
+      rows = await this.db.query<Row>(
+        'SELECT s.id, u.is_active FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1 AND s.user_id = $2',
+        [decoded.sessionId, decoded.userId],
+      );
     } catch {
       return { userId: decoded.userId, sessionId: decoded.sessionId };
     }
     if (rows.length === 0) throw new Error('Session revoked');
+    if (!rows[0]!.is_active) throw new Error('Account is disabled');
     return { userId: decoded.userId, sessionId: decoded.sessionId };
   }
 
   public async rotateRefreshToken(refreshToken: string): Promise<SessionToken> {
     const oldHash = sha256(refreshToken);
 
-    type Row = { id: string; user_id: string; expires_at: string };
+    type Row = { id: string; user_id: string; expires_at: string; is_active: boolean };
     const [session] = await this.db.query<Row>(
-      'SELECT id, user_id, expires_at FROM sessions WHERE refresh_token_hash = $1',
+      'SELECT s.id, s.user_id, s.expires_at, u.is_active FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.refresh_token_hash = $1',
       [oldHash],
     );
     if (!session) throw new Error('Invalid refresh token');
     if (new Date(session.expires_at) < new Date()) throw new Error('Refresh token expired');
+    if (!session.is_active) {
+      // 비활성 계정의 남은 세션은 다시 쓸 수 없게 지운다
+      await this.db.query('DELETE FROM sessions WHERE id = $1', [session.id]);
+      throw new Error('Account is disabled');
+    }
 
     // 같은 세션 줄의 해시만 바꾼다. 예전 해시일 때만 바꾸므로 같은 리프레시 토큰을 동시에 두 번 써도 한 번만 통한다.
     const nextToken = crypto.randomBytes(48).toString('base64url');

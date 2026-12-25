@@ -147,6 +147,32 @@ describe.each(providers)('감사 로그·세션 — $name', ({ skip, open }) => 
     });
   }, 60_000);
 
+  it.skipIf(skip)('세션: 비활성 계정은 세션 줄이 남아 있어도 access 확인·리프레시가 막히고, 리프레시는 그 세션을 지운다', async () => {
+    await withDb(open, async (db) => {
+      const { JwtSessionManagerImpl } = await import('@fieldstack/core');
+      const jwt = new JwtSessionManagerImpl(db, 'test-access', 'test-refresh');
+      const s1 = '44444444-4444-4444-8444-444444444444';
+      const s2 = '55555555-5555-4555-8555-555555555555';
+      const a = await jwt.issueTokens({ userId: USER, sessionId: s1 });
+      const o = await jwt.issueTokens({ userId: OTHER, sessionId: s2 });
+
+      await db.query('UPDATE users SET is_active = $1 WHERE id = $2', [false, USER]);
+      await expect(jwt.verifyAccessToken(a.accessToken)).rejects.toThrow('Account is disabled');
+      expect(await jwt.verifyAccessToken(o.accessToken)).toEqual({ userId: OTHER, sessionId: s2 }); // 다른 사용자는 그대로
+
+      // 다시 켜면 (세션 줄이 남아 있으므로) 다시 통한다
+      await db.query('UPDATE users SET is_active = $1 WHERE id = $2', [true, USER]);
+      expect(await jwt.verifyAccessToken(a.accessToken)).toEqual({ userId: USER, sessionId: s1 });
+
+      // 비활성일 때 리프레시하면 막히고 그 세션은 지워진다 → 다시 켜도 그 토큰들은 못 씀
+      await db.query('UPDATE users SET is_active = $1 WHERE id = $2', [false, USER]);
+      await expect(jwt.rotateRefreshToken(a.refreshToken)).rejects.toThrow('Account is disabled');
+      await db.query('UPDATE users SET is_active = $1 WHERE id = $2', [true, USER]);
+      await expect(jwt.rotateRefreshToken(a.refreshToken)).rejects.toThrow('Invalid refresh token');
+      await expect(jwt.verifyAccessToken(a.accessToken)).rejects.toThrow('Session revoked');
+    });
+  }, 60_000);
+
   it.skipIf(skip)('남기기·최신순·페이지·거르기(동작·분류·사용자·기간·결과)', async () => {
     await withDb(open, async (db) => {
       let clock = new Date('2026-12-01T00:00:00.000Z');

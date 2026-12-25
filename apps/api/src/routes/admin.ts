@@ -201,7 +201,21 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       const target = await audit.userTarget(targetId);
       if (isActive !== undefined) {
         await services.userAuth.setUserActive(targetId, isActive);
-        await audit.recordFor(req, { action: 'admin.user.active', target, detail: isActive ? '켬' : '끔' });
+        // 비활성으로 바꾸면 그 사용자의 로그인(모든 기기)을 바로 끊는다.
+        // 세션 확인·리프레시도 is_active를 보므로, 이 줄이 실패해도 비활성 계정은 통하지 않는다.
+        const revoked = isActive ? 0 : await services.jwtManager.revokeUserSessions(targetId);
+        await audit.recordFor(req, {
+          action: 'admin.user.active',
+          target,
+          detail: isActive ? '켬' : `끔 (로그인 ${revoked}개 끊음)`,
+        });
+        if (revoked > 0) {
+          await audit.recordFor(req, {
+            action: 'account.sessions.revoke',
+            target,
+            detail: `관리자가 비활성으로 바꿈 — 모든 기기 ${revoked}개 끊음`,
+          });
+        }
       }
       if (isAdmin !== undefined) {
         await services.userAuth.setUserAdmin(targetId, isAdmin);

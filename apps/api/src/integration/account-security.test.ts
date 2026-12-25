@@ -289,6 +289,49 @@ describe('감사 로그 API (PGlite)', () => {
   }, 60_000);
 });
 
+describe('비활성 사용자 (PGlite)', () => {
+  beforeEach(async () => {
+    h = await createHarness();
+    s = await h.start();
+  });
+
+  it('비활성으로 바꾸면 그 사용자의 모든 기기 로그인이 바로 끊기고, 다시 로그인도 못 하며, 감사 로그에 남는다', async () => {
+    const adminToken = await install();
+    const userId = await createMember(adminToken);
+    const a = await loginFull(USER.email, USER.password);
+    const b = await loginFull(USER.email, USER.password);
+    expect(await alive(a.accessToken)).toBe(200);
+
+    expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isActive: false }, { token: adminToken })).status).toBe(200);
+    expect(await alive(a.accessToken)).toBe(401);
+    expect(await alive(b.accessToken)).toBe(401);
+    expect(await refresh(a.refreshToken)).toBe(401);
+    expect(await refresh(b.refreshToken)).toBe(401);
+    expect((await sendJson(s.url, 'POST', '/auth/login', { email: USER.email, password: USER.password })).status).toBe(401);
+    expect(await alive(adminToken)).toBe(200); // 관리자 자신은 그대로
+
+    const log = await auditList(adminToken, `?actor=${encodeURIComponent(ADMIN.email)}&category=users`);
+    expect(log.items.find((i) => i.action === 'admin.user.active')).toMatchObject({
+      target: `user:${userId} ${USER.email}`,
+      detail: '끔 (로그인 2개 끊음)',
+    });
+    const revoke = (await auditList(adminToken, '?action=account.sessions.revoke')).items[0];
+    expect(revoke).toMatchObject({ actorEmail: ADMIN.email, target: `user:${userId} ${USER.email}` });
+    expect(revoke?.detail).toContain('2개 끊음');
+
+    // 다시 켜면 새로 로그인할 수 있다 (예전 토큰은 끊긴 그대로)
+    expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isActive: true }, { token: adminToken })).status).toBe(200);
+    expect(await alive(a.accessToken)).toBe(401);
+    const c = await loginFull(USER.email, USER.password);
+    expect(await alive(c.accessToken)).toBe(200);
+
+    // 세션을 지우지 못했더라도(직접 DB에서 끈 경우) 요청마다의 확인이 is_active를 본다
+    await h.pg.query('UPDATE users SET is_active = false WHERE id = $1', [userId]);
+    expect(await alive(c.accessToken)).toBe(401);
+    expect(await refresh(c.refreshToken)).toBe(401);
+  }, 60_000);
+});
+
 describe('SQLite에서도 같은 흐름', () => {
   it('비밀번호 변경(다른 기기 끊기)·복구·감사 로그', async () => {
     h = await createHarness();
