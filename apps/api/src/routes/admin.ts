@@ -58,6 +58,11 @@ const DeleteUserBody = z.object({
   pin: PinInputSchema,
 });
 
+/** 초대·복구 토큰 재발급 — 있는 계정의 비밀번호를 새로 정할 수 있게 되므로 PIN을 다시 받는다 */
+const ReissueBody = z.object({
+  pin: PinInputSchema,
+});
+
 const WhitelistAddBody = z.object({
   type: z.enum(['email', 'domain']),
   value: z.string().min(1),
@@ -227,15 +232,21 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     }
   });
 
-  /** POST /admin/users/:id/invite — 초대/복구 토큰 재발급 */
+  /** POST /admin/users/:id/invite — 초대/복구 토큰 재발급 (PIN 재확인 필수) */
   router.post('/users/:id/invite', adminGuard, async (req, res) => {
     const idParse = UuidParam.safeParse(req.params['id']);
     if (!idParse.success) {
       res.status(400).json({ success: false, error: 'Invalid user id' });
       return;
     }
+    const parsed = ReissueBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: parsed.error.flatten() });
+      return;
+    }
 
     try {
+      if (!(await checkAdminPin(services, req, res, parsed.data.pin, WRONG_PIN))) return;
       const { adminToken } = await services.userAuth.issueRecoveryToken(idParse.data);
       await audit.recordFor(req, { action: 'admin.user.invite', target: await audit.userTarget(idParse.data), detail: '30분 유효' });
       res.json({ success: true, data: { inviteToken: adminToken, adminToken, expiresInMinutes: 30 } });

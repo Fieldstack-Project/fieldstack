@@ -162,7 +162,7 @@ describe('복구 토큰 — 모든 기기에서 로그아웃 (PGlite)', () => {
     const admin2 = await loginFull(ADMIN.email, ADMIN.password);
 
     const issue = async () => {
-      const r = await sendJson(s.url, 'POST', '/auth/password/recovery/issue', { userId, adminPin: ADMIN.pin });
+      const r = await sendJson(s.url, 'POST', '/auth/password/recovery/issue', { userId, adminPin: ADMIN.pin }, { token: adminToken });
       expect(r.status).toBe(200);
       return (r.body.data as { adminToken: string }).adminToken;
     };
@@ -289,7 +289,7 @@ describe('감사 로그 API (PGlite)', () => {
   }, 60_000);
 });
 
-describe('비활성 사용자 (PGlite)', () => {
+describe('비활성 사용자·토큰 발급 권한 (PGlite)', () => {
   beforeEach(async () => {
     h = await createHarness();
     s = await h.start();
@@ -330,6 +330,41 @@ describe('비활성 사용자 (PGlite)', () => {
     expect(await alive(c.accessToken)).toBe(401);
     expect(await refresh(c.refreshToken)).toBe(401);
   }, 60_000);
+
+  it('복구 토큰 발급은 관리자 로그인과 PIN이 둘 다 있어야 하고, 관리 화면의 재발급도 PIN을 받는다', async () => {
+    const adminToken = await install();
+    const userId = await createMember(adminToken);
+    const memberToken = (await loginFull(USER.email, USER.password)).accessToken;
+    const issue = (body: unknown, token?: string) =>
+      sendJson(s.url, 'POST', '/auth/password/recovery/issue', body, token ? { token } : {});
+
+    // PIN만으로는 안 됨 (로그인 화면 밖에서 PIN만 아는 사람)
+    const noLogin = await issue({ userId, adminPin: ADMIN.pin });
+    expect(noLogin.status).toBe(401);
+    expect(JSON.stringify(noLogin.body)).not.toContain('adminToken');
+    // 관리자가 아닌 로그인
+    expect((await issue({ userId, adminPin: ADMIN.pin }, memberToken)).status).toBe(403);
+    // 관리자 로그인 + 틀린 PIN
+    expect((await issue({ userId, adminPin: '0000' }, adminToken)).status).toBe(401);
+    // 관리자 로그인 + PIN
+    const ok = await issue({ userId, adminPin: ADMIN.pin }, adminToken);
+    expect(ok.status).toBe(200);
+    expect(typeof (ok.body.data as { adminToken: string }).adminToken).toBe('string');
+
+    // 관리 화면 재발급(POST /admin/users/:id/invite): PIN 없음 400, 틀림 403, 맞음 200
+    const reissue = (body: unknown) => sendJson(s.url, 'POST', `/admin/users/${userId}/invite`, body, { token: adminToken });
+    expect((await reissue({})).status).toBe(400);
+    expect((await reissue({ pin: '0000' })).status).toBe(403);
+    const r = await reissue({ pin: ADMIN.pin });
+    expect(r.status).toBe(200);
+    expect(typeof (r.body.data as { inviteToken: string }).inviteToken).toBe('string');
+    expect((await sendJson(s.url, 'POST', `/admin/users/${userId}/invite`, { pin: ADMIN.pin }, { token: memberToken })).status).toBe(403);
+
+    const pins = await auditList(adminToken, '?action=admin.pin.verify');
+    expect(pins.items.map((i) => i.result)).toEqual(['success', 'failure', 'success', 'failure']);
+    expect((await auditList(adminToken, '?action=account.recovery.issue')).total).toBe(1);
+    expect((await auditList(adminToken, '?action=admin.user.invite')).total).toBe(1);
+  }, 60_000);
 });
 
 describe('SQLite에서도 같은 흐름', () => {
@@ -357,7 +392,7 @@ describe('SQLite에서도 같은 흐름', () => {
     expect(await alive(a.accessToken)).toBe(200);
     expect(await alive(b.accessToken)).toBe(401);
 
-    const issued = await sendJson(s.url, 'POST', '/auth/password/recovery/issue', { userId, adminPin: ADMIN.pin });
+    const issued = await sendJson(s.url, 'POST', '/auth/password/recovery/issue', { userId, adminPin: ADMIN.pin }, { token: adminToken });
     const token = (issued.body.data as { adminToken: string }).adminToken;
     expect((await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token, newPassword: USER.password })).status).toBe(200);
     expect(await alive(a.accessToken)).toBe(401);

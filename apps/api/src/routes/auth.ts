@@ -12,6 +12,7 @@ import type {
 
 import type { AuditLogService } from '../audit/service';
 import { log } from '../middleware/logger';
+import { requireAdmin } from '../middleware/require-admin';
 import { requireAuth } from '../middleware/require-auth';
 import { checkAdminPin, PinInputSchema } from '../security/admin-pin';
 import { requestIp, sendLocked, type AttemptLimiter } from '../security/attempt-limiter';
@@ -89,6 +90,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     await audit.recordFor(req, { action: 'auth.login', result: 'failure', actor: { userId, email }, detail });
   };
   const auth = requireAuth(jwtManager);
+  const adminGuard = requireAdmin(jwtManager, userAuth);
 
   // POST /auth/login
   // 응답 data.type === 'session' → 즉시 로그인 완료
@@ -278,7 +280,9 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
   });
 
   // POST /auth/password/recovery/issue — 관리자가 복구 토큰 발급
-  router.post('/password/recovery/issue', async (req, res) => {
+  // 관리자 로그인(관리자 권한) + 관리자 PIN 둘 다 필요하다. PIN 하나만 새어도 남의 계정 복구 토큰을 받지 못하게.
+  // (관리 화면은 같은 일을 하는 POST /admin/users/:id/invite 를 쓰고, 그쪽도 PIN을 받는다)
+  router.post('/password/recovery/issue', adminGuard, async (req, res) => {
     const parsed = RecoveryIssueBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });

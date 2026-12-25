@@ -145,7 +145,9 @@ describe('PIN 시도 제한', () => {
     expect(Object.keys(locked.body).sort()).toEqual(['code', 'error', 'retryAfterSeconds', 'success']);
 
     const adminId = (await h.pg.query<{ id: string }>('SELECT id FROM users')).rows[0]!.id;
-    const recovery = await sendJson(s.url, 'POST', '/auth/password/recovery/issue', { userId: adminId, adminPin: '4826' });
+    // 복구 토큰 발급은 관리자 로그인도 필요하다 — 로그인해도 PIN이 잠겨 있으면 막힘
+    const adminToken = (await login(s.url, ADMIN.email, ADMIN.password))!;
+    const recovery = await sendJson(s.url, 'POST', '/auth/password/recovery/issue', { userId: adminId, adminPin: '4826' }, { token: adminToken });
     expect(recovery.status).toBe(429);
     expect(JSON.stringify(recovery.body)).not.toContain('adminToken');
   });

@@ -121,6 +121,11 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
 
   // 사용자 삭제 모달
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  // 토큰 재발급 — 있는 계정의 비밀번호를 새로 정하게 되므로 관리자 PIN을 다시 받는다
+  const [reissueTarget, setReissueTarget] = useState<AdminUser | null>(null);
+  const [reissuePin, setReissuePin] = useState("");
+  const [reissueError, setReissueError] = useState<string | null>(null);
+  const [reissueSubmitting, setReissueSubmitting] = useState(false);
   const [deletePin, setDeletePin] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
@@ -375,6 +380,12 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
     setCreateError(null);
   };
 
+  const closeReissue = () => {
+    setReissueTarget(null);
+    setReissuePin("");
+    setReissueError(null);
+  };
+
   const closeDelete = () => {
     setDeleteTarget(null);
     setDeletePin("");
@@ -471,24 +482,41 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
     }
   };
 
-  const handleReissueInvite = async (user: AdminUser) => {
+  const handleReissueSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const user = reissueTarget;
+    if (!user || reissueSubmitting) return;
+    if (reissuePin.length < ADMIN_PIN_POLICY.minLength) {
+      setReissueError(`PIN을 ${ADMIN_PIN_POLICY.minLength}자리 이상 입력하세요.`);
+      return;
+    }
     setUsersNotice(null);
+    setReissueSubmitting(true);
+    setReissueError(null);
     try {
-      const res = await apiFetch(`/admin/users/${user.id}/invite`, { method: "POST" });
+      const res = await apiFetch(`/admin/users/${user.id}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: reissuePin }),
+      });
       type Resp = { success: boolean; error?: string; data?: Record<string, unknown> };
       const json = await res.json() as Resp;
       if (!res.ok || !json.success || !json.data) {
-        setUsersNotice(json.error ?? "토큰 발급 실패");
+        setReissueError(json.error ?? "토큰 발급 실패");
+        setReissuePin("");
         return;
       }
       const token = extractInviteToken(json.data);
       if (!token) {
-        setUsersNotice("토큰 발급 응답 형식이 올바르지 않습니다.");
+        setReissueError("토큰 발급 응답 형식이 올바르지 않습니다.");
         return;
       }
+      closeReissue();
       showInvite(user.email, token);
     } catch {
-      setUsersNotice("서버 연결 실패");
+      setReissueError("서버 연결 실패");
+    } finally {
+      setReissueSubmitting(false);
     }
   };
 
@@ -848,7 +876,7 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
                               <Button size="sm" type="button" onClick={() => void handleToggleAdmin(u)}>
                                 {u.isAdmin ? "관리자 해제" : "관리자로"}
                               </Button>
-                              <Button size="sm" type="button" onClick={() => void handleReissueInvite(u)}>
+                              <Button size="sm" type="button" onClick={() => setReissueTarget(u)}>
                                 토큰 재발급
                               </Button>
                               <Button size="sm" variant="danger" type="button" onClick={() => setDeleteTarget(u)}>
@@ -1000,6 +1028,29 @@ export function AdminView({ isPinVerified, onRequestPin, section = "" }: AdminVi
                   <Button size="sm" variant="primary" type="button" onClick={closeInvite}>닫기</Button>
                 </div>
               </div>
+            </Modal>
+
+            {/* ── 토큰 재발급 확인 모달 (PIN) ─────────────────── */}
+            <Modal open={reissueTarget !== null} onClose={closeReissue} title="초대·복구 토큰 재발급" size="sm">
+              <form onSubmit={handleReissueSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
+                <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
+                  <strong style={{ color: "var(--text)" }}>{reissueTarget?.email}</strong> 계정의
+                  비밀번호를 새로 정할 수 있는 토큰(30분, 한 번만 사용)을 발급합니다.
+                  <br />본인에게 직접 전하세요.
+                </p>
+                <FormField label="관리자 PIN 확인">
+                  <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={reissuePin}
+                    onChange={(v: string) => { setReissuePin(v); setReissueError(null); }} />
+                </FormField>
+                {reissueError && <p className="admin-pin-error" role="alert">{reissueError}</p>}
+                <div className="admin-modal-actions">
+                  <Button size="sm" type="button" onClick={closeReissue}>취소</Button>
+                  <Button size="sm" variant="primary" type="submit"
+                    disabled={reissuePin.length < ADMIN_PIN_POLICY.minLength || reissueSubmitting} loading={reissueSubmitting}>
+                    발급
+                  </Button>
+                </div>
+              </form>
             </Modal>
 
             {/* ── 삭제 확인 모달 ─────────────────────────────── */}
