@@ -222,8 +222,9 @@ describe('감사 로그 API (PGlite)', () => {
     expect((await sendJson(s.url, 'POST', '/admin/verify-pin', { pin: '0000' }, { token: adminToken })).status).toBe(403);
     expect((await sendJson(s.url, 'POST', '/admin/verify-pin', { pin: ADMIN.pin }, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isAdmin: true }, { token: adminToken })).status).toBe(200);
-    expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isAdmin: false }, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isActive: false }, { token: adminToken })).status).toBe(200);
+    // 비활성 관리자를 일반 사용자로 내리기 — 활성 관리자 수에 들지 않으므로 "마지막 관리자" 검사에 걸리지 않아야 한다
+    expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isAdmin: false }, { token: adminToken })).status).toBe(200);
     const rule = await sendJson(s.url, 'POST', '/admin/whitelist', { type: 'domain', value: 'example.test' }, { token: adminToken });
     const ruleId = (rule.body.data as { rule: { id: string } }).rule.id;
     expect((await sendJson(s.url, 'PATCH', `/admin/whitelist/${ruleId}`, { enabled: false }, { token: adminToken })).status).toBe(200);
@@ -289,7 +290,7 @@ describe('감사 로그 API (PGlite)', () => {
   }, 60_000);
 });
 
-describe('비활성 사용자·토큰 발급 권한 (PGlite)', () => {
+describe('비활성 사용자·토큰 발급 권한·마지막 관리자 (PGlite)', () => {
   beforeEach(async () => {
     h = await createHarness();
     s = await h.start();
@@ -364,6 +365,26 @@ describe('비활성 사용자·토큰 발급 권한 (PGlite)', () => {
     expect(pins.items.map((i) => i.result)).toEqual(['success', 'failure', 'success', 'failure']);
     expect((await auditList(adminToken, '?action=account.recovery.issue')).total).toBe(1);
     expect((await auditList(adminToken, '?action=admin.user.invite')).total).toBe(1);
+  }, 60_000);
+
+  it('비활성 관리자는 일반 사용자로 내리거나 지울 수 있다 (마지막 활성 관리자 검사에 들지 않음)', async () => {
+    const adminToken = await install();
+    const userId = await createMember(adminToken);
+    const patch = (body: unknown) => sendJson(s.url, 'PATCH', `/admin/users/${userId}`, body, { token: adminToken });
+
+    expect((await patch({ isAdmin: true })).status).toBe(200);
+    expect((await patch({ isActive: false })).status).toBe(200);
+    // 활성 관리자는 요청한 관리자 1명뿐이지만, 대상은 비활성이라 수가 줄지 않는다
+    const demote = await patch({ isAdmin: false });
+    expect(demote.status, JSON.stringify(demote.body)).toBe(200);
+    expect((await patch({ isAdmin: true })).status).toBe(200);
+    const del = await sendJson(s.url, 'DELETE', `/admin/users/${userId}`, { pin: ADMIN.pin }, { token: adminToken });
+    expect(del.status, JSON.stringify(del.body)).toBe(200);
+
+    // 자기 자신은 여전히 내리거나 끌 수 없다
+    const me = (await h.pg.query<{ id: string }>('SELECT id FROM users WHERE email = $1', [ADMIN.email])).rows[0]!.id;
+    expect((await sendJson(s.url, 'PATCH', `/admin/users/${me}`, { isAdmin: false }, { token: adminToken })).status).toBe(400);
+    expect((await sendJson(s.url, 'PATCH', `/admin/users/${me}`, { isActive: false }, { token: adminToken })).status).toBe(400);
   }, 60_000);
 });
 

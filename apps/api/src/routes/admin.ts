@@ -190,11 +190,12 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         }
       }
 
-      // 마지막 활성 관리자 보호
+      // 마지막 활성 관리자 보호 — 대상이 "활성 관리자"일 때만 활성 관리자 수가 줄어든다.
+      // 비활성 관리자는 활성 관리자 수(countAdmins)에 들어 있지 않으므로 내리거나 끄더라도 막지 않는다.
       if (isAdmin === false || isActive === false) {
         const adminCount = await services.userAuth.countAdmins();
-        const targetIsAdmin = await services.userAuth.isUserAdmin(targetId);
-        if (targetIsAdmin && adminCount <= 1) {
+        const targetIsActiveAdmin = await services.userAuth.isUserActiveAdmin(targetId);
+        if (targetIsActiveAdmin && adminCount <= 1) {
           res.status(400).json({
             success: false,
             error: '마지막 관리자는 강등하거나 비활성화할 수 없습니다.',
@@ -279,8 +280,9 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         return;
       }
 
-      const targetIsAdmin = await services.userAuth.isUserAdmin(targetId);
-      if (targetIsAdmin) {
+      // 활성 관리자를 지울 때만 마지막 관리자 검사 (비활성 관리자는 활성 관리자 수에 없음)
+      const targetIsActiveAdmin = await services.userAuth.isUserActiveAdmin(targetId);
+      if (targetIsActiveAdmin) {
         const adminCount = await services.userAuth.countAdmins();
         if (adminCount <= 1) {
           res.status(400).json({

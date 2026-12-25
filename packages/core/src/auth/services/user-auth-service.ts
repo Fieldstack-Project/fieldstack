@@ -230,6 +230,16 @@ export class UserAuthService {
     return row?.is_admin ?? false;
   }
 
+  /** 관리자이면서 활성인지 — 마지막 활성 관리자 보호(countAdmins와 같은 기준)에 쓴다 */
+  public async isUserActiveAdmin(userId: string): Promise<boolean> {
+    type Row = { is_admin: boolean; is_active: boolean };
+    const [row] = await this.db.query<Row>(
+      'SELECT is_admin, is_active FROM users WHERE id = $1',
+      [userId],
+    );
+    return Boolean(row?.is_admin) && Boolean(row?.is_active);
+  }
+
   public async countAdmins(): Promise<number> {
     type Row = { count: string | number };
     const [row] = await this.db.query<Row>(
