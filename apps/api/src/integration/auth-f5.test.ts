@@ -166,17 +166,17 @@ describe('관리자 PIN — 들어갈 때는 묻지 않고 중요한 동작에�
     s.runtime.appServices!.integrations.register({ id: 'keyed', name: '시험용 키 API', description: '시험', usedBy: '시험', keyMode: 'required' });
     const cases: [string, string, unknown][] = [
       ['POST', '/auth/password/recovery/issue', { userId }],
-      ['POST', `/admin/users/${userId}/invite`, {}],
+      ['POST', `/admin/users/${userId}/invite`, undefined], // 본문 없이도 (웹은 본문 없이 보냄)
       ['PATCH', `/admin/users/${userId}`, { isAdmin: true }],
-      ['DELETE', `/admin/users/${userId}`, {}],
+      ['DELETE', `/admin/users/${userId}`, undefined],
       ['POST', '/admin/users', { email: 'new-admin@example.test', isAdmin: true }],
-      ['POST', '/admin/partial-reset', {}],
+      ['POST', '/admin/partial-reset', undefined],
       ['POST', '/admin/factory-reset', {}],
       ['PUT', '/admin/security', { registration: 'open' }],
       ['PUT', '/admin/tunnel/config', { mode: 'named', token: 'fake-tunnel-token' }],
       ['POST', '/admin/tunnel/start', {}],
       ['PUT', '/admin/integrations/keyed/key', { key: 'fake-key-123' }],
-      ['DELETE', '/admin/integrations/keyed/key', {}],
+      ['DELETE', '/admin/integrations/keyed/key', undefined],
       ['GET', '/admin/backups/fieldstack-backup-20261222-000000-abcd.tar.gz/download', undefined],
     ];
     for (const [method, pathname, body] of cases) {

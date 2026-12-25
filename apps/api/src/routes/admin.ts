@@ -268,7 +268,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       res.status(400).json({ success: false, error: 'Invalid user id' });
       return;
     }
-    const parsed = ReissueBody.safeParse(req.body);
+    const parsed = ReissueBody.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
       return;
@@ -291,7 +291,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       res.status(400).json({ success: false, error: 'Invalid user id' });
       return;
     }
-    const parsed = DeleteUserBody.safeParse(req.body);
+    const parsed = DeleteUserBody.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
       return;
@@ -593,7 +593,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
    * 필수: 관리자 + 관리자 PIN
    */
   router.post('/factory-reset', adminGuard, async (req, res) => {
-    const parsed = ResetBody.safeParse(req.body);
+    const parsed = ResetBody.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
       return;
@@ -659,7 +659,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
    * 필수: 관리자 + 관리자 PIN
    */
   router.post('/partial-reset', adminGuard, async (req, res) => {
-    const parsed = ResetBody.safeParse(req.body);
+    const parsed = ResetBody.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ success: false, error: parsed.error.flatten() });
       return;
