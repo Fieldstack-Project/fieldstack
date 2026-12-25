@@ -1,3 +1,5 @@
+import { controlLabels } from '../labels.js';
+
 export type SpinnerSize = 'sm' | 'md' | 'lg';
 
 export interface SpinnerProps {
@@ -12,7 +14,7 @@ export function Spinner({ size = 'md', label, blocking = false, className = '' }
     <span
       className={`fs-spinner fs-spinner-${size} ${className}`}
       role="status"
-      aria-label={label ?? '로딩 중'}
+      aria-label={label ?? controlLabels().loading}
     />
   );
 

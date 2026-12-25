@@ -6,6 +6,8 @@ import {
   type ReactNode,
 } from 'react';
 
+import { controlLabels } from '../labels.js';
+
 export type ToastVariant = 'success' | 'warning' | 'error' | 'info';
 
 export interface ToastItem {
@@ -78,7 +80,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               type="button"
               className="fs-toast-close"
               onClick={() => dismiss(item.id)}
-              aria-label="알림 닫기"
+              aria-label={controlLabels().closeNotification}
             >
               ✕
             </button>

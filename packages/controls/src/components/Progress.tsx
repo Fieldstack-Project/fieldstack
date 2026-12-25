@@ -1,3 +1,5 @@
+import { controlLabels } from '../labels.js';
+
 export interface ProgressProps {
   value: number;
   size?: 'sm' | 'md';
@@ -30,7 +32,7 @@ export function Progress({ value, size = 'md', label, className = '' }: Progress
 
 export function StepProgress({ steps, currentStep, className = '' }: StepProgressProps) {
   return (
-    <div className={`fs-steps ${className}`} aria-label={`${currentStep + 1}/${steps.length} 단계`}>
+    <div className={`fs-steps ${className}`} aria-label={controlLabels().steps.position(currentStep + 1, steps.length)}>
       {steps.map((step, i) => {
         const isDone = i < currentStep;
         const isActive = i === currentStep;
@@ -44,7 +46,7 @@ export function StepProgress({ steps, currentStep, className = '' }: StepProgres
           <div key={step} className={stepClass}>
             <div
               className="fs-step-dot"
-              aria-label={`${step} ${isDone ? '(완료)' : isActive ? '(현재)' : ''}`}
+              aria-label={`${step} ${isDone ? controlLabels().steps.done : isActive ? controlLabels().steps.current : ''}`}
             >
               {isDone ? '✓' : i + 1}
             </div>

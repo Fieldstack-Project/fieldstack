@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 
+import { controlLabels } from '../labels.js';
+
 export type AlertVariant = 'success' | 'warning' | 'error' | 'info';
 
 export interface AlertProps {
@@ -41,7 +43,7 @@ export function Alert({
           type="button"
           className="fs-alert-close"
           onClick={onClose}
-          aria-label="닫기"
+          aria-label={controlLabels().close}
         >
           ✕
         </button>

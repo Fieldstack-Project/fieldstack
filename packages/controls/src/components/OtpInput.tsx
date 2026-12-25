@@ -1,5 +1,7 @@
 import { useRef, type KeyboardEvent, type ClipboardEvent } from 'react';
 
+import { controlLabels } from '../labels.js';
+
 export interface OtpInputProps {
   length?: number;
   value: string;
@@ -70,7 +72,7 @@ export function OtpInput({
           value={digit}
           disabled={disabled}
           className={`fs-otp-digit ${error ? 'fs-otp-digit-error' : ''}`}
-          aria-label={`OTP ${i + 1}번째 자리`}
+          aria-label={controlLabels().otpDigit(i + 1)}
           onChange={(e) => handleChange(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(e, i)}
           onPaste={handlePaste}

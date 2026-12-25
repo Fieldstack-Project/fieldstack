@@ -1,5 +1,7 @@
 import { useState, type InputHTMLAttributes } from 'react';
 
+import { controlLabels } from '../labels.js';
+
 export type PasswordStrength = 'weak' | 'fair' | 'strong';
 
 export interface PasswordInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
@@ -19,11 +21,6 @@ function getStrength(value: string): PasswordStrength {
   return 'weak';
 }
 
-const STRENGTH_LABEL: Record<PasswordStrength, string> = {
-  weak: '취약',
-  fair: '보통',
-  strong: '강함',
-};
 const STRENGTH_COLOR: Record<PasswordStrength, string> = {
   weak:   'var(--err)',
   fair:   'var(--warn)',
@@ -72,7 +69,7 @@ export function PasswordInput({
           type="button"
           className="fs-input-wrap-icon"
           onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? '비밀번호 숨기기' : '비밀번호 표시'}
+          aria-label={visible ? controlLabels().hidePassword : controlLabels().showPassword}
           tabIndex={-1}
         >
           {visible ? '🙈' : '👁'}
@@ -105,7 +102,7 @@ export function PasswordInput({
               color: STRENGTH_COLOR[strength],
             }}
           >
-            {STRENGTH_LABEL[strength]}
+            {controlLabels().strength[strength]}
           </p>
         </div>
       )}

@@ -1,4 +1,7 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+
+import { controlLabels } from '../labels.js';
+import { closeModalLayer, isTopModalLayer, openModalLayer } from '../modal-stack.js';
 
 export type ModalSize = 'sm' | 'md' | 'lg';
 
@@ -27,14 +30,23 @@ export function Modal({
   size = 'md',
   className = '',
 }: ModalProps) {
+  // onClose가 렌더마다 새 함수여도 창 순서가 바뀌지 않게 ref로 둔다
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
+    // 여러 창이 겹쳐 있으면 Esc는 맨 위(가장 나중에 연) 창만 닫는다
+    const layer = openModalLayer();
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && isTopModalLayer(layer)) onCloseRef.current();
     };
     document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      closeModalLayer(layer);
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -58,7 +70,7 @@ export function Modal({
               type="button"
               className="fs-modal-close"
               onClick={onClose}
-              aria-label="닫기"
+              aria-label={controlLabels().close}
             >
               ✕
             </button>

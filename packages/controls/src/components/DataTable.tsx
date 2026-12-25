@@ -1,5 +1,7 @@
 import { useState, useMemo, type ReactNode, type ChangeEvent } from 'react';
 
+import { controlLabels } from '../labels.js';
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type SortDir = 'asc' | 'desc' | null;
@@ -79,9 +81,10 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
   pageSize: initialPageSize = 20,
   searchable = true,
   loading = false,
-  emptyText = '데이터가 없습니다.',
+  emptyText,
   className = '',
 }: DataTableProps<T>) {
+  const labels = controlLabels().table;
   const [search, setSearch]       = useState('');
   const [sortKey, setSortKey]     = useState<string | null>(null);
   const [sortDir, setSortDir]     = useState<SortDir>(null);
@@ -156,20 +159,20 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
             <input
               type="search"
               className="fs-dt-search"
-              placeholder="검색..."
+              placeholder={labels.searchPlaceholder}
               value={search}
               onChange={handleSearch}
-              aria-label="테이블 검색"
+              aria-label={labels.searchLabel}
             />
           </div>
           <span className="fs-dt-count">
-            {loading ? '로딩 중...' : `${sorted.length.toLocaleString()}개`}
+            {loading ? `${controlLabels().loading}...` : labels.count(sorted.length.toLocaleString())}
           </span>
         </div>
       )}
 
       {/* ── 테이블 ────────────────────────────────────────────── */}
-      <div className="fs-dt-scroll" role="region" aria-label="데이터 테이블">
+      <div className="fs-dt-scroll" role="region" aria-label={labels.region}>
         <table className="fs-dt-table">
           <thead className="fs-dt-thead">
             <tr>
@@ -214,7 +217,7 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
             ) : isEmpty ? (
               <tr>
                 <td className="fs-dt-empty" colSpan={columns.length}>
-                  {search ? `"${search}"에 해당하는 결과가 없습니다.` : emptyText}
+                  {search ? labels.noMatch(search) : (emptyText ?? labels.empty)}
                 </td>
               </tr>
             ) : (
@@ -243,12 +246,12 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
       {!loading && sorted.length > 0 && (
         <div className="fs-dt-foot">
           <div className="fs-dt-page-size">
-            <span className="fs-dt-foot-label">행</span>
+            <span className="fs-dt-foot-label">{labels.rows}</span>
             <select
               className="fs-dt-page-select"
               value={pageSize}
               onChange={handlePageSize}
-              aria-label="페이지 크기"
+              aria-label={labels.pageSize}
             >
               {PAGE_SIZE_OPTIONS.map((n) => (
                 <option key={n} value={n}>{n}</option>
@@ -266,14 +269,14 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
               className="fs-dt-page-btn"
               onClick={() => setPage(1)}
               disabled={safePage === 1}
-              aria-label="첫 페이지"
+              aria-label={labels.first}
             >«</button>
             <button
               type="button"
               className="fs-dt-page-btn"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={safePage === 1}
-              aria-label="이전 페이지"
+              aria-label={labels.prev}
             >‹</button>
             <span className="fs-dt-page-cur">{safePage} / {totalPages}</span>
             <button
@@ -281,14 +284,14 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
               className="fs-dt-page-btn"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={safePage === totalPages}
-              aria-label="다음 페이지"
+              aria-label={labels.next}
             >›</button>
             <button
               type="button"
               className="fs-dt-page-btn"
               onClick={() => setPage(totalPages)}
               disabled={safePage === totalPages}
-              aria-label="마지막 페이지"
+              aria-label={labels.last}
             >»</button>
           </div>
         </div>
