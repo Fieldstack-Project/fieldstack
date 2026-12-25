@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Alert, Button, FormField, Input, Select } from "@fieldstack/controls";
 
+import i18n from "../i18n";
 import { apiFetch } from "../lib/apiFetch";
 import { Pill, when } from "./AdminStatusPanel";
 
@@ -79,15 +81,16 @@ async function getJson<T>(path: string): Promise<{ ok: true; data: T } | { ok: f
     const res = await apiFetch(path);
     const json = (await res.json().catch(() => ({}))) as { success?: boolean; data?: T; error?: unknown };
     if (!res.ok || !json.success) {
-      return { ok: false, error: typeof json.error === "string" ? json.error : `요청 실패 (HTTP ${res.status})` };
+      return { ok: false, error: typeof json.error === "string" ? json.error : i18n.t("adminStorage.requestFailed", { status: res.status }) };
     }
     return { ok: true, data: json.data as T };
   } catch {
-    return { ok: false, error: "서버에 연결하지 못했습니다." };
+    return { ok: false, error: i18n.t("adminStatus.serverError") };
   }
 }
 
 export function AdminAuditPanel() {
+  const { t } = useTranslation();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [draft, setDraft] = useState<Filters>(EMPTY);
   const [applied, setApplied] = useState<Filters>(EMPTY);
@@ -125,8 +128,8 @@ export function AdminAuditPanel() {
 
   const actionOptions = useMemo(() => {
     const list = (catalog?.actions ?? []).filter((a) => !draft.category || a.category === draft.category);
-    return [{ label: "모든 동작", value: "" }, ...list.map((a) => ({ label: a.label, value: a.action }))];
-  }, [catalog, draft.category]);
+    return [{ label: t("adminAudit.allActions"), value: "" }, ...list.map((a) => ({ label: a.label, value: a.action }))];
+  }, [catalog, draft.category, t]);
 
   const onApply = (e: FormEvent) => {
     e.preventDefault();
@@ -146,68 +149,68 @@ export function AdminAuditPanel() {
   return (
     <>
       <div className="admin-content-header">
-        <h1 className="admin-content-title">감사 로그</h1>
+        <h1 className="admin-content-title">{t("adminAudit.title")}</h1>
         <p className="admin-audit-note">
-          로그인·계정·관리자 동작 기록 (최신순). {catalog ? `${catalog.retentionDays}일이 지난 기록은 저절로 지웁니다.` : ""} 비밀번호·토큰·PIN·키 값은 남기지 않습니다.
+          {t("adminAudit.intro")} {catalog ? t("adminAudit.retention", { count: catalog.retentionDays }) : ""} {t("adminAudit.noSecrets")}
         </p>
       </div>
 
-      <form className="admin-audit-filter-form" onSubmit={onApply} aria-label="감사 로그 거르기">
-        <FormField label="분류" htmlFor="audit-category">
+      <form className="admin-audit-filter-form" onSubmit={onApply} aria-label={t("adminAudit.filterLabel")}>
+        <FormField label={t("adminAudit.category")} htmlFor="audit-category">
           <Select
             id="audit-category"
             value={draft.category}
             onChange={(e) => setDraft({ ...draft, category: e.target.value, action: "" })}
-            options={[{ label: "모든 분류", value: "" }, ...(catalog?.categories ?? []).map((c) => ({ label: c.label, value: c.category }))]}
+            options={[{ label: t("adminAudit.allCategories"), value: "" }, ...(catalog?.categories ?? []).map((c) => ({ label: c.label, value: c.category }))]}
           />
         </FormField>
-        <FormField label="동작" htmlFor="audit-action">
+        <FormField label={t("adminAudit.action")} htmlFor="audit-action">
           <Select id="audit-action" value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })} options={actionOptions} />
         </FormField>
-        <FormField label="결과" htmlFor="audit-result">
+        <FormField label={t("adminAudit.result")} htmlFor="audit-result">
           <Select
             id="audit-result"
             value={draft.result}
             onChange={(e) => setDraft({ ...draft, result: e.target.value === "success" || e.target.value === "failure" ? e.target.value : "" })}
             options={[
-              { label: "모두", value: "" },
-              { label: "성공", value: "success" },
-              { label: "실패", value: "failure" },
+              { label: t("adminAudit.all"), value: "" },
+              { label: t("adminAudit.success"), value: "success" },
+              { label: t("adminAudit.failure"), value: "failure" },
             ]}
           />
         </FormField>
-        <FormField label="사용자 (이메일 일부 또는 id)" htmlFor="audit-actor">
-          <Input id="audit-actor" value={draft.actor} onChange={(e) => setDraft({ ...draft, actor: e.target.value })} placeholder="예: admin@" autoComplete="off" />
+        <FormField label={t("adminAudit.actor")} htmlFor="audit-actor">
+          <Input id="audit-actor" value={draft.actor} onChange={(e) => setDraft({ ...draft, actor: e.target.value })} placeholder={t("adminAudit.actorPlaceholder")} autoComplete="off" />
         </FormField>
-        <FormField label="시작 날짜" htmlFor="audit-from">
+        <FormField label={t("adminAudit.from")} htmlFor="audit-from">
           <Input id="audit-from" type="date" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} />
         </FormField>
-        <FormField label="끝 날짜 (이 날 포함)" htmlFor="audit-to">
+        <FormField label={t("adminAudit.to")} htmlFor="audit-to">
           <Input id="audit-to" type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
         </FormField>
         <div className="admin-audit-filter-actions">
-          <Button type="submit" variant="primary" size="sm" loading={loading}>거르기</Button>
+          <Button type="submit" variant="primary" size="sm" loading={loading}>{t("adminAudit.apply")}</Button>
           <Button type="button" variant="ghost" size="sm" onClick={onReset} disabled={!filtered && JSON.stringify(draft) === JSON.stringify(EMPTY)}>
-            처음으로
+            {t("adminAudit.reset")}
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => void load(applied, page)}>새로 고침</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => void load(applied, page)}>{t("adminAudit.refresh")}</Button>
         </div>
       </form>
 
       {error && <Alert variant="error">{error}</Alert>}
 
       {data && data.items.length > 0 ? (
-        <ul className="admin-audit-list" aria-label="감사 로그 목록">
+        <ul className="admin-audit-list" aria-label={t("adminAudit.listLabel")}>
           {data.items.map((item) => (
             <li key={item.id} className="admin-audit-item">
               <span className={`admin-audit-dot admin-audit-dot-${item.result === "success" ? "ok" : "err"}`} aria-hidden="true" />
               <span className="admin-audit-body">
                 <span className="admin-audit-head">
                   <strong>{labelOf(item.action)}</strong>
-                  <Pill tone={item.result === "success" ? "ok" : "err"}>{item.result === "success" ? "성공" : "실패"}</Pill>
+                  <Pill tone={item.result === "success" ? "ok" : "err"}>{item.result === "success" ? t("adminAudit.success") : t("adminAudit.failure")}</Pill>
                 </span>
                 <span className="admin-audit-who">
-                  {item.actorEmail ?? (item.actorId ? `사용자 ${item.actorId}` : "알 수 없음 (로그인 전·자동 작업)")}
+                  {item.actorEmail ?? (item.actorId ? t("adminAudit.userId", { id: item.actorId }) : t("adminAudit.unknownActor"))}
                   {item.target ? <> → <span className="admin-audit-target">{item.target}</span></> : null}
                 </span>
                 {item.detail && <span className="admin-audit-detail">{item.detail}</span>}
@@ -222,16 +225,16 @@ export function AdminAuditPanel() {
           ))}
         </ul>
       ) : (
-        !error && <p className="admin-panel-empty">{loading ? "불러오는 중…" : filtered ? "거른 조건에 맞는 기록이 없습니다." : "아직 기록이 없습니다."}</p>
+        !error && <p className="admin-panel-empty">{loading ? t("adminStorage.loading") : filtered ? t("adminAudit.noMatch") : t("adminAudit.empty")}</p>
       )}
 
       {data && data.total > 0 && (
-        <nav className="admin-audit-pager" aria-label="감사 로그 페이지">
-          <Button type="button" size="sm" variant="ghost" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>‹ 이전</Button>
+        <nav className="admin-audit-pager" aria-label={t("adminAudit.pagerLabel")}>
+          <Button type="button" size="sm" variant="ghost" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>{t("adminAudit.prev")}</Button>
           <span>
-            {data.total.toLocaleString()}건 · {page} / {pages}쪽
+            {t("adminAudit.pageInfo", { count: data.total, total: data.total.toLocaleString(), page, pages })}
           </span>
-          <Button type="button" size="sm" variant="ghost" disabled={page >= pages || loading} onClick={() => setPage(page + 1)}>다음 ›</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={page >= pages || loading} onClick={() => setPage(page + 1)}>{t("adminAudit.next")}</Button>
         </nav>
       )}
     </>
