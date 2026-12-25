@@ -204,7 +204,9 @@
     "cancel": "Cancel"
   },
   "adminPin": {
-    "easy": "Easy PINs like 1111 or 1234 can’t be used. Please pick different numbers."
+    "easy": "Easy PINs like 1111 or 1234 can’t be used. Please pick different numbers.",
+    "hint": "{{min}}–{{max}} digits (longer is safer).",
+    "format": "The PIN must be {{min}}–{{max}} digits."
   },
   "notifications": {
     "title": "Notifications",
@@ -301,5 +303,132 @@
   },
   "adminSecurity": {
     "lastLoginMethod": "You cannot disable every sign-in method. At least one sign-in method must stay enabled."
+  },
+  "passwordMatch": {
+    "match": "Match",
+    "mismatch": "Doesn't match"
+  },
+  "setup": {
+    "brand": "Fieldstack setup",
+    "back": "Back",
+    "next": "Next →",
+    "install": "Start installation →",
+    "streamUnreadable": "Could not read the response stream.",
+    "steps": {
+      "welcome": "Start",
+      "database": "Database",
+      "admin": "Admin account",
+      "progress": "Install",
+      "complete": "Done",
+      "position": "Step {{current}} of {{total}}: {{label}}"
+    },
+    "welcome": {
+      "title": "Welcome to Fieldstack",
+      "desc": "Finish a few settings and you're ready to go. Installation takes 1–2 minutes.",
+      "feature1": "Automatic PostgreSQL setup (Docker supported) or SQLite",
+      "feature2": "Admin account and admin PIN",
+      "feature3": "Per-module features and the marketplace",
+      "codeLabel": "Setup code",
+      "codeHint": "The code shown in the setup box of the server console (log). It makes sure only the server owner can create the first admin.",
+      "codeRequired": "Enter the setup code shown in the server console.",
+      "codeCheckFailed": "Could not verify the setup code.",
+      "checking": "Checking...",
+      "start": "Start setup →"
+    },
+    "secrets": {
+      "titleBlocking": "Required secrets for production mode are missing, so setup can't finish yet.",
+      "titleWarn": "A recommended secret for production mode is missing.",
+      "problem": {
+        "missing": "not set",
+        "too_short": "shorter than 32 characters"
+      },
+      "refreshFallback": "(without it a development default is used, which is not safe)",
+      "what": "Set a random value of 32+ characters as an environment variable, restart the server, then reload this page. The two values must differ.",
+      "whereContainer": "Where: for Docker, add them under environment in the compose file (or docker run -e) and recreate the container.",
+      "whereSystemd": "Where: add them to /etc/fieldstack/fieldstack.env and restart with sudo systemctl restart fieldstack.",
+      "whereRailway": "Where: add them to the Railway service Variables; it redeploys.",
+      "whereDirect": "Where: set them in the shell that runs the server (e.g. bash export, PowerShell $env:) or in the script that starts it.",
+      "generate": "Generate a value, e.g.:",
+      "never": "This page and the server log never show the values. Don't commit them to a repository."
+    },
+    "db": {
+      "title": "Database",
+      "desc": "Choose where data is stored and check the connection. You'll create the admin account in the next step.",
+      "optionsLoading": "Checking database options...",
+      "optionsFailed": "Could not check database options.",
+      "detectFailed": "Could not detect runtimes.",
+      "testFailed": "Connection test failed.",
+      "fromEnv": "Using the database set by server environment variables ({{provider}}):",
+      "fromEnvHint": "To use a different database, change DB_PROVIDER / DATABASE_URL on the server and restart it.",
+      "test": "Test connection",
+      "testing": "Testing...",
+      "testOk": "Connected",
+      "testFirst": "Pass the connection test first.",
+      "urlRequired": "Enter a PostgreSQL URL.",
+      "urlOrAuto": "Enter a PostgreSQL URL or finish the automatic setup.",
+      "postgresDesc": "Recommended · all features",
+      "sqliteDesc": "Simple single-user setup",
+      "sqliteWarn": "A simple setup that stores everything in one file. Use PostgreSQL if many people use it at once or you run backups on the database separately. Moving data between SQLite and PostgreSQL isn't supported yet.",
+      "sqlitePath": "SQLite file path",
+      "sqlitePathHint": "Relative paths are inside the data folder (FIELDSTACK_DATA_DIR, default: .fieldstack in the user's home).",
+      "detecting": "Detecting available runtimes...",
+      "runtimeStatus": {
+        "ready": "Available",
+        "installed_not_running": "Stopped",
+        "not_installed": "Not installed"
+      },
+      "noAutoSetup": "This installation (container) doesn't start a database automatically. Enter a PostgreSQL connection URL.",
+      "provision": "Install and connect automatically",
+      "provisioning": "Installing...",
+      "provisionStarting": "Starting automatic setup...",
+      "provisionFailed": "Could not start automatic setup.",
+      "connected": "Connected",
+      "connectedTo": "Connected:",
+      "backToAuto": "Back to automatic setup",
+      "manualUrl": "Enter a URL manually",
+      "urlLabel": "PostgreSQL URL"
+    },
+    "admin": {
+      "title": "Admin account",
+      "desc": "Create the first admin account and the admin PIN that is asked again before important admin actions.",
+      "email": "Email",
+      "password": "Password",
+      "confirm": "Confirm password",
+      "confirmPlaceholder": "Enter the password again",
+      "pin": "Admin PIN",
+      "pinPlaceholder": "{{min}}–{{max}} digits",
+      "pinHint": "It's asked again before important admin actions.",
+      "invalidEmail": "Enter a valid email address.",
+      "mismatch": "The passwords don't match."
+    },
+    "progress": {
+      "title": "Installing",
+      "desc": "Please wait and keep this window open.",
+      "failed": "Installation failed. Check the notes above and try again. Finished steps are skipped or safely redone on retry.",
+      "startFailed": "Could not start the installation.",
+      "backToEdit": "Back to the form",
+      "retry": "Try again",
+      "steps": {
+        "db_connect": "Connect to the database",
+        "db_check": "Check existing data",
+        "db_migrate": "Prepare the schema",
+        "admin_create": "Create the admin account",
+        "config_save": "Save settings",
+        "lock_write": "Save installation state",
+        "app_start": "Prepare the sign-in screen"
+      }
+    },
+    "complete": {
+      "title": "Installation complete!",
+      "desc1": "Fieldstack is installed.",
+      "desc2": "Sign in with the admin account you just created.",
+      "countdown_one": "Redirecting in {{count}} second...",
+      "countdown_other": "Redirecting in {{count}} seconds...",
+      "goLogin": "Go to sign-in now"
+    },
+    "restored": {
+      "title": "Reconnected",
+      "desc": "Restored the previous installation progress. If the server is still installing, this moves to the done step by itself. If it stopped, start again with the button below."
+    }
   }
 }

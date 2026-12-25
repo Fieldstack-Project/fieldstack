@@ -587,3 +587,19 @@
   animation: spin 0.7s linear infinite;
   vertical-align: middle;
 }
+
+/* ─── 운영 모드 비밀값 경고 (첫 화면) ─────────────────────────── */
+.setup-secret-list {
+  margin: 8px 0 6px;
+  padding-left: 18px;
+}
+
+.setup-secret-p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+.setup-alert code {
+  font-size: 11px;
+  word-break: break-all;
+}

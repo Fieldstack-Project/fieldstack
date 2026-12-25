@@ -4,6 +4,7 @@ import { useTranslation, Trans } from 'react-i18next';
 import { Alert, Button, Checkbox, FormField, Input, OtpInput } from '@fieldstack/controls';
 import { validatePassword } from '@fieldstack/core/browser';
 
+import { PasswordMatchHint } from '../components/PasswordMatchHint';
 import { passwordProblemText, PasswordRuleList } from '../components/PasswordRuleList';
 
 const MAX_OTP_ATTEMPTS = 5;
@@ -295,7 +296,6 @@ function SignupForm({
   const [submitting, setSubmitting] = useState(false);
 
   const validation = validatePassword(password);
-  const mismatch = confirm.length > 0 && confirm !== password;
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const canSubmit = emailOk && validation.valid && confirm === password && !submitting;
 
@@ -382,7 +382,7 @@ function SignupForm({
         <FormField
           label={t('signup.confirmLabel')}
           htmlFor="signup-confirm"
-          error={mismatch || (submitted && confirm !== password) ? t('signup.mismatch') : undefined}
+          error={submitted && confirm.length === 0 ? t('signup.mismatch') : undefined}
         >
           <Input
             id="signup-confirm"
@@ -391,9 +391,11 @@ function SignupForm({
             value={confirm}
             onChange={(e) => { setConfirm(e.target.value); setError(''); }}
             placeholder="••••••••"
+            aria-describedby="signup-confirm-match"
             required
           />
         </FormField>
+        <PasswordMatchHint id="signup-confirm-match" password={password} confirm={confirm} />
         <p className="login-signup-note">{t('signup.noVerifyNote')}</p>
         <div className="actions login-actions">
           <Button variant="primary" block type="submit" disabled={!canSubmit} loading={submitting}>

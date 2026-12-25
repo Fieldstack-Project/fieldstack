@@ -1,8 +1,8 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import {
-  ADMIN_PIN_HINT,
   ADMIN_PIN_POLICY,
   checkNewAdminPin,
   isEasyAdminPin,
@@ -10,7 +10,21 @@ import {
   validatePassword,
 } from "@fieldstack/core/browser";
 
+import { PasswordMatchHint } from "../components/PasswordMatchHint";
 import { passwordProblemText, PasswordRuleList } from "../components/PasswordRuleList";
+import {
+  dotState,
+  nextStep,
+  previousStep,
+  RETRY_EDIT_STEP,
+  stepPosition,
+  WIZARD_STEPS,
+  type WizardStep,
+} from "../lib/setupWizardSteps";
+
+// 설치 마법사 (F5 후속): 시작(설치 코드) → 데이터베이스 → 관리자 계정 → 설치 → 완료.
+// DB 설정과 관리자 계정을 다른 단계로 나눴다. 입력한 값은 이 화면(루트)에 두므로 "이전"으로 오가도 남는다.
+// 화면 문구는 모두 i18n 키(setup.*). 서버가 보내는 진행·오류 문장은 서버 문구 그대로 보인다.
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -27,8 +41,6 @@ interface RuntimeOption {
   details: Record<string, unknown>;
 }
 
-type WizardStep = "welcome" | "config" | "progress" | "complete";
-
 type SetupStep =
   | "db_connect"
   | "db_check"
@@ -37,16 +49,6 @@ type SetupStep =
   | "config_save"
   | "lock_write"
   | "app_start";
-
-const STEP_LABELS: Record<SetupStep, string> = {
-  db_connect: "데이터베이스 연결",
-  db_check: "기존 데이터 확인",
-  db_migrate: "스키마 준비",
-  admin_create: "관리자 계정 생성",
-  config_save: "설정 저장",
-  lock_write: "설치 상태 저장",
-  app_start: "로그인 화면 준비",
-};
 
 interface ProgressEntry {
   step: SetupStep;
@@ -68,6 +70,43 @@ interface SetupErrorBody {
   evidence?: { kind: string; message: string; path?: string }[];
   guide?: string[];
 }
+
+/** 운영 모드 비밀값 문제 (GET /setup/status — 이름·문제 종류만, 값은 없음) */
+interface SecretWarning {
+  name: "JWT_SECRET" | "JWT_REFRESH_SECRET";
+  problem: "missing" | "too_short";
+  blocksInstall: boolean;
+}
+
+interface SecretCheck {
+  runtime: "container" | "systemd" | "direct";
+  platform: "railway" | null;
+  warnings: SecretWarning[];
+}
+
+interface ConfigFormData {
+  email: string;
+  password: string;
+  confirmPassword: string;
+  pin: string;
+  dbProvider: DbProvider;
+  postgresUrl: string;
+  sqlitePath: string;
+  selectedRuntime: RuntimeId | null;
+}
+
+const EMPTY_FORM: ConfigFormData = {
+  email: "",
+  password: "",
+  confirmPassword: "",
+  pin: "",
+  dbProvider: "postgres",
+  postgresUrl: "",
+  sqlitePath: "db/fieldstack.db",
+  selectedRuntime: null,
+};
+
+type SetField = <K extends keyof ConfigFormData>(key: K, val: ConfigFormData[K]) => void;
 
 // ─── API helpers ──────────────────────────────────────────────────────────────
 
@@ -102,7 +141,7 @@ function describeSetupError(body: SetupErrorBody, fallback: string): string {
   return body.hint ? `${main} — ${body.hint}` : main;
 }
 
-async function verifySetupCode(code: string): Promise<void> {
+async function verifySetupCode(t: TFunction, code: string): Promise<void> {
   const res = await fetch(`${API_BASE}/setup/verify-code`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-setup-code": code },
@@ -110,7 +149,7 @@ async function verifySetupCode(code: string): Promise<void> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({})) as SetupErrorBody;
-    throw new Error(describeSetupError(body, "설치 코드를 확인하지 못했습니다."));
+    throw new Error(describeSetupError(body, t("setup.welcome.codeCheckFailed")));
   }
 }
 
@@ -121,21 +160,22 @@ interface DbOptions {
   fromEnv: { provider: DbProvider; display: string } | null;
 }
 
-async function fetchDbOptions(): Promise<DbOptions> {
+async function fetchDbOptions(t: TFunction): Promise<DbOptions> {
   const res = await fetch(`${API_BASE}/setup/db/options`, { headers: setupHeaders() });
-  if (!res.ok) throw new Error("DB 설정 방식을 확인하지 못했습니다.");
+  if (!res.ok) throw new Error(t("setup.db.optionsFailed"));
   const json = await res.json() as { success: boolean; data: DbOptions };
   return json.data;
 }
 
-async function detectRuntimes(): Promise<{ runtimes: RuntimeOption[] }> {
+async function detectRuntimes(t: TFunction): Promise<{ runtimes: RuntimeOption[] }> {
   const res = await fetch(`${API_BASE}/setup/db/detect`, { headers: setupHeaders() });
-  if (!res.ok) throw new Error("런타임 감지에 실패했습니다.");
+  if (!res.ok) throw new Error(t("setup.db.detectFailed"));
   const json = await res.json() as { success: boolean; data: { runtimes: RuntimeOption[] } };
   return json.data;
 }
 
 async function testDbConnection(
+  t: TFunction,
   provider: DbProvider,
   url?: string,
   sqlitePath?: string,
@@ -148,45 +188,97 @@ async function testDbConnection(
   if (!res.ok) {
     const err = await res.json().catch(() => ({})) as SetupErrorBody;
     const guide = err.guide && err.guide.length > 0 ? `\n${err.guide.map((g) => `• ${g}`).join("\n")}` : "";
-    throw new Error(describeSetupError(err, "연결 테스트에 실패했습니다.") + guide);
+    throw new Error(describeSetupError(err, t("setup.db.testFailed")) + guide);
+  }
+}
+
+async function fetchSecretCheck(): Promise<SecretCheck | null> {
+  try {
+    const res = await fetch(`${API_BASE}/setup/status`);
+    const json = await res.json() as { success: boolean; data?: { secrets?: SecretCheck } };
+    return json.data?.secrets ?? null;
+  } catch {
+    return null;
   }
 }
 
 // ─── Step indicators ──────────────────────────────────────────────────────────
 
-const WIZARD_STEPS: WizardStep[] = ["welcome", "config", "progress", "complete"];
-
 function StepDots({ current }: { current: WizardStep }) {
-  const labels = ["시작", "구성", "설치", "완료"];
+  const { t } = useTranslation();
+  const pos = stepPosition(current);
+  const label = t(`setup.steps.${current}`);
   return (
-    <div className="setup-steps">
-      {WIZARD_STEPS.map((s, i) => {
-        const idx = WIZARD_STEPS.indexOf(current);
-        const cls =
-          i < idx ? "done" : i === idx ? "active" : "";
-        return <div key={s} className={`setup-step-dot ${cls}`} />;
+    <div className="setup-steps" aria-label={t("setup.steps.position", { current: pos.current, total: pos.total, label })}>
+      {WIZARD_STEPS.map((s) => {
+        const state = dotState(s, current);
+        return (
+          <div
+            key={s}
+            className={`setup-step-dot${state === "todo" ? "" : ` ${state}`}`}
+            title={t(`setup.steps.${s}`)}
+            aria-hidden="true"
+          />
+        );
       })}
-      <span className="setup-step-label">{labels[WIZARD_STEPS.indexOf(current)]}</span>
+      <span className="setup-step-label" aria-hidden="true">
+        {pos.current}/{pos.total} · {label}
+      </span>
+    </div>
+  );
+}
+
+// ─── 운영 모드 비밀값 경고 (첫 화면) ──────────────────────────────────────────
+
+function SecretWarningBox({ check }: { check: SecretCheck }) {
+  const { t } = useTranslation();
+  const blocking = check.warnings.some((w) => w.blocksInstall);
+  const where =
+    check.platform === "railway"
+      ? t("setup.secrets.whereRailway")
+      : check.runtime === "container"
+      ? t("setup.secrets.whereContainer")
+      : check.runtime === "systemd"
+      ? t("setup.secrets.whereSystemd")
+      : t("setup.secrets.whereDirect");
+  return (
+    <div className={`setup-alert ${blocking ? "error" : "warn"}`} role="alert">
+      <strong>{blocking ? t("setup.secrets.titleBlocking") : t("setup.secrets.titleWarn")}</strong>
+      <ul className="setup-secret-list">
+        {check.warnings.map((w) => (
+          <li key={w.name}>
+            <code>{w.name}</code> — {t(`setup.secrets.problem.${w.problem}`)}
+            {!w.blocksInstall && ` ${t("setup.secrets.refreshFallback")}`}
+          </li>
+        ))}
+      </ul>
+      <p className="setup-secret-p">{t("setup.secrets.what")}</p>
+      <p className="setup-secret-p">{where}</p>
+      <p className="setup-secret-p">
+        {t("setup.secrets.generate")} <code>openssl rand -base64 48</code>
+      </p>
+      <p className="setup-secret-p">{t("setup.secrets.never")}</p>
     </div>
   );
 }
 
 // ─── Step 1: Welcome ──────────────────────────────────────────────────────────
 
-function WelcomeStep({ onNext }: { onNext: () => void }) {
+function WelcomeStep({ onNext, secrets }: { onNext: () => void; secrets: SecretCheck | null }) {
+  const { t } = useTranslation();
   const [code, setCode] = useState(getSetupCode());
   const [checking, setChecking] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
 
   const handleNext = async () => {
     if (!code.trim()) {
-      setCodeError("서버 콘솔에 표시된 설치 코드를 입력해 주세요.");
+      setCodeError(t("setup.welcome.codeRequired"));
       return;
     }
     setChecking(true);
     setCodeError(null);
     try {
-      await verifySetupCode(code.trim());
+      await verifySetupCode(t, code.trim());
       saveSetupCode(code.trim());
       onNext();
     } catch (e: unknown) {
@@ -200,30 +292,28 @@ function WelcomeStep({ onNext }: { onNext: () => void }) {
     <>
       <div className="setup-welcome">
         <div className="setup-welcome-hero">
-          <h2 className="setup-title">Fieldstack에 오신 것을 환영합니다</h2>
-          <p className="setup-desc">
-            몇 가지 설정만 완료하면 바로 사용할 수 있습니다.
-            설치는 약 1~2분 내에 완료됩니다.
-          </p>
+          <h2 className="setup-title">{t("setup.welcome.title")}</h2>
+          <p className="setup-desc">{t("setup.welcome.desc")}</p>
         </div>
         <div className="setup-feature-list">
           <div className="setup-feature-item">
             <span className="setup-feature-item-icon">✓</span>
-            <span>PostgreSQL 데이터베이스 자동 설치 및 구성 (Docker 지원)</span>
+            <span>{t("setup.welcome.feature1")}</span>
           </div>
           <div className="setup-feature-item">
             <span className="setup-feature-item-icon">✓</span>
-            <span>관리자 계정 및 PIN 설정</span>
+            <span>{t("setup.welcome.feature2")}</span>
           </div>
           <div className="setup-feature-item">
             <span className="setup-feature-item-icon">✓</span>
-            <span>모듈별 기능 활성화 및 마켓플레이스 연동</span>
+            <span>{t("setup.welcome.feature3")}</span>
           </div>
         </div>
       </div>
+      {secrets && <SecretWarningBox check={secrets} />}
       <div className="setup-section">
         <div className="setup-field">
-          <label className="setup-label" htmlFor="sw-setup-code">설치 코드</label>
+          <label className="setup-label" htmlFor="sw-setup-code">{t("setup.welcome.codeLabel")}</label>
           <input
             id="sw-setup-code"
             className={`setup-input${codeError ? " error" : ""}`}
@@ -234,83 +324,72 @@ function WelcomeStep({ onNext }: { onNext: () => void }) {
             autoComplete="off"
             spellCheck={false}
           />
-          <span className="setup-input-hint">
-            서버를 실행한 콘솔(로그)의 설치 안내 상자에 표시된 코드입니다. 서버 주인만 첫 관리자를 만들 수 있게 확인합니다.
-          </span>
+          <span className="setup-input-hint">{t("setup.welcome.codeHint")}</span>
           {codeError && <span className="setup-input-error">{codeError}</span>}
         </div>
       </div>
       <div className="setup-footer">
         <button className="setup-btn primary" onClick={() => { void handleNext(); }} disabled={checking}>
-          {checking ? "확인 중..." : "설치 시작 →"}
+          {checking ? t("setup.welcome.checking") : t("setup.welcome.start")}
         </button>
       </div>
     </>
   );
 }
 
-// ─── Step 2: Configuration ────────────────────────────────────────────────────
+// ─── Step 2: Database ─────────────────────────────────────────────────────────
 
-interface ConfigFormData {
-  email: string;
-  password: string;
-  confirmPassword: string;
-  pin: string;
-  dbProvider: DbProvider;
-  postgresUrl: string;
-  sqlitePath: string;
-  selectedRuntime: RuntimeId | null;
+/** DB 단계에서 이전·다음으로 오가도 남아야 하는 것 (루트에 둔다) */
+interface DbStepState {
+  connOk: boolean;
+  showManualUrl: boolean;
 }
 
-interface ConfigStepProps {
-  onNext: (data: ConfigFormData) => void;
+interface DatabaseStepProps {
+  form: ConfigFormData;
+  set: SetField;
+  dbState: DbStepState;
+  setDbState: (patch: Partial<DbStepState>) => void;
+  onNext: () => void;
   onBack: () => void;
 }
 
-function ConfigStep({ onNext, onBack }: ConfigStepProps) {
+function DatabaseStep({ form, set, dbState, setDbState, onNext, onBack }: DatabaseStepProps) {
   const { t } = useTranslation();
-  const [pwTouched, setPwTouched] = useState(false);
-  const [form, setForm] = useState<ConfigFormData>({
-    email: "",
-    password: "",
-    confirmPassword: "",
-    pin: "",
-    dbProvider: "postgres",
-    postgresUrl: "",
-    sqlitePath: "db/fieldstack.db",
-    selectedRuntime: null,
-  });
-  const [errors, setErrors] = useState<Partial<Record<keyof ConfigFormData | "general", string>>>({});
+  const { connOk, showManualUrl } = dbState;
+  const setConnOk = (v: boolean) => setDbState({ connOk: v });
+  const [errors, setErrors] = useState<{ postgresUrl?: string; general?: string }>({});
   const [dbOptions, setDbOptions] = useState<DbOptions | null>(null);
   const [runtimes, setRuntimes] = useState<RuntimeOption[] | null>(null);
   const [runtimeLoading, setRuntimeLoading] = useState(false);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [provisionStatus, setProvisionStatus] = useState<string | null>(null);
   const [provisioning, setProvisioning] = useState(false);
-  const [showManualUrl, setShowManualUrl] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
-  const [connOk, setConnOk] = useState(false);
   const provisionRef = useRef<AbortController | null>(null);
 
-  const set = <K extends keyof ConfigFormData>(key: K, val: ConfigFormData[K]) => {
-    setForm((prev) => ({ ...prev, [key]: val }));
-    setErrors((prev) => ({ ...prev, [key]: undefined }));
-    if (key === "postgresUrl") setConnOk(false);
+  const setField: SetField = (key, val) => {
+    set(key, val);
+    if (key === "postgresUrl") {
+      setConnOk(false);
+      setErrors((prev) => ({ ...prev, postgresUrl: undefined }));
+    }
   };
 
   // DB 설정 방식 확인 (환경변수로 정한 DB·자동 준비 가능 여부)
   useEffect(() => {
-    fetchDbOptions()
+    fetchDbOptions(t)
       .then((opts) => {
         setDbOptions(opts);
         if (opts.fromEnv) {
           set("dbProvider", opts.fromEnv.provider);
         } else if (!opts.autoSetup) {
-          setShowManualUrl(true);
+          setDbState({ showManualUrl: true });
         }
       })
       .catch(() => setDbOptions({ autoSetup: true, fromEnv: null }));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // 화면을 처음 열 때 한 번만
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const envDb = dbOptions?.fromEnv ?? null;
@@ -322,27 +401,32 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     if (form.dbProvider !== "postgres" || runtimes !== null) return;
     setRuntimeLoading(true);
     setRuntimeError(null);
-    detectRuntimes()
+    detectRuntimes(t)
       .then(({ runtimes: r }) => {
         setRuntimes(r);
-        // 자동으로 가장 좋은 런타임 선택
-        const best = r.find((rt) => rt.status === "ready") ?? r[0];
-        if (best) set("selectedRuntime", best.id);
+        // 고른 것이 없으면 가장 좋은 런타임을 고름 (이전으로 돌아왔을 때 고른 값은 그대로)
+        if (!form.selectedRuntime) {
+          const best = r.find((rt) => rt.status === "ready") ?? r[0];
+          if (best) set("selectedRuntime", best.id);
+        }
       })
       .catch((e: unknown) => {
         setRuntimeError((e as Error).message);
       })
       .finally(() => setRuntimeLoading(false));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.dbProvider, dbOptions]);
+
+  // 단계를 떠나면 진행 중인 자동 설치 스트림을 끊는다
+  useEffect(() => () => provisionRef.current?.abort(), []);
 
   // DB 자동 프로비저닝 (SSE)
   const handleProvision = async () => {
     if (!form.selectedRuntime) return;
     setProvisioning(true);
-    setProvisionStatus("프로비저닝을 시작하는 중...");
+    setProvisionStatus(t("setup.db.provisionStarting"));
     setConnOk(false);
-    setErrors((prev) => ({ ...prev, postgresUrl: undefined, general: undefined }));
+    setErrors({});
 
     const ctrl = new AbortController();
     provisionRef.current = ctrl;
@@ -356,11 +440,11 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({})) as SetupErrorBody;
-        throw new Error(describeSetupError(body, "자동 설치를 시작하지 못했습니다."));
+        throw new Error(describeSetupError(body, t("setup.db.provisionFailed")));
       }
 
       const reader = res.body?.getReader();
-      if (!reader) throw new Error("SSE 스트림을 읽을 수 없습니다.");
+      if (!reader) throw new Error(t("setup.streamUnreadable"));
       const decoder = new TextDecoder();
       let buffer = "";
 
@@ -381,7 +465,7 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
           };
           setProvisionStatus(payload.message);
           if (payload.status === "error") {
-            setErrors((prev) => ({ ...prev, general: payload.message + (payload.error ? `: ${payload.error}` : "") }));
+            setErrors({ general: payload.message + (payload.error ? `: ${payload.error}` : "") });
             setProvisioning(false);
             return;
           }
@@ -393,7 +477,7 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
       }
     } catch (e: unknown) {
       if ((e as Error).name !== "AbortError") {
-        setErrors((prev) => ({ ...prev, general: (e as Error).message }));
+        setErrors({ general: (e as Error).message });
       }
     } finally {
       setProvisioning(false);
@@ -406,12 +490,12 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     if (!envDb) return;
     setTestingConn(true);
     setConnOk(false);
-    setErrors((prev) => ({ ...prev, postgresUrl: undefined, general: undefined }));
+    setErrors({});
     try {
-      await testDbConnection(envDb.provider);
+      await testDbConnection(t, envDb.provider);
       setConnOk(true);
     } catch (e: unknown) {
-      setErrors((prev) => ({ ...prev, general: (e as Error).message }));
+      setErrors({ general: (e as Error).message });
     } finally {
       setTestingConn(false);
     }
@@ -420,17 +504,17 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
   // 수동 연결 테스트
   const handleTestConnection = async () => {
     if (!form.postgresUrl) {
-      setErrors((prev) => ({ ...prev, postgresUrl: "PostgreSQL URL을 입력해 주세요." }));
+      setErrors({ postgresUrl: t("setup.db.urlRequired") });
       return;
     }
     setTestingConn(true);
     setConnOk(false);
-    setErrors((prev) => ({ ...prev, postgresUrl: undefined, general: undefined }));
+    setErrors({});
     try {
-      await testDbConnection("postgres", form.postgresUrl);
+      await testDbConnection(t, "postgres", form.postgresUrl);
       setConnOk(true);
     } catch (e: unknown) {
-      setErrors((prev) => ({ ...prev, postgresUrl: (e as Error).message }));
+      setErrors({ postgresUrl: (e as Error).message });
     } finally {
       setTestingConn(false);
     }
@@ -438,30 +522,10 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
 
   const validate = (): boolean => {
     const next: typeof errors = {};
-    if (!form.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      next.email = "올바른 이메일을 입력해 주세요.";
-    }
-    const pwRules = validatePassword(form.password);
-    if (!pwRules.valid) {
-      next.password = t("passwordPolicy.weak", { reason: passwordProblemText(t, pwRules.problems) });
-    }
-    if (form.password !== form.confirmPassword) {
-      next.confirmPassword = "비밀번호가 일치하지 않습니다.";
-    }
-    const pinProblem = checkNewAdminPin(form.pin);
-    if (pinProblem === "format") {
-      next.pin = "PIN은 숫자 4~6자리여야 합니다.";
-    } else if (pinProblem === "easy") {
-      next.pin = t("adminPin.easy");
-    }
     if (envDb && !connOk) {
-      next.general = "연결 테스트를 먼저 통과해야 합니다.";
+      next.general = t("setup.db.testFirst");
     } else if (!envDb && form.dbProvider === "postgres" && !connOk) {
-      if (!form.postgresUrl) {
-        next.postgresUrl = "PostgreSQL URL을 입력하거나 자동 설치를 완료해 주세요.";
-      } else {
-        next.postgresUrl = "연결 테스트를 먼저 통과해야 합니다.";
-      }
+      next.postgresUrl = form.postgresUrl ? t("setup.db.testFirst") : t("setup.db.urlOrAuto");
     }
     setErrors(next);
     return Object.keys(next).length === 0;
@@ -469,7 +533,8 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (validate()) onNext(form);
+    if (provisioning) return;
+    if (validate()) onNext();
   };
 
   const selectedRuntime = runtimes?.find((r) => r.id === form.selectedRuntime);
@@ -480,94 +545,23 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
 
   return (
     <form onSubmit={handleSubmit} noValidate>
-      {/* 관리자 계정 */}
+      <h2 className="setup-title">{t("setup.db.title")}</h2>
+      <p className="setup-desc">{t("setup.db.desc")}</p>
+
       <div className="setup-section">
-        <div className="setup-section-title">관리자 계정</div>
-
-        <div className="setup-field">
-          <label className="setup-label" htmlFor="sw-email">이메일</label>
-          <input
-            id="sw-email"
-            type="email"
-            className={`setup-input${errors.email ? " error" : ""}`}
-            value={form.email}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => set("email", e.target.value)}
-            placeholder="admin@example.com"
-            autoComplete="email"
-          />
-          {errors.email && <span className="setup-input-error">{errors.email}</span>}
-        </div>
-
-        <div className="setup-field">
-          <label className="setup-label" htmlFor="sw-pw">비밀번호</label>
-          <input
-            id="sw-pw"
-            type="password"
-            className={`setup-input${errors.password ? " error" : ""}`}
-            value={form.password}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => { set("password", e.target.value); setPwTouched(true); }}
-            placeholder={t("passwordPolicy.rules.length", { min: PASSWORD_POLICY.minLength, max: PASSWORD_POLICY.maxLength })}
-            autoComplete="new-password"
-            aria-describedby="sw-pw-rules"
-          />
-          <PasswordRuleList id="sw-pw-rules" value={form.password} active={pwTouched || Boolean(errors.password)} />
-          {errors.password && <span className="setup-input-error">{errors.password}</span>}
-        </div>
-
-        <div className="setup-field">
-          <label className="setup-label" htmlFor="sw-pw2">비밀번호 확인</label>
-          <input
-            id="sw-pw2"
-            type="password"
-            className={`setup-input${errors.confirmPassword ? " error" : ""}`}
-            value={form.confirmPassword}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => set("confirmPassword", e.target.value)}
-            placeholder="비밀번호 재입력"
-            autoComplete="new-password"
-          />
-          {errors.confirmPassword && <span className="setup-input-error">{errors.confirmPassword}</span>}
-        </div>
-
-        <div className="setup-field">
-          <label className="setup-label" htmlFor="sw-pin">관리자 PIN</label>
-          <input
-            id="sw-pin"
-            type="password"
-            inputMode="numeric"
-            className={`setup-input${errors.pin ? " error" : ""}`}
-            value={form.pin}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => set("pin", e.target.value.replace(/\D/g, ""))}
-            placeholder="숫자 4~6자리"
-            maxLength={ADMIN_PIN_POLICY.maxLength}
-            autoComplete="new-password"
-          />
-          {errors.pin
-            ? <span className="setup-input-error">{errors.pin}</span>
-            : form.pin.length >= ADMIN_PIN_POLICY.minLength && isEasyAdminPin(form.pin)
-            ? <span className="setup-input-error" role="alert">{t("adminPin.easy")}</span>
-            : <span className="setup-input-hint">{ADMIN_PIN_HINT}. 관리자 기능을 쓸 때 한 번 더 확인하는 데 씁니다.</span>}
-        </div>
-      </div>
-
-      {/* 데이터베이스 */}
-      <div className="setup-section">
-        <div className="setup-section-title">데이터베이스</div>
-
         {!dbOptions && (
           <p className="setup-input-hint">
-            <span className="setup-spinner" /> DB 설정 방식을 확인하는 중...
+            <span className="setup-spinner" /> {t("setup.db.optionsLoading")}
           </p>
         )}
 
         {envDb && (
           <>
             <div className="setup-alert ok" style={{ wordBreak: "break-all" }}>
-              서버 환경변수로 정해진 DB를 씁니다 ({envDb.provider === "postgres" ? "PostgreSQL" : "SQLite"}):{" "}
+              {t("setup.db.fromEnv", { provider: envDb.provider === "postgres" ? "PostgreSQL" : "SQLite" })}{" "}
               <code style={{ fontSize: "11px" }}>{envDb.display}</code>
             </div>
-            <p className="setup-input-hint">
-              다른 DB를 쓰려면 서버의 DB_PROVIDER·DATABASE_URL 환경변수를 바꾸고 서버를 다시 시작하세요.
-            </p>
+            <p className="setup-input-hint">{t("setup.db.fromEnvHint")}</p>
             <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
               <button
                 type="button"
@@ -575,9 +569,9 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
                 onClick={handleTestEnvDb}
                 disabled={testingConn}
               >
-                {testingConn ? <><span className="setup-spinner" /> 테스트 중...</> : "연결 테스트"}
+                {testingConn ? <><span className="setup-spinner" /> {t("setup.db.testing")}</> : t("setup.db.test")}
               </button>
-              {connOk && <span className="setup-provision-status" style={{ color: "var(--ok)" }}>✓ 연결 성공</span>}
+              {connOk && <span className="setup-provision-status" style={{ color: "var(--ok)" }}>✓ {t("setup.db.testOk")}</span>}
             </div>
             {errors.general && (
               <div className="setup-alert error" style={{ whiteSpace: "pre-line" }}>{errors.general}</div>
@@ -593,7 +587,7 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
             onClick={() => { set("dbProvider", "postgres"); setConnOk(false); }}
           >
             <div className="setup-db-tab-name">PostgreSQL</div>
-            <div className="setup-db-tab-desc">권장 · 모든 기능 지원</div>
+            <div className="setup-db-tab-desc">{t("setup.db.postgresDesc")}</div>
           </button>
           <button
             type="button"
@@ -601,28 +595,23 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
             onClick={() => set("dbProvider", "sqlite")}
           >
             <div className="setup-db-tab-name">SQLite</div>
-            <div className="setup-db-tab-desc">혼자 쓰는 간편 설치</div>
+            <div className="setup-db-tab-desc">{t("setup.db.sqliteDesc")}</div>
           </button>
         </div>
 
         {form.dbProvider === "sqlite" && (
           <>
-            <div className="setup-alert warn">
-              파일 하나에 저장하는 간편 방식입니다. 여러 사람이 동시에 많이 쓰거나 DB를 따로 백업·운영하려면
-              PostgreSQL을 쓰세요. SQLite와 PostgreSQL 사이에 데이터를 옮기는 기능은 아직 없습니다.
-            </div>
+            <div className="setup-alert warn">{t("setup.db.sqliteWarn")}</div>
             <div className="setup-field">
-              <label className="setup-label" htmlFor="sw-sqlite">SQLite 파일 경로</label>
+              <label className="setup-label" htmlFor="sw-sqlite">{t("setup.db.sqlitePath")}</label>
               <input
                 id="sw-sqlite"
                 type="text"
                 className="setup-input"
                 value={form.sqlitePath}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => set("sqlitePath", e.target.value)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setField("sqlitePath", e.target.value)}
               />
-              <p className="setup-input-hint">
-                상대 경로는 데이터 폴더(FIELDSTACK_DATA_DIR, 기본값: 사용자 홈의 .fieldstack) 기준입니다.
-              </p>
+              <p className="setup-input-hint">{t("setup.db.sqlitePathHint")}</p>
             </div>
           </>
         )}
@@ -632,7 +621,7 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
             {/* 런타임 선택 */}
             {runtimeLoading && (
               <p className="setup-input-hint">
-                <span className="setup-spinner" /> 사용 가능한 런타임을 감지하는 중...
+                <span className="setup-spinner" /> {t("setup.db.detecting")}
               </p>
             )}
             {runtimeError && (
@@ -644,9 +633,6 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
                   const badgeCls =
                     rt.status === "ready" ? "ready" :
                     rt.status === "installed_not_running" ? "warn" : "error";
-                  const badgeLabel =
-                    rt.status === "ready" ? "사용 가능" :
-                    rt.status === "installed_not_running" ? "중지됨" : "미설치";
                   return (
                     <div
                       key={rt.id}
@@ -664,18 +650,14 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
                         <div className="setup-runtime-label">{rt.label}</div>
                         <div className="setup-runtime-desc">{rt.description}</div>
                       </div>
-                      <span className={`setup-runtime-badge ${badgeCls}`}>{badgeLabel}</span>
+                      <span className={`setup-runtime-badge ${badgeCls}`}>{t(`setup.db.runtimeStatus.${rt.status}`)}</span>
                     </div>
                   );
                 })}
               </div>
             )}
 
-            {!autoSetup && (
-              <p className="setup-input-hint">
-                이 설치(컨테이너)에서는 DB를 자동으로 띄우지 않습니다. PostgreSQL 연결 주소를 입력하세요.
-              </p>
-            )}
+            {!autoSetup && <p className="setup-input-hint">{t("setup.db.noAutoSetup")}</p>}
 
             {/* 자동 설치 버튼 */}
             {autoSetup && runtimes && !showManualUrl && (
@@ -687,8 +669,8 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
                   onClick={handleProvision}
                 >
                   {provisioning ? (
-                    <><span className="setup-spinner" /> 설치 중...</>
-                  ) : connOk ? "✓ 연결됨" : "자동 설치 및 연결"}
+                    <><span className="setup-spinner" /> {t("setup.db.provisioning")}</>
+                  ) : connOk ? `✓ ${t("setup.db.connected")}` : t("setup.db.provision")}
                 </button>
                 {provisionStatus && (
                   <span className="setup-provision-status">{provisionStatus}</span>
@@ -705,21 +687,21 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
               <button
                 type="button"
                 className="setup-manual-toggle"
-                onClick={() => { setShowManualUrl((v) => !v); setConnOk(false); }}
+                onClick={() => setDbState({ showManualUrl: !showManualUrl, connOk: false })}
               >
-                {showManualUrl ? "▲ 자동 설치로 돌아가기" : "직접 URL 입력하기"}
+                {showManualUrl ? `▲ ${t("setup.db.backToAuto")}` : t("setup.db.manualUrl")}
               </button>
             )}
 
             {showManualUrl && (
               <div className="setup-field">
-                <label className="setup-label" htmlFor="sw-pg-url">PostgreSQL URL</label>
+                <label className="setup-label" htmlFor="sw-pg-url">{t("setup.db.urlLabel")}</label>
                 <input
                   id="sw-pg-url"
                   type="text"
                   className={`setup-input${errors.postgresUrl ? " error" : ""}`}
                   value={form.postgresUrl}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => set("postgresUrl", e.target.value)}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => setField("postgresUrl", e.target.value)}
                   placeholder="postgresql://user:pass@localhost:5432/db"
                 />
                 {errors.postgresUrl && <span className="setup-input-error">{errors.postgresUrl}</span>}
@@ -730,9 +712,9 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
                     onClick={handleTestConnection}
                     disabled={testingConn}
                   >
-                    {testingConn ? <><span className="setup-spinner" /> 테스트 중...</> : "연결 테스트"}
+                    {testingConn ? <><span className="setup-spinner" /> {t("setup.db.testing")}</> : t("setup.db.test")}
                   </button>
-                  {connOk && <span className="setup-provision-status" style={{ color: "var(--ok)" }}>✓ 연결 성공</span>}
+                  {connOk && <span className="setup-provision-status" style={{ color: "var(--ok)" }}>✓ {t("setup.db.testOk")}</span>}
                 </div>
               </div>
             )}
@@ -740,7 +722,7 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
             {/* 프로비저닝 후 URL 표시 */}
             {!showManualUrl && form.postgresUrl && connOk && (
               <div className="setup-alert ok" style={{ wordBreak: "break-all" }}>
-                ✓ 연결 완료: <code style={{ fontSize: "11px" }}>{form.postgresUrl}</code>
+                ✓ {t("setup.db.connectedTo")} <code style={{ fontSize: "11px" }}>{form.postgresUrl}</code>
               </div>
             )}
 
@@ -753,18 +735,158 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
       </div>
 
       <div className="setup-footer">
-        <button type="button" className="setup-btn secondary" onClick={onBack}>
-          이전
+        <button type="button" className="setup-btn secondary" onClick={onBack} disabled={provisioning}>
+          {t("setup.back")}
         </button>
-        <button type="submit" className="setup-btn primary">
-          설치 시작 →
+        <button type="submit" className="setup-btn primary" disabled={provisioning}>
+          {t("setup.next")}
         </button>
       </div>
     </form>
   );
 }
 
-// ─── Step 3: Progress ──────────────────────────────────────────────────────────
+// ─── Step 3: Admin account ────────────────────────────────────────────────────
+
+interface AdminStepProps {
+  form: ConfigFormData;
+  set: SetField;
+  onNext: () => void;
+  onBack: () => void;
+}
+
+type AdminErrors = Partial<Record<"email" | "password" | "confirmPassword" | "pin", string>>;
+
+function AdminStep({ form, set, onNext, onBack }: AdminStepProps) {
+  const { t } = useTranslation();
+  const [pwTouched, setPwTouched] = useState(form.password.length > 0);
+  const [errors, setErrors] = useState<AdminErrors>({});
+
+  const setField: SetField = (key, val) => {
+    set(key, val);
+    setErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
+
+  const validate = (): boolean => {
+    const next: AdminErrors = {};
+    if (!form.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
+      next.email = t("setup.admin.invalidEmail");
+    }
+    const pwRules = validatePassword(form.password);
+    if (!pwRules.valid) {
+      next.password = t("passwordPolicy.weak", { reason: passwordProblemText(t, pwRules.problems) });
+    }
+    if (form.password !== form.confirmPassword) {
+      next.confirmPassword = t("setup.admin.mismatch");
+    }
+    const pinProblem = checkNewAdminPin(form.pin);
+    if (pinProblem === "format") {
+      next.pin = t("adminPin.format", { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength });
+    } else if (pinProblem === "easy") {
+      next.pin = t("adminPin.easy");
+    }
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (validate()) onNext();
+  };
+
+  return (
+    <form onSubmit={handleSubmit} noValidate>
+      <h2 className="setup-title">{t("setup.admin.title")}</h2>
+      <p className="setup-desc">{t("setup.admin.desc")}</p>
+
+      <div className="setup-section">
+        <div className="setup-field">
+          <label className="setup-label" htmlFor="sw-email">{t("setup.admin.email")}</label>
+          <input
+            id="sw-email"
+            type="email"
+            className={`setup-input${errors.email ? " error" : ""}`}
+            value={form.email}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setField("email", e.target.value)}
+            placeholder="admin@example.com"
+            autoComplete="email"
+          />
+          {errors.email && <span className="setup-input-error">{errors.email}</span>}
+        </div>
+
+        <div className="setup-field">
+          <label className="setup-label" htmlFor="sw-pw">{t("setup.admin.password")}</label>
+          <input
+            id="sw-pw"
+            type="password"
+            className={`setup-input${errors.password ? " error" : ""}`}
+            value={form.password}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => { setField("password", e.target.value); setPwTouched(true); }}
+            placeholder={t("passwordPolicy.rules.length", { min: PASSWORD_POLICY.minLength, max: PASSWORD_POLICY.maxLength })}
+            autoComplete="new-password"
+            aria-describedby="sw-pw-rules"
+          />
+          <PasswordRuleList id="sw-pw-rules" value={form.password} active={pwTouched || Boolean(errors.password)} />
+          {errors.password && <span className="setup-input-error">{errors.password}</span>}
+        </div>
+
+        <div className="setup-field">
+          <label className="setup-label" htmlFor="sw-pw2">{t("setup.admin.confirm")}</label>
+          <input
+            id="sw-pw2"
+            type="password"
+            className={`setup-input${errors.confirmPassword ? " error" : ""}`}
+            value={form.confirmPassword}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setField("confirmPassword", e.target.value)}
+            placeholder={t("setup.admin.confirmPlaceholder")}
+            autoComplete="new-password"
+            aria-describedby="sw-pw2-match"
+          />
+          <PasswordMatchHint id="sw-pw2-match" password={form.password} confirm={form.confirmPassword} />
+          {errors.confirmPassword && form.confirmPassword.length === 0 && (
+            <span className="setup-input-error">{errors.confirmPassword}</span>
+          )}
+        </div>
+
+        <div className="setup-field">
+          <label className="setup-label" htmlFor="sw-pin">{t("setup.admin.pin")}</label>
+          <input
+            id="sw-pin"
+            type="password"
+            inputMode="numeric"
+            className={`setup-input${errors.pin ? " error" : ""}`}
+            value={form.pin}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setField("pin", e.target.value.replace(/\D/g, ""))}
+            placeholder={t("setup.admin.pinPlaceholder", { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength })}
+            maxLength={ADMIN_PIN_POLICY.maxLength}
+            autoComplete="new-password"
+          />
+          {errors.pin
+            ? <span className="setup-input-error">{errors.pin}</span>
+            : form.pin.length >= ADMIN_PIN_POLICY.minLength && isEasyAdminPin(form.pin)
+            ? <span className="setup-input-error" role="alert">{t("adminPin.easy")}</span>
+            : (
+              <span className="setup-input-hint">
+                {t("adminPin.hint", { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength })}{" "}
+                {t("setup.admin.pinHint")}
+              </span>
+            )}
+        </div>
+      </div>
+
+      <div className="setup-footer">
+        <button type="button" className="setup-btn secondary" onClick={onBack}>
+          {t("setup.back")}
+        </button>
+        <button type="submit" className="setup-btn primary">
+          {t("setup.install")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ─── Step 4: Progress ──────────────────────────────────────────────────────────
 
 const SETUP_STEPS_ORDER: SetupStep[] = [
   "db_connect",
@@ -782,6 +904,7 @@ interface ProgressStepProps {
 }
 
 function ProgressStep({ entries, hasError }: ProgressStepProps) {
+  const { t } = useTranslation();
   const iconFor = (status: ProgressEntry["status"]) => {
     if (status === "done") return "✓";
     if (status === "running") return <span className="setup-spinner" />;
@@ -791,8 +914,8 @@ function ProgressStep({ entries, hasError }: ProgressStepProps) {
 
   return (
     <>
-      <h2 className="setup-title">설치 진행 중</h2>
-      <p className="setup-desc">잠시 기다려 주세요. 창을 닫지 마세요.</p>
+      <h2 className="setup-title">{t("setup.progress.title")}</h2>
+      <p className="setup-desc">{t("setup.progress.desc")}</p>
       <div className="setup-progress-list">
         {SETUP_STEPS_ORDER.map((step) => {
           const entry = entries.find((e) => e.step === step);
@@ -803,7 +926,7 @@ function ProgressStep({ entries, hasError }: ProgressStepProps) {
                 {iconFor(status)}
               </div>
               <div className="setup-progress-content">
-                <div className="setup-progress-step-name">{STEP_LABELS[step]}</div>
+                <div className="setup-progress-step-name">{t(`setup.progress.steps.${step}`)}</div>
                 {entry && (
                   <div className="setup-progress-step-msg">{entry.message}</div>
                 )}
@@ -827,19 +950,15 @@ function ProgressStep({ entries, hasError }: ProgressStepProps) {
           );
         })}
       </div>
-      {hasError && (
-        <div className="setup-alert error">
-          설치 중 오류가 발생했습니다. 위 안내를 확인한 뒤 다시 시도해 주세요.
-          끝난 단계는 다시 시도할 때 건너뛰거나 안전하게 다시 합니다.
-        </div>
-      )}
+      {hasError && <div className="setup-alert error">{t("setup.progress.failed")}</div>}
     </>
   );
 }
 
-// ─── Step 4: Complete ──────────────────────────────────────────────────────────
+// ─── Step 5: Complete ──────────────────────────────────────────────────────────
 
 function CompleteStep({ onGoLogin }: { onGoLogin: () => void }) {
+  const { t } = useTranslation();
   const [countdown, setCountdown] = useState(5);
 
   useEffect(() => {
@@ -859,14 +978,14 @@ function CompleteStep({ onGoLogin }: { onGoLogin: () => void }) {
   return (
     <div className="setup-complete">
       <div className="setup-complete-icon">✓</div>
-      <h2 className="setup-complete-title">설치가 완료되었습니다!</h2>
+      <h2 className="setup-complete-title">{t("setup.complete.title")}</h2>
       <p className="setup-complete-desc">
-        Fieldstack이 성공적으로 설치되었습니다.<br />
-        방금 만든 관리자 계정으로 로그인하세요.
+        {t("setup.complete.desc1")}<br />
+        {t("setup.complete.desc2")}
       </p>
-      <p className="setup-complete-counter">{countdown}초 후 자동으로 이동합니다...</p>
+      <p className="setup-complete-counter">{t("setup.complete.countdown", { count: countdown })}</p>
       <button className="setup-btn primary" onClick={onGoLogin}>
-        지금 로그인 페이지로 이동
+        {t("setup.complete.goLogin")}
       </button>
     </div>
   );
@@ -902,14 +1021,26 @@ function clearRecovery() {
 // ─── Root Wizard ──────────────────────────────────────────────────────────────
 
 export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
+  const { t } = useTranslation();
   // 새로고침 시 progress 단계 복원
-  const recovered = loadRecovery();
+  const [recovered] = useState(loadRecovery);
 
   const [step, setStep] = useState<WizardStep>(recovered ? "progress" : "welcome");
-  const [formData, setFormData] = useState<ConfigFormData | null>(null);
+  const [form, setForm] = useState<ConfigFormData>(EMPTY_FORM);
+  const [dbState, setDbStateRaw] = useState<DbStepState>({ connOk: false, showManualUrl: false });
+  const [submitted, setSubmitted] = useState<ConfigFormData | null>(null);
   const [progressEntries, setProgressEntries] = useState<ProgressEntry[]>(recovered?.entries ?? []);
   const [hasError, setHasError] = useState(recovered?.hasError ?? false);
   const [isRestored, setIsRestored] = useState(recovered !== null);
+  const [secrets, setSecrets] = useState<SecretCheck | null>(null);
+
+  const set: SetField = (key, val) => setForm((prev) => ({ ...prev, [key]: val }));
+  const setDbState = (patch: Partial<DbStepState>) => setDbStateRaw((prev) => ({ ...prev, ...patch }));
+
+  // 첫 화면: 운영 모드에 필요한 비밀값이 없으면 미리 알려 준다 (이름만, 값은 없음)
+  useEffect(() => {
+    void fetchSecretCheck().then(setSecrets);
+  }, []);
 
   // 복원된 상태: /setup/status 폴링 → 서버가 이미 완료했으면 complete로 이동
   useEffect(() => {
@@ -950,11 +1081,16 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
     }
   }, [step, progressEntries, hasError]);
 
-  const handleConfigNext = (data: ConfigFormData) => {
-    setFormData(data);
+  const goBack = () => {
+    const prev = previousStep(step);
+    if (prev) setStep(prev);
+  };
+
+  const startInstall = () => {
+    setSubmitted(form);
     setIsRestored(false);
-    setStep("progress");
-    void runSetup(data);
+    setStep(nextStep("admin"));
+    void runSetup(form);
   };
 
   const runSetup = async (data: ConfigFormData) => {
@@ -987,7 +1123,7 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
         setProgressEntries([{
           step: "db_connect",
           status: "error",
-          message: typeof err.error === "string" ? err.error : "설치를 시작하지 못했습니다.",
+          message: typeof err.error === "string" ? err.error : t("setup.progress.startFailed"),
           ...(err.hint ? { hint: err.hint } : {}),
           ...(err.evidence ? { evidence: err.evidence } : {}),
           ...(err.guide ? { guide: err.guide } : {}),
@@ -997,7 +1133,7 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
       }
 
       const reader = res.body?.getReader();
-      if (!reader) throw new Error("응답 스트림을 읽을 수 없습니다.");
+      if (!reader) throw new Error(t("setup.streamUnreadable"));
       const decoder = new TextDecoder();
       let buffer = "";
 
@@ -1061,28 +1197,33 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
         <div className="setup-header">
           <div className="setup-brand">
             <div className="setup-brand-logo">F</div>
-            <span className="setup-brand-name">Fieldstack 설치</span>
+            <span className="setup-brand-name">{t("setup.brand")}</span>
           </div>
           <StepDots current={step} />
         </div>
         <div className="setup-body">
           {step === "welcome" && (
-            <WelcomeStep onNext={() => setStep("config")} />
+            <WelcomeStep onNext={() => setStep(nextStep("welcome"))} secrets={secrets} />
           )}
-          {step === "config" && (
-            <ConfigStep
-              onNext={handleConfigNext}
-              onBack={() => setStep("welcome")}
+          {step === "database" && (
+            <DatabaseStep
+              form={form}
+              set={set}
+              dbState={dbState}
+              setDbState={setDbState}
+              onNext={() => setStep(nextStep("database"))}
+              onBack={goBack}
             />
+          )}
+          {step === "admin" && (
+            <AdminStep form={form} set={set} onNext={startInstall} onBack={goBack} />
           )}
           {step === "progress" && (
             <>
               {/* 새로고침/재접속 복구 배너 */}
               {isRestored && (
                 <div className="setup-alert warn" style={{ marginBottom: 16 }}>
-                  <strong>재접속 감지됨</strong> — 이전 설치 진행 상태를 복원했습니다.
-                  서버가 아직 설치 중이라면 자동으로 완료 단계로 이동합니다.
-                  설치가 중단된 경우 아래 버튼으로 다시 시도할 수 있습니다.
+                  <strong>{t("setup.restored.title")}</strong> — {t("setup.restored.desc")}
                 </div>
               )}
               <ProgressStep entries={progressEntries} hasError={hasError} />
@@ -1090,16 +1231,21 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
                 <div className="setup-footer">
                   <button
                     className="setup-btn secondary"
-                    onClick={() => { clearRecovery(); setIsRestored(false); setStep("config"); }}
+                    onClick={() => {
+                      clearRecovery();
+                      setIsRestored(false);
+                      // 새로 고침으로 복원했으면 입력값이 없으므로 처음(설치 코드)부터
+                      setStep(submitted ? RETRY_EDIT_STEP : "welcome");
+                    }}
                   >
-                    ← 구성으로 돌아가기
+                    ← {t("setup.progress.backToEdit")}
                   </button>
-                  {formData && !isRestored && (
+                  {submitted && !isRestored && (
                     <button
                       className="setup-btn primary"
-                      onClick={() => { void runSetup(formData); }}
+                      onClick={() => { void runSetup(submitted); }}
                     >
-                      다시 시도
+                      {t("setup.progress.retry")}
                     </button>
                   )}
                 </div>

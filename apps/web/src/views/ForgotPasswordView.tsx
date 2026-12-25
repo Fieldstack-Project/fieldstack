@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Button, Checkbox, FormField, Input } from '@fieldstack/controls';
 import { validatePassword } from '@fieldstack/core/browser';
 
+import { PasswordMatchHint } from '../components/PasswordMatchHint';
 import { passwordProblemText, PasswordRuleList } from '../components/PasswordRuleList';
 import '../styles/forgot-password.css';
 
@@ -272,8 +273,10 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
                   setConfirmPw(e.target.value);
                   setPwError('');
                 }}
+                aria-describedby="fpw-confirm-match"
               />
             </FormField>
+            <PasswordMatchHint id="fpw-confirm-match" password={newPw} confirm={confirmPw} />
             <div className="fpw-logout-all">
               <Checkbox
                 id="fpw-logout-all"

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { validatePassword } from "@fieldstack/core/browser";
 
+import { PasswordMatchHint } from "../components/PasswordMatchHint";
 import { passwordProblemText, PasswordRuleList } from "../components/PasswordRuleList";
 import { apiFetch } from "../lib/apiFetch";
 
@@ -138,7 +139,7 @@ export function ChangePasswordView({ isFirstLogin, onChanged, onCancel }: Change
           <FormField
             label={t('changePassword.confirmPassword')}
             htmlFor="cpw-confirm"
-            error={showConfirmError ? t('changePassword.mismatch') : undefined}
+            error={showConfirmError && confirm.value.length === 0 ? t('changePassword.mismatch') : undefined}
           >
             <Input
               id="cpw-confirm"
@@ -147,8 +148,10 @@ export function ChangePasswordView({ isFirstLogin, onChanged, onCancel }: Change
               value={confirm.value}
               onChange={(e) => setConfirm({ value: e.target.value, touched: true })}
               placeholder="••••••••"
+              aria-describedby="cpw-confirm-match"
             />
           </FormField>
+          <PasswordMatchHint id="cpw-confirm-match" password={next.value} confirm={confirm.value} />
 
           <div className="cpw-logout-others">
             <Checkbox
