@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Alert, Button, Checkbox, FormField, Input } from '@fieldstack/controls';
+import { validatePassword } from '@fieldstack/core/browser';
 
+import { passwordProblemText, PasswordRuleList } from '../components/PasswordRuleList';
 import '../styles/forgot-password.css';
 
 // 'email': 메일 보내기(SMTP)가 아직 없어 메일을 보내지 않는다 — 안내만 보이고 관리자 복구 토큰 경로로 보낸다
@@ -25,6 +27,7 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
   const [token, setToken] = useState('');
   const [tokenError, setTokenError] = useState('');
   const [newPw, setNewPw] = useState('');
+  const [newPwTouched, setNewPwTouched] = useState(false);
   const [confirmPw, setConfirmPw] = useState('');
   const [pwError, setPwError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -44,7 +47,9 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
 
   const handleNewPwSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (newPw.length < 8) { setPwError(t('forgotPassword.errors.passwordTooShort')); return; }
+    setNewPwTouched(true);
+    const rules = validatePassword(newPw);
+    if (!rules.valid) { setPwError(t('passwordPolicy.weak', { reason: passwordProblemText(t, rules.problems) })); return; }
     if (newPw !== confirmPw) { setPwError(t('forgotPassword.errors.passwordMismatch')); return; }
     setIsSubmitting(true);
     setPwError('');
@@ -54,7 +59,11 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: token.trim(), newPassword: newPw, logoutAllSessions: logoutAll }),
       });
-      const json = await res.json() as { success: boolean; error?: string };
+      const json = await res.json() as { success: boolean; error?: string; code?: string; problems?: string[] };
+      if (json.code === 'WEAK_PASSWORD') {
+        setPwError(t('passwordPolicy.weak', { reason: passwordProblemText(t, json.problems ?? []) }));
+        return;
+      }
       if (!res.ok || !json.success) {
         setPwError(json.error ?? t('forgotPassword.errors.invalidToken'));
         return;
@@ -245,10 +254,13 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
                 value={newPw}
                 onChange={(e) => {
                   setNewPw(e.target.value);
+                  setNewPwTouched(true);
                   setPwError('');
                 }}
+                aria-describedby="fpw-pw-rules"
               />
             </FormField>
+            <PasswordRuleList id="fpw-pw-rules" value={newPw} active={newPwTouched} />
             <FormField label={t('forgotPassword.confirmPassword')} htmlFor="fpw-confirmpw">
               <Input
                 id="fpw-confirmpw"

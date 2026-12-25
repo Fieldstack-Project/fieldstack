@@ -167,7 +167,6 @@
     "doneDesc": "You can now sign in with your new password.",
     "goToLogin": "Go to sign in",
     "errors": {
-      "passwordTooShort": "Password must be at least 8 characters.",
       "passwordMismatch": "Passwords do not match.",
       "invalidToken": "Token is invalid or expired.",
       "serverError": "Server connection error. Please try again."
@@ -195,14 +194,6 @@
     "required": "This field is required.",
     "mismatch": "Passwords do not match.",
     "serverError": "Server connection error. Please try again.",
-    "policy": {
-      "label": "Password requirements",
-      "length": "{{min}}–{{max}} characters",
-      "uppercase": "Uppercase letter",
-      "lowercase": "Lowercase letter",
-      "number": "Number",
-      "special": "Special character"
-    },
     "logoutOthers": "Sign out of all other devices",
     "logoutOthersHint": "Keeps only this device signed in and signs out every other phone or computer. Leave this on if your password may have leaked.",
     "wrongCurrent": "Your current password is not correct.",
@@ -236,5 +227,29 @@
     "prefsAdmin": "Admin notifications",
     "prefsUser": "Personal notifications",
     "prefsNone": "Nothing to configure."
+  },
+  "passwordPolicy": {
+    "label": "Password rules",
+    "met": "met",
+    "notMet": "not met yet",
+    "rules": {
+      "length": "{{min}} to {{max}} characters",
+      "upper": "An uppercase letter",
+      "lower": "A lowercase letter",
+      "digit": "A number",
+      "special": "A special character",
+      "notCommon": "Not a common password or one repeated character"
+    },
+    "problems": {
+      "tooShort": "Must be at least {{min}} characters.",
+      "tooLong": "Must be at most {{max}} characters.",
+      "repetitive": "A password made of one repeated character cannot be used.",
+      "common": "This password is too common. Please choose another one.",
+      "noUpper": "Must include an uppercase letter.",
+      "noLower": "Must include a lowercase letter.",
+      "noDigit": "Must include a number.",
+      "noSpecial": "Must include a special character."
+    },
+    "weak": "The password does not meet the rules: {{reason}}"
   }
 }

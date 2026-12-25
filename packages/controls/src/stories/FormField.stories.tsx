@@ -31,7 +31,7 @@ export const WithError: StoryObj = {
 
 export const WithHelpText: StoryObj = {
   render: () => (
-    <FormField label="비밀번호" htmlFor="pw" helpText="영문·숫자·특수문자 포함 8자 이상">
+    <FormField label="비밀번호" htmlFor="pw" helpText="12자 이상, 영어 대·소문자·숫자·특수문자 포함">
       <Input id="pw" type="password" placeholder="비밀번호 입력" />
     </FormField>
   ),

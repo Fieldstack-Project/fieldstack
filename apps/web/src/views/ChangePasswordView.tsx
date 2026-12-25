@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { PASSWORD_POLICY, validatePassword } from "@fieldstack/core/browser";
+import { validatePassword } from "@fieldstack/core/browser";
 
+import { passwordProblemText, PasswordRuleList } from "../components/PasswordRuleList";
 import { apiFetch } from "../lib/apiFetch";
 
 import { Alert, Button, Checkbox, FormField, Input } from "@fieldstack/controls";
@@ -58,7 +59,17 @@ export function ChangePasswordView({ isFirstLogin, onChanged, onCancel }: Change
           logoutOtherSessions: logoutOthers,
         }),
       });
-      const json = (await res.json().catch(() => ({}))) as { success?: boolean; data?: { revokedSessions?: number } };
+      const json = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        code?: string;
+        problems?: string[];
+        data?: { revokedSessions?: number };
+      };
+      if (json.code === "WEAK_PASSWORD") {
+        // 서버도 같은 규칙(core validatePassword)으로 검사한다 — 화면 검사를 거쳤다면 보통 오지 않음
+        setApiError(t("passwordPolicy.weak", { reason: passwordProblemText(t, json.problems ?? []) }));
+        return;
+      }
       if (res.status === 403) {
         setApiError(t('changePassword.wrongCurrent'));
         return;
@@ -122,21 +133,7 @@ export function ChangePasswordView({ isFirstLogin, onChanged, onCancel }: Change
             />
           </FormField>
 
-          <ul className="cpw-policy" id="cpw-policy" aria-label={t('changePassword.policy.label')}>
-            <PolicyItem
-              met={next.value.length >= PASSWORD_POLICY.minLength && next.value.length <= PASSWORD_POLICY.maxLength}
-              active={next.touched || submitted}
-              label={t('changePassword.policy.length', { min: PASSWORD_POLICY.minLength, max: PASSWORD_POLICY.maxLength })}
-            />
-            <PolicyItem met={/[A-Z]/.test(next.value)} active={next.touched || submitted} label={t('changePassword.policy.uppercase')} />
-            <PolicyItem met={/[a-z]/.test(next.value)} active={next.touched || submitted} label={t('changePassword.policy.lowercase')} />
-            <PolicyItem met={/\d/.test(next.value)} active={next.touched || submitted} label={t('changePassword.policy.number')} />
-            <PolicyItem
-              met={/[^a-zA-Z0-9]/.test(next.value)}
-              active={next.touched || submitted}
-              label={t('changePassword.policy.special')}
-            />
-          </ul>
+          <PasswordRuleList id="cpw-policy" value={next.value} active={next.touched || submitted} />
 
           <FormField
             label={t('changePassword.confirmPassword')}
@@ -175,15 +172,5 @@ export function ChangePasswordView({ isFirstLogin, onChanged, onCancel }: Change
         </form>
       </section>
     </main>
-  );
-}
-
-function PolicyItem({ met, active, label }: { met: boolean; active: boolean; label: string }) {
-  const state = !active ? "idle" : met ? "ok" : "fail";
-  return (
-    <li className={`cpw-policy-item cpw-policy-${state}`} aria-live="polite">
-      <span className="cpw-policy-dot" aria-hidden="true" />
-      {label}
-    </li>
   );
 }

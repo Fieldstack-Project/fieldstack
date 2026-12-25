@@ -1,7 +1,16 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/core/browser";
+import {
+  ADMIN_PIN_HINT,
+  ADMIN_PIN_POLICY,
+  checkNewAdminPin,
+  isEasyAdminPin,
+  PASSWORD_POLICY,
+  validatePassword,
+} from "@fieldstack/core/browser";
+
+import { passwordProblemText, PasswordRuleList } from "../components/PasswordRuleList";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -260,6 +269,7 @@ interface ConfigStepProps {
 
 function ConfigStep({ onNext, onBack }: ConfigStepProps) {
   const { t } = useTranslation();
+  const [pwTouched, setPwTouched] = useState(false);
   const [form, setForm] = useState<ConfigFormData>({
     email: "",
     password: "",
@@ -431,8 +441,9 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
     if (!form.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
       next.email = "올바른 이메일을 입력해 주세요.";
     }
-    if (!form.password || form.password.length < 8) {
-      next.password = "비밀번호는 8자 이상이어야 합니다.";
+    const pwRules = validatePassword(form.password);
+    if (!pwRules.valid) {
+      next.password = t("passwordPolicy.weak", { reason: passwordProblemText(t, pwRules.problems) });
     }
     if (form.password !== form.confirmPassword) {
       next.confirmPassword = "비밀번호가 일치하지 않습니다.";
@@ -494,13 +505,13 @@ function ConfigStep({ onNext, onBack }: ConfigStepProps) {
             type="password"
             className={`setup-input${errors.password ? " error" : ""}`}
             value={form.password}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => set("password", e.target.value)}
-            placeholder="8자 이상"
+            onChange={(e: ChangeEvent<HTMLInputElement>) => { set("password", e.target.value); setPwTouched(true); }}
+            placeholder={t("passwordPolicy.rules.length", { min: PASSWORD_POLICY.minLength, max: PASSWORD_POLICY.maxLength })}
             autoComplete="new-password"
+            aria-describedby="sw-pw-rules"
           />
-          {errors.password
-            ? <span className="setup-input-error">{errors.password}</span>
-            : <span className="setup-input-hint">영문·숫자·특수문자 포함 8자 이상 권장</span>}
+          <PasswordRuleList id="sw-pw-rules" value={form.password} active={pwTouched || Boolean(errors.password)} />
+          {errors.password && <span className="setup-input-error">{errors.password}</span>}
         </div>
 
         <div className="setup-field">
