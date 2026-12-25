@@ -5,7 +5,8 @@ import { Alert, Button, Checkbox, FormField, Input } from '@fieldstack/controls'
 
 import '../styles/forgot-password.css';
 
-type Step = 'choice' | 'email' | 'email-sent' | 'token' | 'token-newpw' | 'token-done';
+// 'email': 메일 보내기(SMTP)가 아직 없어 메일을 보내지 않는다 — 안내만 보이고 관리자 복구 토큰 경로로 보낸다
+type Step = 'choice' | 'email' | 'token' | 'token-newpw' | 'token-done';
 
 interface ForgotPasswordViewProps {
   onBack: () => void;
@@ -15,12 +16,6 @@ interface ForgotPasswordViewProps {
 export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewProps) {
   const { t } = useTranslation();
   const [step, setStep] = useState<Step>('choice');
-
-  // ── 이메일 경로 상태 ──────────────────────────────────────────
-  const [email, setEmail] = useState('');
-  const [emailTouched, setEmailTouched] = useState(false);
-  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  const showEmailError = emailTouched && !isValidEmail;
 
   // ── 관리자 토큰 경로 상태 ─────────────────────────────────────
   const [tokenEmail, setTokenEmail] = useState('');
@@ -35,15 +30,6 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
   const [isSubmitting, setIsSubmitting] = useState(false);
   // 모든 기기에서 로그아웃 — 기본 켬 (비밀번호를 잊었거나 남이 알았을 수 있으므로). 로그인 전 화면이라 모두 끊고 새로 로그인한다.
   const [logoutAll, setLogoutAll] = useState(true);
-
-  // ── 이메일 경로 핸들러 ────────────────────────────────────────
-  // SMTP 미구현(Phase 3.x) — 이메일 전송 없이 "전송됨" 화면만 표시
-  const handleEmailSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setEmailTouched(true);
-    if (!isValidEmail) return;
-    setStep('email-sent');
-  };
 
   // ── 관리자 토큰 경로 핸들러 ───────────────────────────────────
   // 토큰 유효성 검증은 새 비밀번호 설정 단계에서 API로 처리
@@ -120,39 +106,30 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
     );
   }
 
-  // ── 이메일 입력 화면 ──────────────────────────────────────────
+  // ── 이메일 경로: 아직 메일을 보낼 수 없음 → 안내 ─────────────────
+  // 메일 보내기(SMTP) 기능이 생기기 전까지는 메일을 보내지 않는다. 예전에는 "전송됨"으로 보였지만 실제로는 보내지 않았다.
   if (step === 'email') {
     return (
       <main className="fpw-shell">
         <section className="panel fpw-panel" aria-labelledby="fpw-title">
           <div className="fpw-header">
             <span className="fpw-icon" aria-hidden="true">📧</span>
-            <h1 className="fpw-title" id="fpw-title">{t('forgotPassword.emailTitle')}</h1>
-            <p className="fpw-desc">{t('forgotPassword.emailDesc')}</p>
+            <h1 className="fpw-title" id="fpw-title">{t('forgotPassword.emailUnavailableTitle')}</h1>
+            <p className="fpw-desc">{t('forgotPassword.emailUnavailableDesc')}</p>
           </div>
 
-          <form className="stack fpw-form" onSubmit={handleEmailSubmit} noValidate>
-            <FormField
-              label={t('forgotPassword.emailAddressLabel')}
-              htmlFor="fpw-email"
-              error={showEmailError ? t('forgotPassword.invalidEmail') : undefined}
-            >
-              <Input
-                id="fpw-email"
-                type="email"
-                autoComplete="email"
-                placeholder="owner@fieldstack.dev"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setEmailTouched(true);
-                }}
-              />
-            </FormField>
-            <Button variant="primary" block type="submit">
-              {t('forgotPassword.sendResetLink')}
-            </Button>
-          </form>
+          <div className="fpw-notice">
+            <p className="fpw-notice-label">{t('forgotPassword.emailUnavailableHowLabel')}</p>
+            <ol className="fpw-steps">
+              <li>{t('forgotPassword.emailUnavailableStep1')}</li>
+              <li>{t('forgotPassword.emailUnavailableStep2')}</li>
+              <li>{t('forgotPassword.emailUnavailableStep3')}</li>
+            </ol>
+          </div>
+
+          <Button variant="primary" block type="button" onClick={() => setStep('token')}>
+            {t('forgotPassword.goToToken')}
+          </Button>
 
           <Button
             variant="ghost"
@@ -161,28 +138,6 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
             onClick={() => setStep('choice')}
           >
             {t('forgotPassword.back')}
-          </Button>
-        </section>
-      </main>
-    );
-  }
-
-  // ── 이메일 전송 완료 화면 ─────────────────────────────────────
-  if (step === 'email-sent') {
-    return (
-      <main className="fpw-shell">
-        <section className="panel fpw-panel" aria-labelledby="fpw-title">
-          <div className="fpw-header">
-            <span className="fpw-icon" aria-hidden="true">📬</span>
-            <h1 className="fpw-title" id="fpw-title">{t('forgotPassword.emailSentTitle')}</h1>
-            <p className="fpw-desc">{t('forgotPassword.emailSentDesc', { email })}</p>
-          </div>
-          <div className="fpw-notice">
-            <p className="fpw-notice-label">{t('forgotPassword.emailNotReceived')}</p>
-            <p className="fpw-notice-text">{t('forgotPassword.emailNotReceivedText')}</p>
-          </div>
-          <Button block type="button" onClick={onBack}>
-            {t('forgotPassword.backToLogin')}
           </Button>
         </section>
       </main>
