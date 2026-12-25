@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef, type ChangeEvent, type FormEvent } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { Button, Checkbox, FormField, Input, Modal, PinInput, Select } from "@fieldstack/controls";
-import { ADMIN_PIN_HINT, ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/core/browser";
+import { ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/core/browser";
 
 import "../styles/admin.css";
 
@@ -44,10 +45,9 @@ interface AdminUser {
 }
 
 // 관리자 PIN이 필요한 작업에서 PIN 창을 닫으면 서버 답이 403 PIN_REQUIRED로 그대로 온다
-const PIN_CANCELLED = "관리자 PIN을 넣지 않아 실행하지 않았습니다.";
 
-function pinAwareError(json: { code?: string; error?: unknown }, fallback: string): string {
-  if (json.code === "PIN_REQUIRED") return PIN_CANCELLED;
+function pinAwareError(t: TFunction, json: { code?: string; error?: unknown }, fallback: string): string {
+  if (json.code === "PIN_REQUIRED") return t("admin.pinCancelled");
   return typeof json.error === "string" && json.error ? json.error : fallback;
 }
 
@@ -66,15 +66,15 @@ interface AdminViewProps {
 }
 
 const ADMIN_SECTIONS = [
-  { id: "overview", icon: "⊟",  name: "상태",           desc: "설치 버전·DB·디스크·모듈·외부 API 상태" },
-  { id: "storage",  icon: "🗂️", name: "저장소",          desc: "로컬·NAS·S3 저장소, 기본값·덮어쓰기, 파일 옮기기" },
-  { id: "backup",   icon: "💾", name: "백업",            desc: "지금 백업·예약·보관, 복원(미리보기 먼저), 기록" },
-  { id: "users",    icon: "👥", name: "사용자 관리",      desc: "Whitelist 추가·제거, 역할 관리" },
-  { id: "modules",  icon: "📦", name: "모듈 레지스트리",  desc: "모듈 활성화·비활성화, 버전 관리" },
-  { id: "tunnel",   icon: "🌐", name: "터널",            desc: "Cloudflare Tunnel 외부 접근 설정" },
-  { id: "system",   icon: "🗄️", name: "시스템 설정",     desc: "DB 설정, 업데이트" },
-  { id: "security", icon: "🔐", name: "보안 설정",        desc: "로그인 방법·회원가입·2단계 인증 요구, PIN 변경" },
-  { id: "audit",    icon: "📋", name: "감사 로그",        desc: "로그인·계정·관리자 동작 기록" },
+  { id: "overview", icon: "⊟",  },
+  { id: "storage",  icon: "🗂️", },
+  { id: "backup",   icon: "💾", },
+  { id: "users",    icon: "👥", },
+  { id: "modules",  icon: "📦", },
+  { id: "tunnel",   icon: "🌐", },
+  { id: "system",   icon: "🗄️", },
+  { id: "security", icon: "🔐", },
+  { id: "audit",    icon: "📋", },
 ];
 
 type TunnelMode = "quick" | "named";
@@ -172,12 +172,12 @@ export function AdminView({ section = "" }: AdminViewProps) {
       type Resp = { success: boolean; error?: string; data?: { modules: ModuleInfo[] } };
       const json = await res.json() as Resp;
       if (!res.ok || !json.success) {
-        setModulesError(json.error ?? "모듈 목록 조회 실패");
+        setModulesError(json.error ?? t("admin.err.modulesLoad"));
         return;
       }
       setModules(json.data?.modules ?? []);
     } catch {
-      setModulesError("서버 연결 실패");
+      setModulesError(t("admin.err.server"));
     } finally {
       setModulesLoading(false);
     }
@@ -199,12 +199,12 @@ export function AdminView({ section = "" }: AdminViewProps) {
       type Resp = { success: boolean; error?: string; data?: { users: AdminUser[] } };
       const json = await res.json() as Resp;
       if (!res.ok || !json.success) {
-        setUsersError(json.error ?? "사용자 목록 조회 실패");
+        setUsersError(json.error ?? t("admin.err.usersLoad"));
         return;
       }
       setUsers(json.data?.users ?? []);
     } catch {
-      setUsersError("서버 연결 실패");
+      setUsersError(t("admin.err.server"));
     } finally {
       setUsersLoading(false);
     }
@@ -219,12 +219,12 @@ export function AdminView({ section = "" }: AdminViewProps) {
       type Resp = { success: boolean; error?: string; data?: { rules: WhitelistRule[] } };
       const json = await res.json() as Resp;
       if (!res.ok || !json.success) {
-        setWlError(json.error ?? "Whitelist 조회 실패");
+        setWlError(json.error ?? t("admin.err.whitelistLoad"));
         return;
       }
       setWlRules(json.data?.rules ?? []);
     } catch {
-      setWlError("서버 연결 실패");
+      setWlError(t("admin.err.server"));
     } finally {
       setWlLoading(false);
     }
@@ -282,11 +282,11 @@ export function AdminView({ section = "" }: AdminViewProps) {
       const res = await apiFetch("/admin/tunnel/start", { method: "POST" });
       type Resp = { success: boolean; data?: { url: string }; error?: string };
       const json = await res.json() as Resp;
-      if (!json.success) { setTunnelError(json.error ?? "시작 실패"); return; }
+      if (!json.success) { setTunnelError(json.error ?? t("admin.err.tunnelStart")); return; }
       setTunnelRunning(true);
       setTunnelUrl(json.data?.url ?? null);
     } catch {
-      setTunnelError("서버 연결 실패");
+      setTunnelError(t("admin.err.server"));
     } finally {
       setTunnelLoading(false);
     }
@@ -300,7 +300,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
       setTunnelRunning(false);
       setTunnelUrl(null);
     } catch {
-      setTunnelError("서버 연결 실패");
+      setTunnelError(t("admin.err.server"));
     } finally {
       setTunnelLoading(false);
     }
@@ -337,13 +337,13 @@ export function AdminView({ section = "" }: AdminViewProps) {
       type Resp = { success: boolean; error?: string; data?: { message: string } };
       const json = await res.json() as Resp;
       if (!res.ok || !json.success) {
-        setReloadMessage(`오류: ${json.error ?? "갱신 실패"}`);
+        setReloadMessage(t("admin.modules.reloadError", { error: json.error ?? t("admin.modules.reloadFailed") }));
         return;
       }
-      setReloadMessage(json.data?.message ?? "갱신 완료");
+      setReloadMessage(json.data?.message ?? t("admin.modules.reloadDone"));
       void fetchModules();
     } catch {
-      setReloadMessage("서버 연결 실패");
+      setReloadMessage(t("admin.err.server"));
     } finally {
       setReloading(false);
     }
@@ -407,7 +407,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
     e.preventDefault();
     if (createSubmitting) return;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(createEmail)) {
-      setCreateError("유효한 이메일을 입력하세요.");
+      setCreateError(t("admin.err.invalidEmail"));
       return;
     }
     setCreateSubmitting(true);
@@ -425,12 +425,12 @@ export function AdminView({ section = "" }: AdminViewProps) {
       type Resp = { success: boolean; code?: string; error?: string; data?: Record<string, unknown> };
       const json = await res.json() as Resp;
       if (!res.ok || !json.success || !json.data) {
-        setCreateError(pinAwareError(json, "사용자 생성 실패"));
+        setCreateError(pinAwareError(t, json, t("admin.err.createFailed")));
         return;
       }
       const token = extractInviteToken(json.data);
       if (!token) {
-        setCreateError("토큰 발급 응답 형식이 올바르지 않습니다.");
+        setCreateError(t("admin.err.tokenFormat"));
         return;
       }
       const email = typeof json.data["email"] === "string"
@@ -440,7 +440,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
       showInvite(email, token);
       void fetchUsers();
     } catch {
-      setCreateError("서버 연결 실패");
+      setCreateError(t("admin.err.server"));
     } finally {
       setCreateSubmitting(false);
     }
@@ -456,12 +456,12 @@ export function AdminView({ section = "" }: AdminViewProps) {
       });
       const json = await res.json() as { success: boolean; error?: string };
       if (!res.ok || !json.success) {
-        setUsersNotice(json.error ?? "변경 실패");
+        setUsersNotice(json.error ?? t("admin.err.changeFailed"));
         return;
       }
       void fetchUsers();
     } catch {
-      setUsersNotice("서버 연결 실패");
+      setUsersNotice(t("admin.err.server"));
     }
   };
 
@@ -475,12 +475,12 @@ export function AdminView({ section = "" }: AdminViewProps) {
       });
       const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
-        setUsersNotice(pinAwareError(json, "변경 실패"));
+        setUsersNotice(pinAwareError(t, json, t("admin.err.changeFailed")));
         return;
       }
       void fetchUsers();
     } catch {
-      setUsersNotice("서버 연결 실패");
+      setUsersNotice(t("admin.err.server"));
     }
   };
 
@@ -500,18 +500,18 @@ export function AdminView({ section = "" }: AdminViewProps) {
       type Resp = { success: boolean; code?: string; error?: string; data?: Record<string, unknown> };
       const json = await res.json() as Resp;
       if (!res.ok || !json.success || !json.data) {
-        setReissueError(pinAwareError(json, "토큰 발급 실패"));
+        setReissueError(pinAwareError(t, json, t("admin.err.tokenFailed")));
         return;
       }
       const token = extractInviteToken(json.data);
       if (!token) {
-        setReissueError("토큰 발급 응답 형식이 올바르지 않습니다.");
+        setReissueError(t("admin.err.tokenFormat"));
         return;
       }
       closeReissue();
       showInvite(user.email, token);
     } catch {
-      setReissueError("서버 연결 실패");
+      setReissueError(t("admin.err.server"));
     } finally {
       setReissueSubmitting(false);
     }
@@ -526,13 +526,13 @@ export function AdminView({ section = "" }: AdminViewProps) {
       const res = await apiFetch(`/admin/users/${deleteTarget.id}`, { method: "DELETE" });
       const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
-        setDeleteError(pinAwareError(json, "삭제 실패"));
+        setDeleteError(pinAwareError(t, json, t("admin.err.deleteFailed")));
         return;
       }
       closeDelete();
       void fetchUsers();
     } catch {
-      setDeleteError("서버 연결 실패");
+      setDeleteError(t("admin.err.server"));
     } finally {
       setDeleteSubmitting(false);
     }
@@ -564,13 +564,13 @@ export function AdminView({ section = "" }: AdminViewProps) {
     e.preventDefault();
     if (wlAddSubmitting) return;
     const value = wlAddValue.trim();
-    if (!value) { setWlAddError("값을 입력하세요."); return; }
+    if (!value) { setWlAddError(t("admin.err.valueRequired")); return; }
     if (wlAddType === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-      setWlAddError("유효한 이메일을 입력하세요.");
+      setWlAddError(t("admin.err.invalidEmail"));
       return;
     }
     if (wlAddType === "domain" && !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)) {
-      setWlAddError("유효한 도메인을 입력하세요. (예: example.com)");
+      setWlAddError(t("admin.err.invalidDomain"));
       return;
     }
     setWlAddSubmitting(true);
@@ -583,13 +583,13 @@ export function AdminView({ section = "" }: AdminViewProps) {
       });
       const json = await res.json() as { success: boolean; error?: string };
       if (!res.ok || !json.success) {
-        setWlAddError(json.error ?? "추가 실패");
+        setWlAddError(json.error ?? t("admin.err.addFailed"));
         return;
       }
       setWlAddValue("");
       void fetchWhitelist();
     } catch {
-      setWlAddError("서버 연결 실패");
+      setWlAddError(t("admin.err.server"));
     } finally {
       setWlAddSubmitting(false);
     }
@@ -604,12 +604,12 @@ export function AdminView({ section = "" }: AdminViewProps) {
       });
       const json = await res.json() as { success: boolean; error?: string };
       if (!res.ok || !json.success) {
-        setWlError(json.error ?? "변경 실패");
+        setWlError(json.error ?? t("admin.err.changeFailed"));
         return;
       }
       void fetchWhitelist();
     } catch {
-      setWlError("서버 연결 실패");
+      setWlError(t("admin.err.server"));
     }
   };
 
@@ -618,12 +618,12 @@ export function AdminView({ section = "" }: AdminViewProps) {
       const res = await apiFetch(`/admin/whitelist/${rule.id}`, { method: "DELETE" });
       const json = await res.json() as { success: boolean; error?: string };
       if (!res.ok || !json.success) {
-        setWlError(json.error ?? "삭제 실패");
+        setWlError(json.error ?? t("admin.err.deleteFailed"));
         return;
       }
       void fetchWhitelist();
     } catch {
-      setWlError("서버 연결 실패");
+      setWlError(t("admin.err.server"));
     }
   };
 
@@ -648,12 +648,12 @@ export function AdminView({ section = "" }: AdminViewProps) {
       });
       const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
-        setResetPinError(pinAwareError(json, "초기화 실패"));
+        setResetPinError(pinAwareError(t, json, t("admin.err.resetFailed")));
         return;
       }
       setResetPhase("p-done");
     } catch {
-      setResetPinError("서버 연결 오류");
+      setResetPinError(t("admin.err.server"));
     } finally {
       setIsResetting(false);
     }
@@ -671,7 +671,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
       });
       const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
-        setResetPinError(pinAwareError(json, "초기화 실패"));
+        setResetPinError(pinAwareError(t, json, t("admin.err.resetFailed")));
         return;
       }
       setResetPhase("f-done");
@@ -681,7 +681,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
         window.location.href = "/";
       }, 2000);
     } catch {
-      setResetPinError("서버 연결 오류");
+      setResetPinError(t("admin.err.server"));
     } finally {
       setIsResetting(false);
     }
@@ -691,9 +691,9 @@ export function AdminView({ section = "" }: AdminViewProps) {
     e.preventDefault();
     if (isPinChanging) return;
     const newPinProblem = checkNewAdminPin(newPin);
-    if (newPinProblem === "format") { setPinError("새 PIN은 숫자 4~6자리여야 합니다."); return; }
+    if (newPinProblem === "format") { setPinError(t("adminPin.format", { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength })); return; }
     if (newPinProblem === "easy") { setPinError(t("adminPin.easy")); return; }
-    if (newPin !== confirmPin) { setPinError("새 PIN이 일치하지 않습니다."); setConfirmPin(""); return; }
+    if (newPin !== confirmPin) { setPinError(t("admin.pin.mismatch")); setConfirmPin(""); return; }
     setIsPinChanging(true);
     setPinError("");
     try {
@@ -704,13 +704,13 @@ export function AdminView({ section = "" }: AdminViewProps) {
       });
       const json = await res.json() as { success: boolean; error?: string };
       if (!res.ok || !json.success) {
-        setPinError(json.error ?? "PIN 변경 실패");
+        setPinError(json.error ?? t("admin.pin.changeFailed"));
         setCurrentPin("");
         return;
       }
       setPinSuccess(true);
     } catch {
-      setPinError("서버 연결 오류");
+      setPinError(t("admin.err.server"));
     } finally {
       setIsPinChanging(false);
     }
@@ -719,8 +719,8 @@ export function AdminView({ section = "" }: AdminViewProps) {
   return (
     <div className="admin-page">
       {/* ── 왼쪽 탭 네비게이션 ─────────────────────────────── */}
-      <nav className="admin-tabs" aria-label="관리자 설정 섹션">
-        <p className="admin-tabs-label">Admin</p>
+      <nav className="admin-tabs" aria-label={t("admin.tabsAria")}>
+        <p className="admin-tabs-label">{t("admin.tabsLabel")}</p>
         {ADMIN_SECTIONS.map((section) => (
           <button
             key={section.id}
@@ -730,7 +730,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
             onClick={() => handleSectionClick(section.id)}
           >
             <span className="admin-tabs-item-icon" aria-hidden="true">{section.icon}</span>
-            <span className="admin-tabs-item-label">{section.name}</span>
+            <span className="admin-tabs-item-label">{t(`admin.sections.${section.id}`)}</span>
           </button>
         ))}
       </nav>
@@ -751,16 +751,16 @@ export function AdminView({ section = "" }: AdminViewProps) {
         {activeSection === "users" && (
           <>
             <div className="admin-content-header">
-              <h1 className="admin-content-title">사용자 관리</h1>
+              <h1 className="admin-content-title">{t("admin.sections.users")}</h1>
               {usersSubTab === "list" && (
                 <Button size="sm" variant="primary" type="button" onClick={() => setCreateOpen(true)}>
-                  + 사용자 추가
+                  + {t("admin.users.add")}
                 </Button>
               )}
             </div>
 
             {/* 서브탭 */}
-            <div className="admin-subtabs" role="tablist" aria-label="사용자 관리 서브탭">
+            <div className="admin-subtabs" role="tablist" aria-label={t("admin.users.subtabsAria")}>
               <button
                 type="button"
                 role="tab"
@@ -768,7 +768,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 className="admin-subtab"
                 onClick={() => setUsersSubTab("list")}
               >
-                사용자
+                {t("admin.users.tabList")}
               </button>
               <button
                 type="button"
@@ -777,7 +777,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 className="admin-subtab"
                 onClick={() => setUsersSubTab("whitelist")}
               >
-                Whitelist
+                {t("admin.users.tabWhitelist")}
               </button>
             </div>
 
@@ -788,7 +788,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                   <p className="admin-inline-notice" role="status">{usersNotice}</p>
                 )}
                 {usersLoading && (
-                  <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>목록 불러오는 중...</p>
+                  <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>{t("admin.loadingList")}</p>
                 )}
                 {usersError && (
                   <p style={{ fontSize: "13px", color: "var(--err)" }}>{usersError}</p>
@@ -796,8 +796,8 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 {!usersLoading && !usersError && users.length === 0 && (
                   <div className="admin-panel-placeholder">
                     <p className="admin-panel-placeholder-icon" aria-hidden="true">👥</p>
-                    <p className="admin-panel-placeholder-title">사용자 없음</p>
-                    <p className="admin-panel-placeholder-desc">"사용자 추가"로 신규 계정을 발급하세요.</p>
+                    <p className="admin-panel-placeholder-title">{t("admin.users.empty")}</p>
+                    <p className="admin-panel-placeholder-desc">{t("admin.users.emptyDesc")}</p>
                   </div>
                 )}
                 {users.length > 0 && (
@@ -805,11 +805,11 @@ export function AdminView({ section = "" }: AdminViewProps) {
                     <table className="admin-table">
                       <thead>
                         <tr>
-                          <th>이메일</th>
-                          <th>역할</th>
-                          <th>상태</th>
-                          <th>가입일</th>
-                          <th aria-label="액션"></th>
+                          <th>{t("admin.users.colEmail")}</th>
+                          <th>{t("admin.users.colRole")}</th>
+                          <th>{t("admin.users.colStatus")}</th>
+                          <th>{t("admin.users.colCreated")}</th>
+                          <th aria-label={t("admin.colActions")}></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -818,27 +818,27 @@ export function AdminView({ section = "" }: AdminViewProps) {
                             <td className="admin-table-email">
                               {u.email}
                               {u.isTempPassword && (
-                                <span className="admin-table-pill admin-table-pill-warn">임시</span>
+                                <span className="admin-table-pill admin-table-pill-warn">{t("admin.users.temp")}</span>
                               )}
                               {u.emailVerified === false && (
-                                <span className="admin-table-pill admin-table-pill-warn" title="스스로 가입했고 이메일을 확인하지 않았습니다">
-                                  이메일 확인 안 됨
+                                <span className="admin-table-pill admin-table-pill-warn" title={t("admin.users.unverifiedTitle")}>
+                                  {t("admin.users.unverified")}
                                 </span>
                               )}
                               {u.totpEnabled && (
-                                <span className="admin-table-pill admin-table-pill-ok" title="2단계 인증(인증 앱)을 등록했습니다">
-                                  2단계 인증
+                                <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.totpTitle")}>
+                                  {t("admin.users.totp")}
                                 </span>
                               )}
                             </td>
                             <td>
                               <span className={`admin-table-pill ${u.isAdmin ? "admin-table-pill-accent" : ""}`}>
-                                {u.isAdmin ? "관리자" : "사용자"}
+                                {u.isAdmin ? t("admin.users.roleAdmin") : t("admin.users.roleUser")}
                               </span>
                             </td>
                             <td>
                               <span className={`admin-table-pill ${u.isActive ? "admin-table-pill-ok" : "admin-table-pill-err"}`}>
-                                {u.isActive ? "활성" : "비활성"}
+                                {u.isActive ? t("admin.active") : t("admin.inactive")}
                               </span>
                             </td>
                             <td className="admin-table-time">
@@ -846,16 +846,16 @@ export function AdminView({ section = "" }: AdminViewProps) {
                             </td>
                             <td className="admin-table-actions">
                               <Button size="sm" type="button" onClick={() => void handleToggleActive(u)}>
-                                {u.isActive ? "비활성화" : "활성화"}
+                                {u.isActive ? t("admin.deactivate") : t("admin.activate")}
                               </Button>
                               <Button size="sm" type="button" onClick={() => void handleToggleAdmin(u)}>
-                                {u.isAdmin ? "관리자 해제" : "관리자로"}
+                                {u.isAdmin ? t("admin.users.removeAdmin") : t("admin.users.makeAdmin")}
                               </Button>
                               <Button size="sm" type="button" onClick={() => setReissueTarget(u)}>
-                                토큰 재발급
+                                {t("admin.users.reissue")}
                               </Button>
                               <Button size="sm" variant="danger" type="button" onClick={() => setDeleteTarget(u)}>
-                                삭제
+                                {t("admin.delete")}
                               </Button>
                             </td>
                           </tr>
@@ -871,16 +871,15 @@ export function AdminView({ section = "" }: AdminViewProps) {
             {usersSubTab === "whitelist" && (
               <>
                 <p className="admin-help-text">
-                  활성 룰이 하나도 없으면 모든 이메일이 허용됩니다.
-                  룰을 추가하면 화이트리스트에 등록된 이메일/도메인만 로그인할 수 있습니다.
+                  {t("admin.whitelist.help")}
                 </p>
 
                 <form onSubmit={handleWlAddSubmit} className="admin-wl-add-form" noValidate>
                   <Select
                     value={wlAddType}
                     options={[
-                      { value: "email", label: "이메일" },
-                      { value: "domain", label: "도메인" },
+                      { value: "email", label: t("admin.whitelist.typeEmail") },
+                      { value: "domain", label: t("admin.whitelist.typeDomain") },
                     ]}
                     onChange={(e: ChangeEvent<HTMLSelectElement>) => { setWlAddType(e.target.value as "email" | "domain"); setWlAddError(null); }}
                   />
@@ -891,20 +890,20 @@ export function AdminView({ section = "" }: AdminViewProps) {
                     placeholder={wlAddType === "email" ? "user@example.com" : "example.com"}
                   />
                   <Button size="sm" variant="primary" type="submit" disabled={wlAddSubmitting} loading={wlAddSubmitting}>
-                    추가
+                    {t("admin.whitelist.add")}
                   </Button>
                 </form>
                 {wlAddError && <p className="admin-pin-error" role="alert">{wlAddError}</p>}
 
                 {wlLoading && (
-                  <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>목록 불러오는 중...</p>
+                  <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>{t("admin.loadingList")}</p>
                 )}
                 {wlError && <p style={{ fontSize: "13px", color: "var(--err)" }}>{wlError}</p>}
                 {!wlLoading && !wlError && wlRules.length === 0 && (
                   <div className="admin-panel-placeholder">
                     <p className="admin-panel-placeholder-icon" aria-hidden="true">📋</p>
-                    <p className="admin-panel-placeholder-title">등록된 룰 없음</p>
-                    <p className="admin-panel-placeholder-desc">활성 룰이 없으면 전체 이메일이 허용됩니다.</p>
+                    <p className="admin-panel-placeholder-title">{t("admin.whitelist.empty")}</p>
+                    <p className="admin-panel-placeholder-desc">{t("admin.whitelist.emptyDesc")}</p>
                   </div>
                 )}
                 {wlRules.length > 0 && (
@@ -912,28 +911,28 @@ export function AdminView({ section = "" }: AdminViewProps) {
                     <table className="admin-table">
                       <thead>
                         <tr>
-                          <th>유형</th>
-                          <th>값</th>
-                          <th>상태</th>
-                          <th aria-label="액션"></th>
+                          <th>{t("admin.whitelist.colType")}</th>
+                          <th>{t("admin.whitelist.colValue")}</th>
+                          <th>{t("admin.users.colStatus")}</th>
+                          <th aria-label={t("admin.colActions")}></th>
                         </tr>
                       </thead>
                       <tbody>
                         {wlRules.map((r) => (
                           <tr key={r.id}>
-                            <td>{r.type === "email" ? "이메일" : "도메인"}</td>
+                            <td>{r.type === "email" ? t("admin.whitelist.typeEmail") : t("admin.whitelist.typeDomain")}</td>
                             <td className="admin-table-email">{r.value}</td>
                             <td>
                               <span className={`admin-table-pill ${r.enabled ? "admin-table-pill-ok" : ""}`}>
-                                {r.enabled ? "활성" : "비활성"}
+                                {r.enabled ? t("admin.active") : t("admin.inactive")}
                               </span>
                             </td>
                             <td className="admin-table-actions">
                               <Button size="sm" type="button" onClick={() => void handleWlToggle(r)}>
-                                {r.enabled ? "비활성화" : "활성화"}
+                                {r.enabled ? t("admin.deactivate") : t("admin.activate")}
                               </Button>
                               <Button size="sm" variant="danger" type="button" onClick={() => void handleWlDelete(r)}>
-                                삭제
+                                {t("admin.delete")}
                               </Button>
                             </td>
                           </tr>
@@ -946,9 +945,9 @@ export function AdminView({ section = "" }: AdminViewProps) {
             )}
 
             {/* ── 사용자 추가 모달 ───────────────────────────── */}
-            <Modal open={createOpen} onClose={closeCreate} title="사용자 추가" size="sm">
+            <Modal open={createOpen} onClose={closeCreate} title={t("admin.users.add")} size="sm">
               <form onSubmit={handleCreateSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
-                <FormField label="이메일">
+                <FormField label={t("admin.users.colEmail")}>
                   <Input
                     type="email"
                     value={createEmail}
@@ -958,86 +957,82 @@ export function AdminView({ section = "" }: AdminViewProps) {
                   />
                 </FormField>
                 <Checkbox
-                  label="관리자 권한 부여"
+                  label={t("admin.create.makeAdmin")}
                   checked={createIsAdmin}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setCreateIsAdmin(e.target.checked)}
                 />
                 <Checkbox
-                  label="Whitelist에 이메일 자동 추가"
+                  label={t("admin.create.addWhitelist")}
                   checked={createAddToWhitelist}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setCreateAddToWhitelist(e.target.checked)}
                 />
                 <p className="admin-help-text" style={{ margin: 0 }}>
-                  생성 후 일회용 초대 토큰이 발급됩니다.
-                  사용자는 받은 토큰으로 로그인 화면 → "비밀번호 분실" → 관리자 토큰 경로에서 비밀번호를 직접 설정합니다.
+                  {t("admin.create.help")}
                 </p>
                 {createError && <p className="admin-pin-error" role="alert">{createError}</p>}
                 <div className="admin-modal-actions">
-                  <Button size="sm" type="button" onClick={closeCreate}>취소</Button>
+                  <Button size="sm" type="button" onClick={closeCreate}>{t("admin.cancel")}</Button>
                   <Button size="sm" variant="primary" type="submit"
                     disabled={createSubmitting || !createEmail.trim()} loading={createSubmitting}>
-                    생성 + 토큰 발급
+                    {t("admin.create.submit")}
                   </Button>
                 </div>
               </form>
             </Modal>
 
             {/* ── 초대 토큰 표시 모달 ────────────────────────── */}
-            <Modal open={inviteToken !== null} onClose={closeInvite} title="초대 토큰 발급" size="md">
+            <Modal open={inviteToken !== null} onClose={closeInvite} title={t("admin.invite.title")} size="md">
               <div style={{ display: "grid", gap: "12px" }}>
                 <p className="admin-help-text" style={{ margin: 0 }}>
-                  사용자({inviteEmail})에게 아래 토큰을 전달하세요.
-                  사용자는 로그인 화면 → "비밀번호 분실" → "관리자 토큰" 경로에서 이메일과 함께 입력합니다.
+                  {t("admin.invite.desc", { email: inviteEmail })}
                 </p>
                 <div className="admin-invite-token-box">
                   <code className="admin-invite-token">{inviteToken}</code>
                   <Button size="sm" type="button" onClick={handleCopyInvite}>
-                    {inviteCopied ? "복사됨 ✓" : "복사"}
+                    {inviteCopied ? `${t("admin.copied")} ✓` : t("admin.copy")}
                   </Button>
                 </div>
                 <p className="admin-tunnel-notice" style={{ margin: 0 }}>
-                  토큰은 30분간 유효하며, 이 창을 닫으면 다시 볼 수 없습니다.<br />
-                  분실 시 사용자 목록에서 "토큰 재발급"으로 새 토큰을 만들 수 있습니다.
+                  {t("admin.invite.validity")}<br />
+                  {t("admin.invite.lost")}
                 </p>
                 <div className="admin-modal-actions">
-                  <Button size="sm" variant="primary" type="button" onClick={closeInvite}>닫기</Button>
+                  <Button size="sm" variant="primary" type="button" onClick={closeInvite}>{t("admin.close")}</Button>
                 </div>
               </div>
             </Modal>
 
             {/* ── 토큰 재발급 확인 모달 (발급할 때 서버가 관리자 PIN을 물음) ── */}
-            <Modal open={reissueTarget !== null} onClose={closeReissue} title="초대·복구 토큰 재발급" size="sm">
+            <Modal open={reissueTarget !== null} onClose={closeReissue} title={t("admin.reissue.title")} size="sm">
               <form onSubmit={handleReissueSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
                 <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
-                  <strong style={{ color: "var(--text)" }}>{reissueTarget?.email}</strong> 계정의
-                  비밀번호를 새로 정할 수 있는 토큰(30분, 한 번만 사용)을 발급합니다.
-                  <br />본인에게 직접 전하세요. 발급할 때 관리자 PIN을 묻습니다 (5분 안에 맞혔으면 묻지 않음).
+                  {t("admin.reissue.descBefore")}<strong style={{ color: "var(--text)" }}>{reissueTarget?.email}</strong>{t("admin.reissue.descAfter")}
+                  <br />{t("admin.reissue.note")}
                 </p>
                 {reissueError && <p className="admin-pin-error" role="alert">{reissueError}</p>}
                 <div className="admin-modal-actions">
-                  <Button size="sm" type="button" onClick={closeReissue}>취소</Button>
+                  <Button size="sm" type="button" onClick={closeReissue}>{t("admin.cancel")}</Button>
                   <Button size="sm" variant="primary" type="submit"
                     disabled={reissueSubmitting} loading={reissueSubmitting}>
-                    발급
+                    {t("admin.reissue.submit")}
                   </Button>
                 </div>
               </form>
             </Modal>
 
             {/* ── 삭제 확인 모달 ─────────────────────────────── */}
-            <Modal open={deleteTarget !== null} onClose={closeDelete} title="사용자 삭제" size="sm">
+            <Modal open={deleteTarget !== null} onClose={closeDelete} title={t("admin.deleteUser.title")} size="sm">
               <form onSubmit={handleDeleteSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
                 <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
-                  <strong style={{ color: "var(--text)" }}>{deleteTarget?.email}</strong> 계정과
-                  관련 세션·TOTP·복구 토큰이 모두 삭제됩니다.<br />
-                  이 작업은 되돌릴 수 없습니다. 삭제할 때 관리자 PIN을 묻습니다.
+                  {t("admin.deleteUser.descBefore")}<strong style={{ color: "var(--text)" }}>{deleteTarget?.email}</strong>{t("admin.deleteUser.descAfter")}<br />
+                  {t("admin.deleteUser.note")}
                 </p>
                 {deleteError && <p className="admin-pin-error" role="alert">{deleteError}</p>}
                 <div className="admin-modal-actions">
-                  <Button size="sm" type="button" onClick={closeDelete}>취소</Button>
+                  <Button size="sm" type="button" onClick={closeDelete}>{t("admin.cancel")}</Button>
                   <Button size="sm" variant="danger" type="submit"
                     disabled={deleteSubmitting} loading={deleteSubmitting}>
-                    삭제
+                    {t("admin.delete")}
                   </Button>
                 </div>
               </form>
@@ -1049,10 +1044,10 @@ export function AdminView({ section = "" }: AdminViewProps) {
         {activeSection === "modules" && (
           <>
             <div className="admin-content-header">
-              <h1 className="admin-content-title">모듈 레지스트리</h1>
+              <h1 className="admin-content-title">{t("admin.sections.modules")}</h1>
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <Button size="sm" type="button" onClick={() => void handleModuleReload()} disabled={reloading}>
-                  {reloading ? "갱신 중..." : "모듈 새로고침"}
+                  {reloading ? t("admin.modules.reloading") : t("admin.modules.reload")}
                 </Button>
                 {reloadMessage && (
                   <span style={{ fontSize: "13px", color: "var(--text-muted)" }}>{reloadMessage}</span>
@@ -1061,7 +1056,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
             </div>
 
             {modulesLoading && (
-              <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>목록 불러오는 중...</p>
+              <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>{t("admin.loadingList")}</p>
             )}
             {modulesError && (
               <p style={{ fontSize: "13px", color: "var(--err)" }}>{modulesError}</p>
@@ -1069,9 +1064,9 @@ export function AdminView({ section = "" }: AdminViewProps) {
             {!modulesLoading && !modulesError && modules.length === 0 && (
               <div className="admin-panel-placeholder">
                 <p className="admin-panel-placeholder-icon" aria-hidden="true">📦</p>
-                <p className="admin-panel-placeholder-title">설치된 모듈 없음</p>
+                <p className="admin-panel-placeholder-title">{t("admin.modules.empty")}</p>
                 <p className="admin-panel-placeholder-desc">
-                  modules/ 디렉터리에 모듈을 추가하고 새로고침을 누르세요.
+                  {t("admin.modules.emptyDesc")}
                 </p>
               </div>
             )}
@@ -1083,9 +1078,9 @@ export function AdminView({ section = "" }: AdminViewProps) {
                       <span className="admin-module-name">{mod.name}</span>
                       <span className="admin-module-version">v{mod.version}</span>
                     </div>
-                    <span className="admin-module-path">경로: {mod.basePath}</span>
+                    <span className="admin-module-path">{t("admin.modules.path")} {mod.basePath}</span>
                     {mod.dependencies.length > 0 && (
-                      <span className="admin-module-path">의존: {mod.dependencies.join(", ")}</span>
+                      <span className="admin-module-path">{t("admin.modules.deps")} {mod.dependencies.join(", ")}</span>
                     )}
                   </li>
                 ))}
@@ -1100,19 +1095,19 @@ export function AdminView({ section = "" }: AdminViewProps) {
             <div className="admin-content-header">
               <h1 className="admin-content-title">Cloudflare Tunnel</h1>
               <span className={`admin-badge ${tunnelRunning ? "admin-badge-ok" : ""}`}>
-                {tunnelRunning ? "실행 중" : "중지됨"}
+                {tunnelRunning ? t("admin.tunnel.running") : t("admin.tunnel.stopped")}
               </span>
             </div>
 
             {/* 모드 선택 */}
             <div className="admin-tunnel-section">
-              <p className="admin-panel-sub-title">터널 모드</p>
-              <FormField label="모드 선택">
+              <p className="admin-panel-sub-title">{t("admin.tunnel.mode")}</p>
+              <FormField label={t("admin.tunnel.modeSelect")}>
                 <Select
                   value={tunnelMode}
                   options={[
-                    { value: "quick", label: "Quick Tunnel (임시 URL, 토큰 불필요)" },
-                    { value: "named", label: "Named Tunnel (Zero Trust, 도메인 고정)" },
+                    { value: "quick", label: t("admin.tunnel.quick") },
+                    { value: "named", label: t("admin.tunnel.named") },
                   ]}
                   onChange={(e) => setTunnelMode(e.target.value as TunnelMode)}
                   disabled={tunnelRunning}
@@ -1121,16 +1116,16 @@ export function AdminView({ section = "" }: AdminViewProps) {
 
               {tunnelMode === "named" && (
                 <FormField
-                  label="터널 토큰"
+                  label={t("admin.tunnel.token")}
                   helpText={tunnelHasToken
-                    ? "저장된 토큰이 있습니다 (보안상 표시하지 않음). 바꾸려면 새 토큰을 입력하세요."
-                    : "Cloudflare Zero Trust 대시보드에서 발급한 토큰"}
+                    ? t("admin.tunnel.tokenSaved")
+                    : t("admin.tunnel.tokenHelp")}
                 >
                   <Input
                     type="password"
                     value={tunnelToken}
                     onChange={(e) => setTunnelToken(e.target.value)}
-                    placeholder={tunnelHasToken ? "저장된 토큰 사용" : "eyJ..."}
+                    placeholder={tunnelHasToken ? t("admin.tunnel.tokenUseSaved") : "eyJ..."}
                     disabled={tunnelRunning}
                   />
                 </FormField>
@@ -1140,18 +1135,18 @@ export function AdminView({ section = "" }: AdminViewProps) {
             {/* URL 표시 */}
             {tunnelRunning && tunnelUrl && (
               <div className="admin-tunnel-url-box">
-                <span className="admin-tunnel-url-label">접속 URL</span>
+                <span className="admin-tunnel-url-label">{t("admin.tunnel.url")}</span>
                 {tunnelUrl === 'named' ? (
                   <div className="admin-tunnel-url-row">
                     <code className="admin-tunnel-url" style={{ color: 'var(--ok)' }}>
-                      Cloudflare 대시보드에서 설정한 도메인으로 접속 가능
+                      {t("admin.tunnel.namedUrl")}
                     </code>
                   </div>
                 ) : (
                   <div className="admin-tunnel-url-row">
                     <code className="admin-tunnel-url">{tunnelUrl}</code>
                     <Button size="sm" type="button" onClick={handleTunnelCopy}>
-                      {tunnelCopied ? "복사됨 ✓" : "복사"}
+                      {tunnelCopied ? `${t("admin.copied")} ✓` : t("admin.copy")}
                     </Button>
                   </div>
                 )}
@@ -1172,7 +1167,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                   disabled={tunnelLoading || (tunnelMode === "named" && !tunnelToken && !tunnelHasToken)}
                   loading={tunnelLoading}
                 >
-                  터널 시작
+                  {t("admin.tunnel.start")}
                 </Button>
               ) : (
                 <Button
@@ -1181,14 +1176,14 @@ export function AdminView({ section = "" }: AdminViewProps) {
                   disabled={tunnelLoading}
                   loading={tunnelLoading}
                 >
-                  터널 중지
+                  {t("admin.tunnel.stop")}
                 </Button>
               )}
             </div>
 
             <p className="admin-tunnel-notice">
-              Quick Tunnel은 서버 재시작 시 URL이 변경됩니다.<br />
-              고정 URL이 필요하면 Named Tunnel(Zero Trust)을 사용하세요.
+              {t("admin.tunnel.note1")}<br />
+              {t("admin.tunnel.note2")}
             </p>
           </>
         )}
@@ -1197,22 +1192,22 @@ export function AdminView({ section = "" }: AdminViewProps) {
         {activeSection === "system" && (
           <>
             <div className="admin-content-header">
-              <h1 className="admin-content-title">시스템 설정</h1>
+              <h1 className="admin-content-title">{t("admin.sections.system")}</h1>
             </div>
 
             {/* 부분 초기화 */}
             <div className="admin-reset-zone admin-reset-zone-warn">
               <div className="admin-reset-zone-header">
                 <div className="admin-reset-zone-info">
-                  <p className="admin-reset-zone-title">부분 초기화</p>
+                  <p className="admin-reset-zone-title">{t("admin.reset.partial")}</p>
                   <p className="admin-reset-zone-desc">
-                    공유 링크와 공유 링크 열람 기록만 지웁니다.<br />
-                    계정·설정·허용 목록·모듈 데이터(가계부·구독 등)는 그대로입니다.
+                    {t("admin.reset.partialDesc1")}<br />
+                    {t("admin.reset.partialDesc2")}
                   </p>
                 </div>
                 {resetPhase === "idle" && (
                   <Button size="sm" type="button" onClick={() => setResetPhase("p-confirm")}>
-                    초기화
+                    {t("admin.reset.button")}
                   </Button>
                 )}
               </div>
@@ -1220,14 +1215,14 @@ export function AdminView({ section = "" }: AdminViewProps) {
               {resetPhase === "p-confirm" && (
                 <div className="admin-reset-confirm">
                   <p className="admin-reset-confirm-text">
-                    공유 링크와 열람 기록이 모두 삭제됩니다.<br />계속하시겠습니까? (실행할 때 관리자 PIN을 묻습니다)
+                    {t("admin.reset.partialConfirm1")}<br />{t("admin.reset.partialConfirm2")}
                   </p>
                   {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
                   <div className="admin-reset-actions">
-                    <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
+                    <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.cancel")}</Button>
                     <Button size="sm" variant="primary" type="button" loading={isResetting} disabled={isResetting}
                       onClick={() => void handlePartialResetSubmit()}>
-                      초기화 실행
+                      {t("admin.reset.run")}
                     </Button>
                   </div>
                 </div>
@@ -1236,9 +1231,9 @@ export function AdminView({ section = "" }: AdminViewProps) {
               {resetPhase === "p-done" && (
                 <div className="admin-reset-done admin-reset-done-ok">
                   <p className="admin-reset-done-icon" aria-hidden="true">✓</p>
-                  <p className="admin-reset-done-title">부분 초기화 완료</p>
-                  <p className="admin-reset-done-desc">데이터가 삭제되었습니다.</p>
-                  <Button size="sm" type="button" onClick={resetResetFlow}>닫기</Button>
+                  <p className="admin-reset-done-title">{t("admin.reset.partialDone")}</p>
+                  <p className="admin-reset-done-desc">{t("admin.reset.partialDoneDesc")}</p>
+                  <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.close")}</Button>
                 </div>
               )}
             </div>
@@ -1251,15 +1246,15 @@ export function AdminView({ section = "" }: AdminViewProps) {
               <div className="admin-reset-zone admin-reset-zone-danger">
                 <div className="admin-reset-zone-header">
                   <div className="admin-reset-zone-info">
-                    <p className="admin-reset-zone-title">완전 초기화</p>
+                    <p className="admin-reset-zone-title">{t("admin.reset.full")}</p>
                     <p className="admin-reset-zone-desc">
-                      모든 계정·설정과 모듈 데이터(가계부·구독 등)가 DB에서 삭제됩니다.<br />
-                      앱이 최초 설치 상태로 돌아갑니다. 데이터 폴더의 파일(영수증 등 업로드)은 지우지 않습니다.
+                      {t("admin.reset.fullDesc1")}<br />
+                      {t("admin.reset.fullDesc2")}
                     </p>
                   </div>
                   {resetPhase === "idle" && (
                     <Button size="sm" variant="danger" type="button" onClick={() => setResetPhase("f-confirm-1")}>
-                      초기화
+                      {t("admin.reset.button")}
                     </Button>
                   )}
                 </div>
@@ -1267,13 +1262,13 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 {resetPhase === "f-confirm-1" && (
                   <div className="admin-reset-confirm">
                     <p className="admin-reset-confirm-text">
-                      완전 초기화를 진행하겠습니까?<br />
-                      모든 사용자 계정과 데이터가 삭제됩니다.
+                      {t("admin.reset.fullConfirm1")}<br />
+                      {t("admin.reset.fullConfirm2")}
                     </p>
                     <div className="admin-reset-actions">
-                      <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
+                      <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.cancel")}</Button>
                       <Button size="sm" variant="danger" type="button" onClick={() => setResetPhase("f-confirm-2")}>
-                        계속
+                        {t("admin.reset.continue")}
                       </Button>
                     </div>
                   </div>
@@ -1282,16 +1277,16 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 {resetPhase === "f-confirm-2" && (
                   <div className="admin-reset-confirm">
                     <p className="admin-reset-confirm-text">
-                      <strong>이 작업은 되돌릴 수 없습니다.</strong><br />
-                      서버를 다시 켜지 않고 바로 설치 화면으로 돌아갑니다.<br />
-                      정말 진행하시겠습니까? (실행할 때 관리자 PIN을 묻습니다)
+                      <strong>{t("admin.reset.irreversible")}</strong><br />
+                      {t("admin.reset.fullFinal1")}<br />
+                      {t("admin.reset.fullFinal2")}
                     </p>
                     {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
                     <div className="admin-reset-actions">
-                      <Button size="sm" type="button" onClick={resetResetFlow}>취소</Button>
+                      <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.cancel")}</Button>
                       <Button size="sm" variant="danger" type="button" loading={isResetting} disabled={isResetting}
                         onClick={() => void handleFactoryResetSubmit()}>
-                        완전 초기화 실행
+                        {t("admin.reset.fullRun")}
                       </Button>
                     </div>
                   </div>
@@ -1300,8 +1295,8 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 {resetPhase === "f-done" && (
                   <div className="admin-reset-done" style={{ borderColor: "rgba(239,68,68,0.25)", background: "rgba(239,68,68,0.06)" }}>
                     <p className="admin-reset-done-icon" aria-hidden="true">⚠</p>
-                    <p className="admin-reset-done-title" style={{ color: "var(--err)" }}>완전 초기화 완료</p>
-                    <p className="admin-reset-done-desc">설치 화면으로 돌아갑니다. (서버는 다시 시작하지 않습니다)</p>
+                    <p className="admin-reset-done-title" style={{ color: "var(--err)" }}>{t("admin.reset.fullDone")}</p>
+                    <p className="admin-reset-done-desc">{t("admin.reset.fullDoneDesc")}</p>
                   </div>
                 )}
               </div>
@@ -1313,34 +1308,34 @@ export function AdminView({ section = "" }: AdminViewProps) {
         {activeSection === "security" && (
           <>
             <div className="admin-content-header">
-              <h1 className="admin-content-title">보안 설정</h1>
+              <h1 className="admin-content-title">{t("admin.sections.security")}</h1>
             </div>
             <AdminSecurityPanel />
-            <p className="admin-panel-sub-title">관리자 PIN 변경</p>
+            <p className="admin-panel-sub-title">{t("admin.pin.title")}</p>
 
             {pinSuccess ? (
               <div className="admin-pin-success">
                 <p className="admin-pin-success-icon" aria-hidden="true">✓</p>
-                <p className="admin-pin-success-title">PIN이 변경되었습니다</p>
+                <p className="admin-pin-success-title">{t("admin.pin.changed")}</p>
                 <p className="admin-pin-success-desc">
-                  다음 PIN 확인부터 새 PIN을 사용합니다. 다른 곳에서 받아 둔 PIN 확인(5분)은 모두 끝났습니다.
+                  {t("admin.pin.changedDesc")}
                 </p>
-                <Button size="sm" type="button" onClick={resetPinForm}>다시 변경</Button>
+                <Button size="sm" type="button" onClick={resetPinForm}>{t("admin.pin.again")}</Button>
               </div>
             ) : (
               <form className="admin-pin-form" onSubmit={handlePinChange} noValidate>
-                <FormField label="현재 PIN" htmlFor="pin-current">
+                <FormField label={t("admin.pin.current")} htmlFor="pin-current">
                   <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={currentPin}
                     onChange={(val: string) => { setCurrentPin(val); setPinError(""); }} />
                 </FormField>
-                <FormField label="새 PIN" htmlFor="pin-new">
+                <FormField label={t("admin.pin.new")} htmlFor="pin-new">
                   <PinInput length={ADMIN_PIN_POLICY.maxLength} value={newPin}
                     onChange={(val: string) => { setNewPin(val); setPinError(""); }} />
                 </FormField>
                 {newPin.length >= ADMIN_PIN_POLICY.minLength && isEasyAdminPin(newPin)
                   ? <p className="admin-pin-error" role="alert">{t("adminPin.easy")}</p>
-                  : <p className="admin-pin-hint">{ADMIN_PIN_HINT}. 5번 연속 틀리면 잠시 잠깁니다.</p>}
-                <FormField label="새 PIN 확인" htmlFor="pin-confirm">
+                  : <p className="admin-pin-hint">{t("adminPin.hint", { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength })} {t("admin.pin.lockNote")}</p>}
+                <FormField label={t("admin.pin.confirm")} htmlFor="pin-confirm">
                   <PinInput length={ADMIN_PIN_POLICY.maxLength} value={confirmPin}
                     onChange={(val: string) => { setConfirmPin(val); setPinError(""); }} />
                 </FormField>
@@ -1348,7 +1343,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 <Button variant="primary" type="submit"
                   disabled={currentPin.length < ADMIN_PIN_POLICY.minLength || newPin.length < ADMIN_PIN_POLICY.minLength || confirmPin.length < ADMIN_PIN_POLICY.minLength || isPinChanging}
                   loading={isPinChanging}>
-                  PIN 변경
+                  {t("admin.pin.submit")}
                 </Button>
               </form>
             )}
