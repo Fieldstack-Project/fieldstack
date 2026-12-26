@@ -1,0 +1,750 @@
+import { authenticator } from 'otplib';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+
+import { runLocalAdminReset } from '../cli/mode1-local-reset';
+import { getSettings } from '../config/settings';
+import { defaultRuntimeDeps } from '../runtime';
+import { LAST_LOGIN_METHOD_MESSAGE } from '../security/auth-policy';
+import { OIDC_FLOW_TTL_MS } from '../security/oidc-flow';
+import { FakeOidc, type NextLogin } from '../test-support/fake-oidc';
+import { startTestProvider } from '../test-support/oidc-provider';
+import {
+  ADMIN,
+  createHarness,
+  DB_INPUT,
+  postComplete,
+  type Harness,
+  type Server,
+} from '../test-support/runtime-harness';
+
+// 5부 F5 ③ 싱글 사인온(OIDC): 진짜 공급자(oidc-provider)로 끝까지, 틀린 응답 거절, 가입·연결 규칙, 2단계 인증, 잠김 방지, 시크릿.
+
+const MEMBER = { email: 'member@example.test', password: 'Member-Pass-2026!' };
+const ALICE: NextLogin = {
+  sub: 'alice-1',
+  email: 'alice@example.test',
+  email_verified: true,
+  name: 'Alice',
+};
+
+let h: Harness;
+let s: Server;
+let idp: FakeOidc;
+
+beforeEach(async () => {
+  h = await createHarness();
+  s = await h.start();
+  idp = await new FakeOidc().start();
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await idp.close();
+  await h.cleanup();
+});
+
+interface Reply {
+  status: number;
+  body: Record<string, unknown> & { data?: Record<string, unknown> };
+}
+interface CallOptions {
+  token?: string | undefined;
+  body?: unknown;
+  identity?: string;
+  origin?: string;
+  browser?: Browser;
+}
+
+/** 쿠키를 기억하는 브라우저 흉내 (주소별로 나누지 않음 — 쿠키 이름이 겹치지 않는다) */
+class Browser {
+  private readonly jar = new Map<string, string>();
+  public get cookie(): string {
+    return [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+  public async fetch(url: string, init: RequestInit = {}): Promise<Response> {
+    const res = await fetch(url, {
+      ...init,
+      redirect: 'manual',
+      headers: { ...(init.headers as Record<string, string>), Cookie: this.cookie },
+    });
+    for (const line of res.headers.getSetCookie()) {
+      const [pair, ...attrs] = line.split(';');
+      const at = pair!.indexOf('=');
+      const gone = attrs.some((a) => /expires=Thu, 01 Jan 1970/i.test(a));
+      if (gone) this.jar.delete(pair!.slice(0, at));
+      else this.jar.set(pair!.slice(0, at), pair!.slice(at + 1));
+    }
+    return res;
+  }
+}
+
+async function call(method: string, pathname: string, o: CallOptions = {}): Promise<Reply> {
+  const res = await (o.browser ?? new Browser()).fetch(`${s.url}${pathname}`, {
+    method,
+    headers: {
+      Origin: o.origin ?? s.url,
+      ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}),
+      ...(o.identity ? { 'X-Identity-Token': o.identity } : {}),
+      ...(o.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(o.body !== undefined ? { body: JSON.stringify(o.body) } : {}),
+  });
+  const text = await res.text();
+  return { status: res.status, body: (text ? JSON.parse(text) : {}) as Reply['body'] };
+}
+
+const tokenOf = (r: Reply) =>
+  (r.body.data as { tokens: { accessToken: string } }).tokens.accessToken;
+
+async function passwordLogin(email: string, password: string): Promise<string> {
+  const r = await call('POST', '/auth/login', { body: { email, password } });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return tokenOf(r);
+}
+
+async function install(db: unknown = DB_INPUT): Promise<string> {
+  const r = await postComplete(s.url, { admin: ADMIN, db });
+  expect(r.events.filter((e) => e.status === 'error')).toEqual([]);
+  return passwordLogin(ADMIN.email, ADMIN.password);
+}
+
+/** 보안 탭 저장 (PIN 포함) */
+const policy = (token: string, body: Record<string, unknown>) =>
+  call('PUT', '/admin/security', { token, body: { ...body, pin: ADMIN.pin } });
+
+const providerForm = (issuer = idp.issuer) => ({
+  oidcLogin: true,
+  oidcDisplayName: '우리집 계정',
+  oidcIssuer: issuer,
+  oidcClientId: idp.clientId,
+  oidcClientSecret: idp.clientSecret,
+});
+
+async function installWithSso(extra: Record<string, unknown> = {}): Promise<string> {
+  const admin = await install();
+  const saved = await policy(admin, { ...providerForm(), ...extra });
+  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+  return admin;
+}
+
+interface FlowOptions {
+  path?: string;
+  body?: Record<string, unknown>;
+  token?: string;
+  identity?: string;
+  browser?: Browser;
+}
+
+/** 단추를 누른 뒤 공급자에서 돌아올 주소까지 */
+async function toCallback(login: NextLogin, o: FlowOptions = {}) {
+  idp.next = login;
+  const browser = o.browser ?? new Browser();
+  const start = await call('POST', o.path ?? '/auth/oidc/start', { ...o, body: o.body ?? {}, browser });
+  expect(start.status, JSON.stringify(start.body)).toBe(200);
+  const away = await fetch((start.body.data as { url: string }).url, { redirect: 'manual' });
+  return { browser, callback: away.headers.get('location')! };
+}
+
+/** 돌아온 주소를 열고, 화면이 받을 번호를 돌려준다 */
+async function returnTo(browser: Browser, callback: string): Promise<string> {
+  const res = await browser.fetch(callback);
+  expect(res.status).toBe(303);
+  expect(res.headers.get('cache-control')).toBe('no-store');
+  const location = res.headers.get('location')!;
+  expect(location).toMatch(/^\/#sso\/([0-9a-f]{64}|expired)$/);
+  return location.slice('/#sso/'.length);
+}
+
+const finish = (browser: Browser, id: string, token?: string) =>
+  call('POST', '/auth/oidc/finish', { browser, body: { id }, token });
+
+/** 처음부터 끝까지 */
+async function sso(login: NextLogin, o: FlowOptions = {}): Promise<Reply> {
+  const { browser, callback } = await toCallback(login, o);
+  return finish(browser, await returnTo(browser, callback), o.token);
+}
+
+async function createUser(adminToken: string, email = MEMBER.email, isAdmin = false): Promise<string> {
+  const r = await call('POST', '/admin/users', {
+    token: adminToken,
+    body: { email, isAdmin, pin: ADMIN.pin },
+  });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  const { userId, passwordToken } = r.body.data as { userId: string; passwordToken: string };
+  const set = await call('POST', '/auth/password/recovery/confirm', {
+    body: { token: passwordToken, newPassword: MEMBER.password },
+  });
+  expect(set.status).toBe(200);
+  return userId;
+}
+
+async function identity(token: string, body: unknown): Promise<string> {
+  const r = await call('POST', '/auth/passkey/confirm', { token, body });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return (r.body.data as { token: string }).token;
+}
+
+/** 로그인한 사용자가 개인 설정에서 연결 */
+async function linkMine(token: string, password: string, login: NextLogin): Promise<Reply> {
+  const grant = await identity(token, { password });
+  return sso(login, { path: '/auth/oidc/link/start', token, identity: grant });
+}
+
+async function enrollTotp(token: string): Promise<string> {
+  const { secret } = (await call('POST', '/auth/totp/enroll', { token, body: {} })).body.data as {
+    secret: string;
+  };
+  const r = await call('POST', '/auth/totp/confirm', {
+    token,
+    body: { code: authenticator.generate(secret) },
+  });
+  expect(r.status).toBe(200);
+  return secret;
+}
+
+async function auditOf(token: string, action: string) {
+  const r = await call('GET', `/admin/audit?action=${action}&pageSize=50`, { token });
+  return (r.body.data as { items: { result: string; actorEmail: string | null; detail: string }[] })
+    .items;
+}
+
+const users = async (admin: string) =>
+  (
+    (await call('GET', '/admin/users', { token: admin })).body.data as unknown as {
+      users: {
+        id: string;
+        email: string;
+        isAdmin: boolean;
+        emailVerified: boolean;
+        oidcLinked: boolean;
+      }[];
+    }
+  ).users;
+
+const loginOptions = async () =>
+  (await call('GET', `/auth/methods?origin=${encodeURIComponent(s.url)}`)).body.data;
+
+const setVerified = (email: string, value: boolean) =>
+  s.runtime.appServices!.db.query('UPDATE users SET email_verified = $1 WHERE email = $2', [value, email]);
+
+const adminClaims: NextLogin = { sub: 'admin-1', email: ADMIN.email, email_verified: true };
+
+describe('진짜 공급자(oidc-provider)로 끝까지', () => {
+  it('켜기 → 공급자에서 계정 고르기 → 가입 → 다시 로그인, 취소하면 알림', async () => {
+    const admin = await install();
+    const real = await startTestProvider({
+      clientId: idp.clientId,
+      clientSecret: idp.clientSecret,
+      redirectUris: [`${s.url}/auth/oidc/callback`],
+      accounts: [{ sub: 'u1', email: 'Real@Example.test', email_verified: true, name: '진짜' }],
+    });
+    try {
+      const saved = await policy(admin, { ...providerForm(real.issuer), registration: true });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+
+      const viaProvider = async (account: string) => {
+        const browser = new Browser();
+        const start = await call('POST', '/auth/oidc/start', { browser, body: { remember: true } });
+        let url = (start.body.data as { url: string }).url;
+        let res = await browser.fetch(url);
+        // 계정 고르는 화면이 나올 때까지, 고른 뒤에는 앱으로 돌아올 때까지 따라간다
+        for (let i = 0; i < 10 && !url.startsWith(s.url); i++) {
+          if (res.status === 200) {
+            expect(await res.text()).toContain('Real@Example.test');
+            res = await browser.fetch(url, { method: 'POST', body: new URLSearchParams({ account }) });
+          }
+          url = new URL(res.headers.get('location')!, url).href;
+          if (!url.startsWith(s.url)) res = await browser.fetch(url);
+        }
+        return finish(browser, await returnTo(browser, url));
+      };
+
+      const first = await viaProvider('u1');
+      expect(first.status, JSON.stringify(first.body)).toBe(200);
+      expect(first.body.data).toMatchObject({
+        type: 'session',
+        email: 'real@example.test',
+        isAdmin: false,
+        isTempPassword: false,
+        mfaSetupRequired: false,
+        remember: true,
+      });
+      expect((await call('GET', '/auth/me', { token: tokenOf(first) })).status).toBe(200);
+      expect((await viaProvider('u1')).status).toBe(200);
+      expect((await viaProvider('')).body).toMatchObject({ code: 'OIDC_CANCELLED' });
+      expect((await users(admin)).filter((u) => u.email === 'real@example.test')).toMatchObject([
+        { isAdmin: false, emailVerified: true, oidcLinked: true },
+      ]);
+    } finally {
+      await real.close();
+    }
+  }, 60_000);
+});
+
+describe('공급자 설정 (보안 탭)', () => {
+  it('PIN 필요, 칸마다 이유, 시크릿은 암호문으로만 저장하고 돌려주지 않음, 비우면 지워짐', async () => {
+    const admin = await install();
+    expect(await loginOptions()).toMatchObject({ oidc: null });
+    expect((await call('POST', '/auth/oidc/start', { body: {} })).body).toMatchObject({
+      code: 'OIDC_LOGIN_DISABLED',
+    });
+    expect(
+      (await call('PUT', '/admin/security', { token: admin, body: providerForm() })).body,
+    ).toMatchObject({ code: 'PIN_REQUIRED' });
+
+    const empty = await policy(admin, { oidcLogin: true });
+    expect(empty.body).toMatchObject({ code: 'INVALID_OIDC' });
+    expect((empty.body['issues'] as { field: string }[]).map((i) => i.field)).toEqual([
+      'displayName',
+      'issuer',
+      'clientId',
+      'clientSecret',
+    ]);
+    expect(
+      (await policy(admin, { ...providerForm(), oidcIssuer: 'http://sso.example.test' })).body,
+    ).toMatchObject({ issues: [{ field: 'issuer', issue: 'insecure' }] });
+
+    // 공급자에 실제로 물어본다
+    idp.announcedIssuer = 'https://other.example.test';
+    expect((await policy(admin, providerForm())).body).toMatchObject({
+      code: 'OIDC_DISCOVERY_FAILED',
+      reason: 'issuer_mismatch',
+      found: 'https://other.example.test',
+    });
+    idp.announcedIssuer = null;
+    expect(
+      (await policy(admin, { ...providerForm(), oidcDiscoveryUrl: `${idp.issuer}/x/.well-known/none` }))
+        .body,
+    ).toMatchObject({ code: 'OIDC_DISCOVERY_FAILED', reason: 'not_found' });
+    expect(await loginOptions()).toMatchObject({ oidc: null });
+
+    // 끝의 /는 공급자가 쓰는 대로 맞춘다
+    const saved = await policy(admin, providerForm(`${idp.issuer}/`));
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.data).toMatchObject({
+      policy: { oidcIssuer: idp.issuer, oidcTrustMfa: false },
+      oidc: { secret: 'ok', proven: false, linkedUsers: 0, selfLinked: false },
+    });
+    expect(await loginOptions()).toMatchObject({ oidc: { displayName: '우리집 계정', issue: null } });
+
+    // 시크릿: DB에는 암호문, 응답·감사 로그에는 없음
+    const seen = [
+      saved.body,
+      (await call('GET', '/admin/security', { token: admin })).body,
+      await auditOf(admin, 'admin.security.update'),
+      await s.runtime.appServices!.db.query('SELECT * FROM system_settings'),
+    ];
+    expect(JSON.stringify(seen)).not.toContain(idp.clientSecret);
+    expect((await auditOf(admin, 'admin.security.update'))[0]!.detail).toContain('클라이언트 시크릿 바꿈');
+
+    // 시크릿 칸을 비워 두면 그대로, 다른 설정을 저장해도 그대로
+    expect((await policy(admin, { oidcDisplayName: '새 이름', oidcClientSecret: '' })).status).toBe(200);
+    expect((await sso({ ...ALICE })).body).toMatchObject({ code: 'OIDC_NOT_REGISTERED' });
+
+    const cleared = await policy(admin, {
+      oidcLogin: false,
+      oidcDisplayName: '',
+      oidcIssuer: '',
+      oidcClientId: '',
+    });
+    expect(cleared.body.data).toMatchObject({ oidc: { secret: 'none' }, policy: { oidcIssuer: '' } });
+  });
+
+  it('돌아올 주소: 허용된 오리진 밖에서는 시작하지 않는다', async () => {
+    const admin = await installWithSso();
+    const outside = 'https://evil.example.test';
+    await policy(admin, { passkeyOrigins: ['https://home.example.test'] });
+    expect((await call('POST', '/auth/oidc/start', { body: {}, origin: outside })).body).toMatchObject({
+      code: 'OIDC_ADDRESS',
+    });
+    const ok = await call('POST', '/auth/oidc/start', { body: {}, origin: 'https://home.example.test' });
+    expect(new URL((ok.body.data as { url: string }).url).searchParams.get('redirect_uri')).toBe(
+      'https://home.example.test/auth/oidc/callback',
+    );
+  });
+});
+
+describe('틀린 응답은 받지 않는다', () => {
+  it('PKCE·state·nonce를 쓰고, state가 틀리거나 다른 브라우저거나 두 번째면 거절', async () => {
+    await installWithSso({ registration: true });
+    const { browser, callback } = await toCallback(ALICE);
+    expect(Object.fromEntries(idp.lastAuthorize)).toMatchObject({
+      response_type: 'code',
+      code_challenge_method: 'S256',
+      scope: 'openid email profile',
+    });
+    expect(idp.lastAuthorize.get('state')).not.toBe(idp.lastAuthorize.get('nonce'));
+
+    const wrongState = new URL(callback);
+    wrongState.searchParams.set('state', 'wrong');
+    expect(await returnTo(browser, wrongState.href)).toBe('expired');
+    expect(await returnTo(new Browser(), callback)).toBe('expired');
+
+    const id = await returnTo(browser, callback);
+    expect((await finish(new Browser(), id)).body).toMatchObject({ code: 'OIDC_EXPIRED' });
+    expect(await returnTo(browser, callback)).toBe('expired');
+    expect((await finish(browser, id)).status).toBe(200);
+    expect((await finish(browser, id)).body).toMatchObject({ code: 'OIDC_EXPIRED' });
+  });
+
+  it('nonce·서명·iss·aud·만료가 틀린 id_token', async () => {
+    const admin = await installWithSso({ registration: true });
+    const past = Math.floor(Date.now() / 1000) - 3600;
+    const bad: NextLogin[] = [
+      { ...ALICE, idToken: { nonce: 'wrong' } },
+      { ...ALICE, idToken: { nonce: undefined } },
+      { ...ALICE, badSignature: true },
+      { ...ALICE, unsigned: true },
+      { ...ALICE, idToken: { iss: 'https://other.example.test' } },
+      { ...ALICE, idToken: { aud: 'other-client' } },
+      { ...ALICE, idToken: { exp: past, iat: past - 60 } },
+    ];
+    for (const login of bad)
+      expect(await sso(login), JSON.stringify(login)).toMatchObject({
+        status: 401,
+        body: { code: 'OIDC_FAILED' },
+      });
+    expect(await users(admin)).toHaveLength(1);
+    // 틀린 응답으로는 "되는 설정"으로 세지 않는다
+    expect((await call('GET', '/admin/security', { token: admin })).body.data).toMatchObject({
+      oidc: { proven: false },
+    });
+    expect((await sso(ALICE)).status).toBe(200);
+  }, 60_000);
+
+  it('10분이 지나면 끝, 공급자가 죽어 있으면 502', async () => {
+    await installWithSso({ registration: true });
+    const { browser, callback } = await toCallback(ALICE);
+    const id = await returnTo(browser, callback);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + OIDC_FLOW_TTL_MS + 1000 });
+    expect((await finish(browser, id)).body).toMatchObject({ code: 'OIDC_EXPIRED' });
+    vi.setSystemTime(Date.now() + 2 * 60 * 60_000);
+    await idp.close();
+    expect(await call('POST', '/auth/oidc/start', { body: {} })).toMatchObject({
+      status: 502,
+      body: { code: 'OIDC_UNREACHABLE' },
+    });
+  });
+});
+
+describe('처음 온 사람', () => {
+  it('가입이 꺼져 있으면 막고, 켜면 일반 사용자로. 이메일이 없으면 막음', async () => {
+    const admin = await installWithSso();
+    expect(await sso(ALICE)).toMatchObject({ status: 403, body: { code: 'OIDC_NOT_REGISTERED' } });
+    expect(await users(admin)).toHaveLength(1);
+    expect((await auditOf(admin, 'auth.login.oidc'))[0]).toMatchObject({
+      result: 'failure',
+      actorEmail: ALICE.email,
+    });
+
+    await policy(admin, { registration: true });
+    expect((await sso({ sub: 'x' })).body).toMatchObject({ code: 'OIDC_EMAIL_REQUIRED' });
+    // 확인 안 된 이메일로도 가입은 되지만, 계정의 이메일은 "확인 안 됨"으로 남는다
+    expect((await sso({ ...ALICE, email_verified: false, userinfoOnly: true })).status).toBe(200);
+    expect((await users(admin)).find((u) => u.email === ALICE.email)).toMatchObject({
+      isAdmin: false,
+      emailVerified: false,
+      oidcLinked: true,
+    });
+    // 공급자에서 이메일을 바꿔도 같은 사람 (sub로 찾음)
+    expect((await sso({ ...ALICE, email: 'new@example.test' })).body.data).toMatchObject({
+      email: ALICE.email,
+    });
+  });
+
+  it('초대 링크: 가입이 꺼져 있어도 되고, 한 번만, 이메일을 정한 링크는 그 이메일만', async () => {
+    const admin = await installWithSso();
+    const make = async (body: Record<string, unknown>) =>
+      (
+        (
+          await call('POST', '/admin/invite-links', {
+            token: admin,
+            body: { expiresInDays: 7, maxUses: 1, ...body },
+          })
+        ).body.data as { token: string }
+      ).token;
+    const open = await make({ note: '가족' });
+    expect((await call('POST', '/auth/invite/check', { body: { token: open } })).body.data).toMatchObject({
+      oidc: { displayName: '우리집 계정', issue: null },
+    });
+    expect((await sso(ALICE, { body: { inviteToken: open } })).status).toBe(200);
+    expect((await auditOf(admin, 'auth.register'))[0]!.detail).toBe(
+      '초대 링크 "가족" — 싱글 사인온으로 가입, 이메일 확인됨',
+    );
+    expect(
+      (await call('POST', '/auth/oidc/start', { body: { inviteToken: open } })).body,
+    ).toMatchObject({ code: 'INVITE_USED_UP' });
+    expect(
+      (await call('POST', '/auth/oidc/start', { body: { inviteToken: 'nope' } })).status,
+    ).toBeGreaterThanOrEqual(400);
+
+    const fixed = await make({ email: 'bob@example.test' });
+    const mallory = { sub: 'm', email: 'mallory@example.test', email_verified: true };
+    expect((await sso(mallory, { body: { inviteToken: fixed } })).body).toMatchObject({
+      code: 'INVITE_EMAIL_MISMATCH',
+    });
+    // 이미 계정이 있는 사람이 링크로 와도 링크는 닳지 않는다
+    expect((await sso(ALICE, { body: { inviteToken: fixed } })).status).toBe(200);
+    const bob = { sub: 'b', email: 'Bob@Example.test', email_verified: false };
+    expect((await sso(bob, { body: { inviteToken: fixed } })).status).toBe(200);
+    expect(await users(admin)).toHaveLength(3);
+  });
+
+  it('같은 이메일의 계정: 양쪽 다 확인된 이메일일 때만 저절로 연결', async () => {
+    const admin = await installWithSso({ registration: true });
+    await createUser(admin);
+    const me: NextLogin = { sub: 'm-1', email: MEMBER.email, email_verified: true };
+    const refused = { status: 409, body: { code: 'OIDC_ACCOUNT_EXISTS' } };
+
+    await setVerified(MEMBER.email, false);
+    expect(await sso(me)).toMatchObject(refused);
+    await setVerified(MEMBER.email, true);
+    expect(await sso({ ...me, email_verified: false })).toMatchObject(refused);
+    expect(await sso({ ...me, email_verified: 'yes' })).toMatchObject(refused);
+    expect((await users(admin)).some((u) => u.oidcLinked)).toBe(false);
+
+    expect((await sso(me)).body.data).toMatchObject({ type: 'session', email: MEMBER.email });
+    expect((await auditOf(admin, 'oidc.link'))[0]!.detail).toContain('저절로 연결');
+    // 이미 다른 공급자 계정과 연결된 계정은 같은 이메일로 온 다른 사람에게 붙지 않는다
+    expect(await sso({ ...me, sub: 'm-2' })).toMatchObject(refused);
+    expect(await users(admin)).toHaveLength(2);
+  });
+
+  it('꺼진 계정은 막는다', async () => {
+    const admin = await installWithSso({ registration: true });
+    await sso(ALICE);
+    const id = (await users(admin)).find((u) => u.email === ALICE.email)!.id;
+    await call('PATCH', `/admin/users/${id}`, { token: admin, body: { isActive: false, pin: ADMIN.pin } });
+    expect(await sso(ALICE)).toMatchObject({ status: 403, body: { code: 'ACCOUNT_DISABLED' } });
+  });
+});
+
+describe('내 계정에서 연결·해제', () => {
+  it('본인 확인 뒤 연결·해제, 남의 연결·다른 세션은 안 됨, 유일한 방법이면 해제 불가', async () => {
+    const admin = await installWithSso({ registration: true });
+    expect(
+      (await call('POST', '/auth/oidc/link/start', { token: admin, body: {} })).body,
+    ).toMatchObject({ code: 'IDENTITY_REQUIRED' });
+    expect((await linkMine(admin, ADMIN.password, { sub: 'a1', email: 'work@corp.test' })).body.data).toEqual(
+      { type: 'linked' },
+    );
+    expect((await call('GET', '/auth/oidc', { token: admin })).body.data).toMatchObject({
+      enabled: true,
+      displayName: '우리집 계정',
+      linked: { email: 'work@corp.test' },
+      confirmMethods: { password: true },
+    });
+    expect((await sso({ sub: 'a1' })).body.data).toMatchObject({ email: ADMIN.email, isAdmin: true });
+
+    // 다른 사용자가 같은 공급자 계정을 붙일 수 없고, 다른 세션으로 마칠 수도 없다
+    await createUser(admin);
+    const member = await passwordLogin(MEMBER.email, MEMBER.password);
+    expect((await linkMine(member, MEMBER.password, { sub: 'a1' })).body).toMatchObject({
+      code: 'OIDC_LINK_TAKEN',
+    });
+    const grant = await identity(member, { password: MEMBER.password });
+    const { browser, callback } = await toCallback(
+      { sub: 'm1' },
+      { path: '/auth/oidc/link/start', token: member, identity: grant },
+    );
+    const id = await returnTo(browser, callback);
+    expect((await finish(browser, id, admin)).body).toMatchObject({ code: 'OIDC_EXPIRED' });
+
+    // 해제
+    expect((await call('DELETE', '/auth/oidc', { token: admin })).body).toMatchObject({
+      code: 'IDENTITY_REQUIRED',
+    });
+    const mine = await identity(admin, { password: ADMIN.password });
+    expect((await call('DELETE', '/auth/oidc', { token: admin, identity: mine })).status).toBe(200);
+    expect((await auditOf(admin, 'oidc.unlink'))[0]!.detail).toContain('본인이 해제');
+
+    // 싱글 사인온으로 가입한 사람은 비밀번호가 없다
+    const alice = tokenOf(await sso(ALICE));
+    expect((await call('DELETE', '/auth/oidc', { token: alice })).body).toMatchObject({
+      code: 'LAST_OWN_LOGIN_METHOD',
+    });
+  }, 60_000);
+
+  it('비밀번호가 없는 사람은 싱글 사인온으로 본인 확인 (다른 공급자 계정은 안 됨)', async () => {
+    await installWithSso({ registration: true });
+    const alice = tokenOf(await sso(ALICE));
+    expect((await call('GET', '/auth/oidc', { token: alice })).body.data).toMatchObject({
+      confirmMethods: { password: false, oidc: true },
+    });
+    const confirm = { path: '/auth/oidc/confirm/start', token: alice };
+    expect((await sso({ sub: 'someone-else' }, confirm)).body).toMatchObject({
+      code: 'OIDC_CONFIRM_MISMATCH',
+    });
+    // 공급자가 예전에 한 로그인으로 답하면 받지 않는다
+    const old = Math.floor(Date.now() / 1000) - 3600;
+    expect((await sso({ ...ALICE, idToken: { auth_time: old } }, confirm)).body).toMatchObject({
+      code: 'OIDC_FAILED',
+    });
+    const ok = await sso(ALICE, confirm);
+    expect(idp.lastAuthorize.get('prompt')).toBe('login');
+    expect(ok.body.data).toMatchObject({ type: 'confirmed', token: expect.any(String) as string });
+  });
+});
+
+describe('2단계 인증', () => {
+  it('기본은 첫 단계로만: TOTP를 이어서 묻고, 저절로 연결은 코드를 맞힌 뒤에', async () => {
+    const admin = await installWithSso();
+    const secret = await enrollTotp(admin);
+    await setVerified(ADMIN.email, true);
+    const first = await sso(adminClaims);
+    expect(first.body.data).toMatchObject({ type: 'totp_required', email: ADMIN.email });
+    expect((await users(admin))[0]!.oidcLinked).toBe(false);
+    const { challengeId } = first.body.data as { challengeId: string };
+    const verify = (code: string) => call('POST', '/auth/totp/verify', { body: { challengeId, code } });
+    expect((await verify('000000')).status).toBe(401);
+    expect((await users(admin))[0]!.oidcLinked).toBe(false);
+    expect((await verify(authenticator.generate(secret))).status).toBe(200);
+    expect((await users(admin))[0]!.oidcLinked).toBe(true);
+    expect((await auditOf(admin, 'auth.login.oidc'))[0]!.detail).toBe('싱글 사인온 + 2단계 인증');
+
+    // 인정을 켜면 연결된 사람에게는 묻지 않는다
+    await policy(admin, { oidcTrustMfa: true });
+    expect((await sso(adminClaims)).body.data).toMatchObject({ type: 'session' });
+  });
+
+  it('인정을 켰어도 저절로 연결하는 첫 로그인은 TOTP를 묻는다', async () => {
+    const admin = await installWithSso({ oidcTrustMfa: true });
+    await enrollTotp(admin);
+    await setVerified(ADMIN.email, true);
+    expect((await sso(adminClaims)).body.data).toMatchObject({ type: 'totp_required' });
+  });
+
+  it('요구가 켜져 있으면: 인정 안 함 → 등록부터, 인정함 → 바로. 그때 비밀번호만으로는 못 들어옴', async () => {
+    const admin = await installWithSso({ registration: true });
+    await enrollTotp(admin);
+    await policy(admin, { requireMfa: true });
+    const waiting = await sso(ALICE);
+    expect(waiting.body.data).toMatchObject({ type: 'session', mfaSetupRequired: true });
+    expect((await call('GET', '/core/modules', { token: tokenOf(waiting) })).body).toMatchObject({
+      code: 'MFA_SETUP_REQUIRED',
+    });
+
+    await policy(admin, { oidcTrustMfa: true });
+    expect((await sso(ALICE)).body.data).toMatchObject({ type: 'session', mfaSetupRequired: false });
+
+    const memberId = await createUser(admin);
+    const me: NextLogin = { sub: 'm-1', email: MEMBER.email, email_verified: true };
+    await setVerified(MEMBER.email, true);
+    expect((await sso(me)).status).toBe(200);
+    const pw = await call('POST', '/auth/login', { body: MEMBER });
+    expect(pw).toMatchObject({ status: 403, body: { code: 'OIDC_REQUIRED' } });
+
+    // 서버 셸 재설정은 인정을 꺼서 새 비밀번호로 들어올 수 있게 한다
+    const reset = await runLocalAdminReset(s.runtime.appServices!.db, {
+      email: MEMBER.email,
+      clearPin: false,
+    });
+    expect(reset).toMatchObject({ userId: memberId, oidcTrustDisabled: true, passwordLoginEnabled: false });
+  }, 60_000);
+});
+
+describe('잠김 방지', () => {
+  const blocked = {
+    status: 400,
+    body: { code: 'LAST_LOGIN_METHOD', error: LAST_LOGIN_METHOD_MESSAGE },
+  };
+
+  it('연결한 활성 관리자가 있을 때만 비밀번호를 끌 수 있고, 마지막 방법을 없애는 동작은 모두 막힘', async () => {
+    const admin = await installWithSso({ registration: true });
+    expect(await policy(admin, { passwordLogin: false })).toMatchObject(blocked);
+    await sso(ALICE); // 일반 사용자의 연결은 세지 않는다
+    expect(await policy(admin, { passwordLogin: false })).toMatchObject(blocked);
+
+    const secondId = await createUser(admin, 'second@example.test', true);
+    const second = await passwordLogin('second@example.test', MEMBER.password);
+    expect((await linkMine(second, MEMBER.password, { sub: 's1' })).status).toBe(200);
+    const grant = await identity(second, { password: MEMBER.password });
+    const off = await policy(admin, { passwordLogin: false });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expect(off.body.data).toMatchObject({
+      usersWithoutOidc: 1,
+      methods: [{ id: 'password' }, { id: 'passkey' }, { id: 'oidc', enabled: true, usable: true }],
+    });
+
+    const pin = { pin: ADMIN.pin };
+    const target = `/admin/users/${secondId}`;
+    expect(await policy(admin, { oidcLogin: false })).toMatchObject(blocked);
+    expect(
+      await policy(admin, { oidcLogin: false, oidcDisplayName: '', oidcIssuer: '', oidcClientId: '' }),
+    ).toMatchObject(blocked);
+    for (const change of [{ oidcClientSecret: 'another' }, { oidcClientId: 'another' }])
+      expect(await policy(admin, change)).toMatchObject({
+        status: 400,
+        body: { code: 'OIDC_PROVIDER_LOCKOUT' },
+      });
+    expect(
+      await call('PATCH', target, { token: admin, body: { isActive: false, ...pin } }),
+    ).toMatchObject(blocked);
+    expect(
+      await call('PATCH', target, { token: admin, body: { isAdmin: false, ...pin } }),
+    ).toMatchObject(blocked);
+    expect(await call('DELETE', target, { token: admin, body: pin })).toMatchObject(blocked);
+    expect(await call('DELETE', `${target}/oidc`, { token: admin, body: pin })).toMatchObject(blocked);
+    expect((await call('DELETE', '/auth/oidc', { token: second, identity: grant })).status).toBe(400);
+    expect((await sso({ sub: 's1' })).status).toBe(200);
+    // 이름만 바꾸는 것은 된다
+    expect((await policy(admin, { oidcDisplayName: '다른 이름' })).status).toBe(200);
+  }, 60_000);
+
+  it('공급자를 바꾸면 한 번 로그인에 성공할 때까지는 쓸 수 있는 방법으로 세지 않는다', async () => {
+    const admin = await installWithSso();
+    expect((await linkMine(admin, ADMIN.password, { sub: 'a1' })).status).toBe(200);
+    await policy(admin, { oidcClientSecret: 'mistyped' });
+    expect(await policy(admin, { passwordLogin: false })).toMatchObject(blocked);
+    expect((await sso({ sub: 'a1' })).body).toMatchObject({ code: 'OIDC_FAILED' });
+    await policy(admin, { oidcClientSecret: idp.clientSecret });
+    expect((await sso({ sub: 'a1' })).status).toBe(200);
+    expect((await policy(admin, { passwordLogin: false })).status).toBe(200);
+  });
+
+  it('관리자가 사용자의 연결을 지움: PIN, 로그인 끊기, 감사 로그, 본인 것은 안 됨', async () => {
+    const admin = await installWithSso({ registration: true });
+    const alice = tokenOf(await sso(ALICE));
+    const list = await users(admin);
+    const id = list.find((u) => u.email === ALICE.email)!.id;
+    const selfId = list.find((u) => u.isAdmin)!.id;
+    expect((await call('DELETE', `/admin/users/${id}/oidc`, { token: admin })).body).toMatchObject({
+      code: 'PIN_REQUIRED',
+    });
+    expect((await call('DELETE', `/admin/users/${selfId}/oidc`, { token: admin })).status).toBe(400);
+    expect((await call('DELETE', `/admin/users/${id}/oidc`, { token: alice })).status).toBe(403);
+    const done = await call('DELETE', `/admin/users/${id}/oidc`, { token: admin, body: { pin: ADMIN.pin } });
+    expect(done.body.data).toEqual({ removed: 1, revokedSessions: 1 });
+    expect((await call('GET', '/auth/me', { token: alice })).status).toBe(401);
+    expect((await auditOf(admin, 'admin.user.oidc_reset'))[0]!.detail).toContain('연결 1개 지움');
+  });
+});
+
+describe('SQLite', () => {
+  it('SQLite 설치에서도 가입·저절로 연결·해제가 된다', async () => {
+    await s.close();
+    const real = defaultRuntimeDeps();
+    s = await h.start({
+      openSetupDb: real.openSetupDb,
+      connectDb: async (): Promise<DbProvider> => {
+        const { SqliteProvider } = await import('@fieldstack/core');
+        const db = new SqliteProvider({ connectionString: getSettings().sqlitePath.value });
+        await db.connect();
+        return db;
+      },
+      releaseDb: async (db: DbProvider) => db.disconnect(),
+    });
+    const admin = await install({ provider: 'sqlite', sqlitePath: 'db/fieldstack.db' });
+    expect((await policy(admin, { ...providerForm(), registration: true })).status).toBe(200);
+    expect((await sso(ALICE)).status).toBe(200);
+    expect((await sso(ALICE)).status).toBe(200);
+    await setVerified(ADMIN.email, true);
+    expect((await sso(adminClaims)).body.data).toMatchObject({ isAdmin: true });
+    expect((await policy(admin, { passwordLogin: false })).status).toBe(200);
+    expect((await policy(admin, { passwordLogin: true })).status).toBe(200);
+    const grant = await identity(admin, { password: ADMIN.password });
+    expect((await call('DELETE', '/auth/oidc', { token: admin, identity: grant })).status).toBe(200);
+  }, 60_000);
+});

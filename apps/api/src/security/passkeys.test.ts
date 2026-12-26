@@ -41,8 +41,8 @@ describe('패스키 챌린지 — 한 번만, 5분, 만든 목적·세션에서�
 });
 
 describe('잠김 방지 계산 (loginMethods)', () => {
-  const none = { adminsWithPasskey: 0 };
-  const one = { adminsWithPasskey: 1 };
+  const none = { adminsWithPasskey: 0, adminsWithOidc: 0 };
+  const one = { adminsWithPasskey: 1, adminsWithOidc: 0 };
 
   it('패스키는 켜져 있고 등록한 활성 관리자가 있을 때만 쓸 수 있는 방법이다', () => {
     const passkeyOnly = { ...DEFAULT_AUTH_POLICY, passwordLogin: false, passkeyLogin: true };
@@ -54,6 +54,7 @@ describe('잠김 방지 계산 (loginMethods)', () => {
     expect(loginMethods(passkeyOnly, none)).toMatchObject([
       { id: 'password', enabled: false, usable: true },
       { id: 'passkey', enabled: true, usable: false },
+      { id: 'oidc', enabled: false, usable: false },
     ]);
   });
 });

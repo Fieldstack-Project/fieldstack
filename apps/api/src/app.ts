@@ -43,6 +43,7 @@ import { createAuthRouter } from './routes/auth';
 import { createCoreRouter } from './routes/core';
 import { createNotificationsRouter } from './routes/notifications';
 import { createInviteRouter } from './routes/invites';
+import { createOidcRouter } from './routes/oidc';
 import { createPasskeyRouter } from './routes/passkeys';
 import {
   createHealthRouter,
@@ -57,6 +58,8 @@ import { AuthPolicyService, savedPasskeySite } from './security/auth-policy';
 import { InviteLinkService } from './security/invite-links';
 import { LoginGuard } from './security/login-guard';
 import { createMfaGate } from './security/mfa-gate';
+import { OidcService } from './security/oidc';
+import { OidcFlowService } from './security/oidc-flow';
 import { PasskeyService } from './security/passkeys';
 import { PinGrantStore } from './security/pin-step-up';
 import { StorageMoveService } from './storage/move';
@@ -112,7 +115,11 @@ export interface AppServices {
   authPolicy: AuthPolicyService;
   // 패스키 (5부 F5 ②) — 등록·로그인 확인, 주소(RP ID) 규칙
   passkeys: PasskeyService;
-  // 패스키 등록·지우기 전 본인 확인 증표 — PIN 증표와 같은 장치 (5분, 사용자·세션에 묶임, 메모리에만)
+  // 싱글 사인온 (5부 F5 ③) — 공급자 설정·계정 연결
+  oidc: OidcService;
+  // 싱글 사인온 로그인 한 번의 흐름 (state·nonce·PKCE — 메모리에만)
+  oidcFlows: OidcFlowService;
+  // 로그인 방법(패스키·싱글 사인온 연결)을 바꾸기 전 본인 확인 증표 — PIN 증표와 같은 장치 (5분, 사용자·세션에 묶임, 메모리에만)
   identityGrants: PinGrantStore;
   // 잠김 방지 — 로그인할 방법이 하나도 없게 되는 변경을 막는다
   loginGuard: LoginGuard;
@@ -231,6 +238,7 @@ export function createAppWithPublicRouter(
   app.use(createMfaGate(services));
   app.use('/auth/passkey', createPasskeyRouter(services));
   app.use('/auth/invite', createInviteRouter(services));
+  app.use('/auth/oidc', createOidcRouter(services));
   app.use('/auth', createAuthRouter(services));
   app.use('/core/share', createShareRouter(services));
   app.use('/core/notifications', createNotificationsRouter(services));
@@ -410,9 +418,13 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
     rpName: env.TOTP_ISSUER,
   });
   const identityGrants = new PinGrantStore();
-  const loginGuard = new LoginGuard(authPolicy, passkeys);
+  const oidc = new OidcService(db, settings, secretBox, {
+    serverUrls: [...(appUrl ? [appUrl] : []), ...appSettings.allowedOrigins.value],
+  });
+  const oidcFlows = new OidcFlowService(oidc, authPolicy);
+  const loginGuard = new LoginGuard(authPolicy, passkeys, oidc);
 
   const inviteLinks = new InviteLinkService(db, appUrl);
 
-  return { jwtManager, inviteLinks, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit, pinGrants, authPolicy, passkeys, identityGrants, loginGuard };
+  return { jwtManager, inviteLinks, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit, pinGrants, authPolicy, passkeys, oidc, oidcFlows, identityGrants, loginGuard };
 }

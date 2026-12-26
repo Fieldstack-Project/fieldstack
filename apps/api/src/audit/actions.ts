@@ -7,7 +7,7 @@ export type AuditCategory = 'auth' | 'account' | 'pin' | 'users' | 'settings' | 
 
 export const AUDIT_CATEGORIES: Record<AuditCategory, string> = {
   auth: '로그인·로그아웃',
-  account: '비밀번호·2단계 인증·패스키·세션',
+  account: '비밀번호·2단계 인증·패스키·싱글 사인온 연결·세션',
   pin: '관리자 PIN',
   users: '사용자·초대 링크',
   settings: '모듈·저장소·터널·연동·초기화',
@@ -24,6 +24,7 @@ export const AUDIT_ACTIONS = {
   // 로그인
   'auth.login': { label: '로그인', category: 'auth' },
   'auth.login.passkey': { label: '패스키 로그인', category: 'auth' },
+  'auth.login.oidc': { label: '싱글 사인온 로그인', category: 'auth' },
   'auth.logout': { label: '로그아웃', category: 'auth' },
   'auth.register': { label: '회원가입', category: 'auth' },
   // 계정
@@ -35,7 +36,9 @@ export const AUDIT_ACTIONS = {
   'passkey.register': { label: '패스키 등록', category: 'account' },
   'passkey.rename': { label: '패스키 이름 바꾸기', category: 'account' },
   'passkey.delete': { label: '패스키 지우기', category: 'account' },
-  'passkey.confirm': { label: '패스키 등록·지우기 전 본인 확인', category: 'account' },
+  'passkey.confirm': { label: '패스키·싱글 사인온 연결을 바꾸기 전 본인 확인', category: 'account' },
+  'oidc.link': { label: '싱글 사인온 계정 연결', category: 'account' },
+  'oidc.unlink': { label: '싱글 사인온 연결 해제', category: 'account' },
   'account.reset.local': { label: '서버 셸에서 관리자 재설정 (Mode 1)', category: 'account' },
   // 관리자 PIN
   'admin.pin.verify': { label: '관리자 PIN 확인', category: 'pin' },
@@ -49,6 +52,7 @@ export const AUDIT_ACTIONS = {
   'admin.user.active': { label: '사용자 켜기·끄기', category: 'users' },
   'admin.user.role': { label: '관리자 권한 변경', category: 'users' },
   'admin.user.passkeys_reset': { label: '사용자의 패스키 모두 지우기', category: 'users' },
+  'admin.user.oidc_reset': { label: '사용자의 싱글 사인온 연결 지우기', category: 'users' },
   'admin.user.delete': { label: '사용자 지우기', category: 'users' },
   'admin.invite_link.create': { label: '초대 링크 만들기', category: 'users' },
   'admin.invite_link.revoke': { label: '초대 링크 취소', category: 'users' },

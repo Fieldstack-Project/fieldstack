@@ -6,6 +6,7 @@ import { LOG_COLORS, formatLogLine, logEnabled } from '../logging/format';
 // health 체크는 매 30초마다 호출되어 로그를 오염시키므로 제외 (LOG_LEVEL=debug면 남김)
 
 const SKIP_PATHS = new Set(['/health', '/health/']);
+const NO_QUERY_PATHS = new Set(['/auth/oidc/callback']);
 
 // ── 상태코드 → 색상 ───────────────────────────────────────────
 
@@ -45,7 +46,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   const start = Date.now();
   const method = req.method.toUpperCase().padEnd(6);
   const path = req.path;
-  const query = Object.keys(req.query).length > 0 ? `?${new URLSearchParams(req.query as Record<string, string>)}` : '';
+  // 싱글 사인온에서 돌아온 주소의 쿼리에는 일회용 인증 코드가 있다 — 남기지 않는다
+  const query = !NO_QUERY_PATHS.has(path) && Object.keys(req.query).length > 0 ? `?${new URLSearchParams(req.query as Record<string, string>)}` : '';
   // 메서드/쿼리 문자열은 메시지 본문에서만 색상을 주고,
   // 공통 포맷(formatLogLine)의 timestamp/tag 포맷은 그대로 유지한다.
   const methodStyled = `${methodColor(req.method)}${method}${LOG_COLORS.reset}`;

@@ -12,6 +12,7 @@ import {
   type AttemptLimiter,
 } from '../security/attempt-limiter';
 import type { AuthPolicyService } from '../security/auth-policy';
+import type { OidcService } from '../security/oidc';
 import {
   InviteRefused,
   type InviteLink,
@@ -33,6 +34,7 @@ import { REGISTER_ERRORS, sendAddressIssue } from './passkeys';
 //   POST /check            링크가 쓸 수 있는지, 정해진 이메일, 이 서버·이 주소에서 고를 수 있는 가입 방법
 //   POST /register         비밀번호로 가입 (이어서 화면이 평소처럼 로그인 — 2단계 인증 요구도 그대로 걸림)
 //   POST /passkey/options  패스키로 가입: 계정 id를 미리 정한 챌린지
+//   싱글 사인온으로 가입    POST /auth/oidc/start에 이 토큰을 넣어 시작한다 (routes/oidc.ts)
 //   POST /passkey/verify   패스키를 확인하고 계정·패스키를 함께 만든 뒤 바로 로그인 (2단계 인증을 거친 것으로 봄)
 //
 // 시도 제한은 IP와 링크 기준: 없는 토큰, 정해진 것과 다른 이메일, 이미 있는 이메일을 실패로 센다.
@@ -61,12 +63,14 @@ export interface InviteRouterDeps {
   audit: AuditLogService;
   authPolicy: AuthPolicyService;
   passkeys: PasskeyService;
+  oidc: OidcService;
   inviteLinks: InviteLinkService;
 }
 
 type Refusal = InviteProblem | 'email_mismatch' | 'taken';
 
-const REFUSALS: Record<
+/** 초대 링크를 받지 않은 이유 (싱글 사인온 가입도 씀) */
+export const INVITE_REFUSALS: Record<
   Exclude<Refusal, 'taken'>,
   { status: number; code: string; error: string; audit: string }
 > = {
@@ -113,7 +117,7 @@ export function sendEmailTaken(res: Response): void {
 
 export function createInviteRouter(deps: InviteRouterDeps): Router {
   const router = Router();
-  const { userAuth, attempts, audit, authPolicy, passkeys, inviteLinks } = deps;
+  const { userAuth, attempts, audit, authPolicy, passkeys, oidc, inviteLinks } = deps;
 
   const invalid = (res: Response) =>
     void res.status(400).json({
@@ -178,7 +182,7 @@ export function createInviteRouter(deps: InviteRouterDeps): Router {
           ? '시도 제한으로 잠김'
           : reason === 'taken'
             ? '이미 있는 이메일'
-            : REFUSALS[reason].audit;
+            : INVITE_REFUSALS[reason].audit;
       await audit.recordFor(req, {
         action: 'auth.register',
         result: 'failure',
@@ -195,7 +199,7 @@ export function createInviteRouter(deps: InviteRouterDeps): Router {
     if (wait) sendLocked(res, wait);
     else if (reason === 'taken') sendEmailTaken(res);
     else {
-      const { status, code, error } = REFUSALS[reason];
+      const { status, code, error } = INVITE_REFUSALS[reason];
       res.status(status).json({ success: false, code, error });
     }
     return null;
@@ -236,6 +240,7 @@ export function createInviteRouter(deps: InviteRouterDeps): Router {
           passkeyLogin: policy.passkeyLogin,
           // 이 주소에서 패스키를 쓸 수 없으면 그 이유
           passkeyIssue: address.ok ? null : address.issue,
+          oidc: await oidc.loginInfo(policy, req.get('origin') ?? ''),
         },
       });
     } catch (err) {

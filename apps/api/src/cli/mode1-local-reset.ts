@@ -17,6 +17,7 @@ import { AuthPolicyService } from '../security/auth-policy';
 //   - --clear-pin이면 관리자 PIN을 지운다 → 다음에 관리자가 중요한 동작을 할 때 새 PIN을 정한다.
 //   - 비밀번호 로그인이 꺼져 있으면 다시 켠다 (복구 토큰은 비밀번호로 들어가는 길이므로).
 //   - 패스키는 지우지 않는다. --clear-passkeys면 그 사용자의 패스키를 모두 지운다 (기기를 잃어버렸을 때).
+//   - 싱글 사인온 연결도 지우지 않는다. 다만 "싱글 사인온을 2단계 인증으로 인정" 때문에 새 비밀번호로 들어갈 수 없게 되면 그 인정을 끈다.
 //   - 대상이 비활성 계정이면 다시 켠다 (들어갈 수 있게 하려는 명령이므로).
 //   - 감사 로그(account.reset.local)에 실행한 OS 사용자·대상·시간·"서버 셸"을 남긴다. 토큰·PIN 값은 남기지 않는다.
 
@@ -41,6 +42,8 @@ export interface LocalResetResult {
   reactivated: boolean;
   /** 꺼져 있던 비밀번호 로그인을 다시 켰는지 */
   passwordLoginEnabled: boolean;
+  /** "싱글 사인온을 2단계 인증으로 인정"을 껐는지 (켜 두면 이 계정은 싱글 사인온으로만 들어갈 수 있어서) */
+  oidcTrustDisabled: boolean;
   passkeysCleared: number;
   passkeysLeft: number;
   /** 2단계 인증 요구 때문에, 새 비밀번호를 정해도 남은 패스키로만 들어갈 수 있는지 */
@@ -93,7 +96,7 @@ async function findTarget(db: DbProvider, email: string | undefined): Promise<Us
 }
 
 /** 이 버전의 마이그레이션을 아직 하지 않은 DB에는 표가 없을 수 있다 */
-async function hasTable(db: DbProvider, table: 'audit_log' | 'passkeys' | 'system_settings'): Promise<boolean> {
+async function hasTable(db: DbProvider, table: 'audit_log' | 'passkeys' | 'system_settings' | 'oidc_identities'): Promise<boolean> {
   try {
     await db.query(`SELECT * FROM ${table} WHERE 1 = 0`);
     return true;
@@ -143,16 +146,21 @@ export async function runLocalAdminReset(db: DbProvider, opts: LocalResetOptions
   }
 
   let passwordLoginEnabled = false;
+  let oidcTrustDisabled = false;
   let needsPasskey = false;
   if (await hasTable(db, 'system_settings')) {
     const authPolicy = new AuthPolicyService(new core.SystemSettingsService(db));
     const policy = await authPolicy.get();
-    if (!policy.passwordLogin) {
-      await authPolicy.save({ ...policy, passwordLogin: true });
-      passwordLoginEnabled = true;
-    }
-    needsPasskey =
-      policy.requireMfa && policy.passkeyLogin && passkeysLeft > 0 && !(await userAuth.hasVerifiedTotp(target.id));
+    const totpMissing = policy.requireMfa && !(await userAuth.hasVerifiedTotp(target.id));
+    passwordLoginEnabled = !policy.passwordLogin;
+    oidcTrustDisabled =
+      totpMissing &&
+      policy.oidcTrustMfa &&
+      (await hasTable(db, 'oidc_identities')) &&
+      (await db.query('SELECT id FROM oidc_identities WHERE user_id = $1', [target.id])).length > 0;
+    if (passwordLoginEnabled || oidcTrustDisabled)
+      await authPolicy.save({ ...policy, passwordLogin: true, oidcTrustMfa: policy.oidcTrustMfa && !oidcTrustDisabled });
+    needsPasskey = totpMissing && policy.passkeyLogin && passkeysLeft > 0;
   }
 
   let auditRecorded = false;
@@ -170,6 +178,7 @@ export async function runLocalAdminReset(db: DbProvider, opts: LocalResetOptions
         pinCleared ? '관리자 PIN 지움' : '관리자 PIN 그대로',
         reactivated ? '비활성 계정을 다시 켬' : null,
         passwordLoginEnabled ? '꺼져 있던 비밀번호 로그인을 다시 켬' : null,
+        oidcTrustDisabled ? '싱글 사인온을 2단계 인증으로 인정하던 설정을 끔' : null,
         passkeysCleared > 0 ? `패스키 ${passkeysCleared}개 지움` : null,
       ]
         .filter(Boolean)
@@ -188,6 +197,7 @@ export async function runLocalAdminReset(db: DbProvider, opts: LocalResetOptions
     pinCleared,
     reactivated,
     passwordLoginEnabled,
+    oidcTrustDisabled,
     passkeysCleared,
     passkeysLeft,
     needsPasskey,

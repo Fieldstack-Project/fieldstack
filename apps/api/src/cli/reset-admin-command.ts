@@ -53,6 +53,8 @@ export async function runResetAdminCommand(o: ResetAdminCliOptions): Promise<num
     if (r.reactivated) console.log('  비활성 계정이라 다시 켰습니다.');
     if (r.pinCleared) console.log('  관리자 PIN을 지웠습니다 — 로그인한 뒤 중요한 동작을 할 때 새 PIN을 정합니다.');
     if (r.passwordLoginEnabled) console.log('  꺼져 있던 비밀번호 로그인을 다시 켰습니다 (모든 사용자에게 적용 — 보안 탭에서 다시 끌 수 있음).');
+    if (r.oidcTrustDisabled)
+      console.log('  "싱글 사인온을 2단계 인증으로 인정"을 껐습니다 (새 비밀번호로 들어갈 수 있게 — 모든 사용자에게 적용, 보안 탭에서 다시 켤 수 있음).');
     if (r.passkeysCleared > 0) console.log(`  이 계정의 패스키 ${r.passkeysCleared}개를 지웠습니다.`);
     else if (r.passkeysLeft > 0) console.log(`  이 계정의 패스키 ${r.passkeysLeft}개는 그대로 두었습니다 (지우려면 --clear-passkeys).`);
     if (r.needsPasskey) {

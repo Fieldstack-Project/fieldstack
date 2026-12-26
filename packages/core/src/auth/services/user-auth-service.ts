@@ -19,6 +19,13 @@ export interface LoginOptions {
   remember?: boolean;
 }
 
+export interface ExternalLoginOptions extends LoginOptions {
+  /** 2단계 인증을 이미 거친 것으로 본다 — TOTP도 패스키도 묻지 않는다 */
+  secondFactorDone?: boolean;
+  /** 세션을 주기 직전에 부른다 (2단계 인증을 더 물어야 하면 부르지 않음) */
+  beforeSession?: () => Promise<void>;
+}
+
 export interface PasskeyLoginResult {
   tokens: SessionToken;
   email: string;
@@ -45,6 +52,8 @@ export interface AdminUserSummary {
   totpEnabled: boolean;
   /** 등록한 패스키 수 */
   passkeyCount: number;
+  /** 싱글 사인온(OIDC) 계정을 연결했는지 */
+  oidcLinked: boolean;
   createdAt: string;
 }
 
@@ -52,9 +61,9 @@ export interface AdminUserSummary {
 export interface NewMember {
   email: string;
   displayName: string | null;
-  /** 없으면 비밀번호 없이 (패스키로 가입) */
+  /** 없으면 비밀번호 없이 (패스키·싱글 사인온으로 가입) */
   password: string | null;
-  /** 관리자가 이메일을 미리 정한 초대면 true, 그 밖에는 false */
+  /** 관리자가 이메일을 미리 정한 초대이거나 싱글 사인온 공급자가 확인한 이메일이면 true, 그 밖에는 false */
   emailVerified: boolean;
   /** 미리 정해 둔 사용자 id (패스키는 만들기 전에 id가 필요하다) */
   id?: string;
@@ -87,24 +96,41 @@ export class UserAuthService {
     if (!valid) throw new Error('Invalid credentials');
 
     if (!user.is_active) throw new Error('Account is disabled');
+    return this.afterFirstFactor(user, opts);
+  }
 
-    // TOTP 등록 여부 확인
-    type TotpRow = { verified: boolean };
-    const [totp] = await this.db.query<TotpRow>(
-      'SELECT verified FROM totp_credentials WHERE user_id = $1 AND verified = TRUE',
-      [user.id],
-    );
-
-    if (totp) {
-      const challenge = await this.totpService.createLoginChallenge(user.id);
-      return { type: 'totp_required', challengeId: challenge.challengeId, userId: user.id };
+  /** 비밀번호나 싱글 사인온을 통과한 뒤: 2단계 인증이 있으면 묻고, 없으면 세션을 준다 */
+  private async afterFirstFactor(
+    user: { id: string; is_temp_password: boolean; is_admin: boolean },
+    opts: ExternalLoginOptions,
+  ): Promise<LoginResult> {
+    if (!opts.secondFactorDone) {
+      if (await this.hasVerifiedTotp(user.id)) {
+        const challenge = await this.totpService.createLoginChallenge(user.id);
+        return { type: 'totp_required', challengeId: challenge.challengeId, userId: user.id };
+      }
+      if (await opts.needsPasskey?.(user.id)) return { type: 'passkey_required', userId: user.id };
     }
-
-    if (await opts.needsPasskey?.(user.id)) return { type: 'passkey_required', userId: user.id };
-
+    await opts.beforeSession?.();
     const sessionId = crypto.randomUUID();
     const tokens = await this.jwtManager.issueTokens({ userId: user.id, sessionId }, { remember: opts.remember });
     return { type: 'session', tokens, isTempPassword: user.is_temp_password, isAdmin: user.is_admin };
+  }
+
+  /**
+   * 싱글 사인온 공급자가 확인한 사용자의 로그인 (확인은 부르는 쪽 — apps/api security/oidc.ts).
+   * 비밀번호를 맞힌 것과 같은 자리라, 등록한 TOTP를 그대로 묻는다. 꺼진 계정은 막는다.
+   */
+  public async completeExternalLogin(userId: string, opts: ExternalLoginOptions = {}): Promise<LoginResult> {
+    type UserRow = { id: string; is_temp_password: boolean; password_set: boolean; is_admin: boolean; is_active: boolean };
+    const [user] = await this.db.query<UserRow>(
+      'SELECT id, is_temp_password, password_set, is_admin, is_active FROM users WHERE id = $1',
+      [userId],
+    );
+    if (!user) throw new Error('Invalid credentials');
+    if (!user.is_active) throw new Error('Account is disabled');
+    // 비밀번호를 정한 적이 없는 계정에 "임시 비밀번호를 바꾸세요"를 요구하지 않는다 (지금 비밀번호를 모름)
+    return this.afterFirstFactor({ ...user, is_temp_password: user.is_temp_password && user.password_set }, opts);
   }
 
   // ── TOTP 인증 완료 후 세션 발급 ──────────────────────────────────
@@ -160,14 +186,16 @@ export class UserAuthService {
     rawPassword: string,
     isTempPassword = false,
     isAdmin = false,
+    /** false: rawPassword는 아무도 모르는 자리 채우기 값 */
+    passwordSet = true,
   ): Promise<string> {
     const passwordHash = await hashPassword(rawPassword);
     type Row = { id: string };
     const [row] = await this.db.query<Row>(
-      `INSERT INTO users (email, password_hash, is_temp_password, is_admin)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO users (email, password_hash, is_temp_password, is_admin, password_set)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING id`,
-      [email, passwordHash, isTempPassword, isAdmin],
+      [email, passwordHash, isTempPassword, isAdmin, passwordSet],
     );
     return row.id;
   }
@@ -182,9 +210,9 @@ export class UserAuthService {
     const id = member.id ?? crypto.randomUUID();
     return async (db) => {
       await db.query(
-        `INSERT INTO users (id, email, display_name, password_hash, is_temp_password, is_admin, is_active, email_verified)
-         VALUES ($1, $2, $3, $4, FALSE, FALSE, TRUE, $5)`,
-        [id, member.email.trim().toLowerCase(), member.displayName, passwordHash, member.emailVerified],
+        `INSERT INTO users (id, email, display_name, password_hash, is_temp_password, is_admin, is_active, email_verified, password_set)
+         VALUES ($1, $2, $3, $4, FALSE, FALSE, TRUE, $5, $6)`,
+        [id, member.email.trim().toLowerCase(), member.displayName, passwordHash, member.emailVerified, member.password !== null],
       );
       return id;
     };
@@ -196,6 +224,21 @@ export class UserAuthService {
       email.trim(),
     ]);
     return rows.length > 0;
+  }
+
+  /** 대소문자를 무시하고 같은 이메일의 계정들 (예전 계정은 대소문자만 다른 것이 있을 수 있음) */
+  public async findAccountsByEmail(email: string): Promise<{ id: string; emailVerified: boolean }[]> {
+    const rows = await this.db.query<{ id: string; email_verified: boolean }>(
+      'SELECT id, email_verified FROM users WHERE LOWER(email) = LOWER($1)',
+      [email.trim()],
+    );
+    return rows.map((r) => ({ id: r.id, emailVerified: r.email_verified }));
+  }
+
+  /** 본인이 정한 비밀번호가 있는지 (패스키·싱글 사인온으로만 가입한 계정은 없음) */
+  public async hasPassword(userId: string): Promise<boolean> {
+    const [row] = await this.db.query<{ password_set: boolean }>('SELECT password_set FROM users WHERE id = $1', [userId]);
+    return row?.password_set ?? false;
   }
 
   /** 2단계 인증(TOTP)을 등록(확인까지)했는지 */
@@ -225,7 +268,7 @@ export class UserAuthService {
   public async changePassword(userId: string, newPassword: string): Promise<void> {
     const passwordHash = await hashPassword(newPassword);
     await this.db.query(
-      'UPDATE users SET password_hash = $1, is_temp_password = FALSE, updated_at = NOW() WHERE id = $2',
+      'UPDATE users SET password_hash = $1, is_temp_password = FALSE, password_set = TRUE, updated_at = NOW() WHERE id = $2',
       [passwordHash, userId],
     );
   }
@@ -265,7 +308,7 @@ export class UserAuthService {
       );
       const passwordHash = await hashPassword(newPassword);
       await tx.query(
-        'UPDATE users SET password_hash = $1, is_temp_password = FALSE, updated_at = NOW() WHERE id = $2',
+        'UPDATE users SET password_hash = $1, is_temp_password = FALSE, password_set = TRUE, updated_at = NOW() WHERE id = $2',
         [passwordHash, record.user_id],
       );
     });
@@ -285,12 +328,14 @@ export class UserAuthService {
       email_verified: boolean;
       totp_enabled: boolean | number | null;
       passkey_count: string | number | null;
+      oidc_count: string | number | null;
       created_at: string;
     };
     const rows = await this.db.query<Row>(
       `SELECT u.id, u.email, u.display_name, u.is_admin, u.is_active, u.is_temp_password, u.email_verified,
               (SELECT COUNT(*) FROM totp_credentials t WHERE t.user_id = u.id AND t.verified = TRUE) AS totp_enabled,
               (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkey_count,
+              (SELECT COUNT(*) FROM oidc_identities o WHERE o.user_id = u.id) AS oidc_count,
               u.created_at
        FROM users u
        ORDER BY u.created_at`,
@@ -305,6 +350,7 @@ export class UserAuthService {
       emailVerified: r.email_verified,
       totpEnabled: Number(r.totp_enabled ?? 0) > 0,
       passkeyCount: Number(r.passkey_count ?? 0),
+      oidcLinked: Number(r.oidc_count ?? 0) > 0,
       createdAt: r.created_at,
     }));
   }
@@ -367,7 +413,7 @@ export class UserAuthService {
 
   public async deleteUser(userId: string): Promise<void> {
     // ON DELETE CASCADE가 sessions / totp_credentials / totp_challenges /
-    // password_recovery_tokens / passkeys에 설정되어 있으므로 users 한 행 삭제로 정리됨.
+    // password_recovery_tokens / passkeys / oidc_identities에 설정되어 있으므로 users 한 행 삭제로 정리됨.
     await this.db.query('DELETE FROM users WHERE id = $1', [userId]);
   }
 
@@ -383,7 +429,7 @@ export class UserAuthService {
     isAdmin = false,
   ): Promise<{ userId: string; passwordToken: string }> {
     const placeholderPassword = crypto.randomBytes(32).toString('hex');
-    const userId = await this.createUser(email, placeholderPassword, true, isAdmin);
+    const userId = await this.createUser(email, placeholderPassword, true, isAdmin, false);
     const { adminToken } = await this.issueRecoveryToken(userId);
     return { userId, passwordToken: adminToken };
   }

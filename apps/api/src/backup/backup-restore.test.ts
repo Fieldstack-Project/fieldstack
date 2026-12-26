@@ -220,6 +220,9 @@ async function makeSource(provider: Provider): Promise<Source> {
   await db.query('INSERT INTO passkeys (user_id, credential_id, public_key, counter, name, rp_id, device_type) VALUES ($1, $2, $3, $4, $5, $6, $7)', [
     userId, 'fake-credential', 'fake-public-key', 7, '거실 노트북', 'fieldstack.example.test', 'singleDevice',
   ]);
+  await db.query('INSERT INTO oidc_identities (user_id, issuer, subject, email) VALUES ($1, $2, $3, $4)', [
+    userId, 'https://sso.example.test', 'fake-subject', 'owner@example.test',
+  ]);
 
   const files = new Map<string, Buffer>();
   const putOn = async (where: 'local' | 'nas' | 's3', i: number): Promise<string> => {
@@ -329,6 +332,9 @@ async function snapshot(db: DbProvider) {
   const passkeys = await db.query<{ email: string; name: string; rp_id: string; public_key: string; counter: unknown }>(
     'SELECT u.email, p.name, p.rp_id, p.public_key, p.counter FROM passkeys p JOIN users u ON u.id = p.user_id ORDER BY p.name',
   );
+  const oidc = await db.query<{ email: string; issuer: string; subject: string; password_set: unknown }>(
+    'SELECT u.email, o.issuer, o.subject, u.password_set FROM oidc_identities o JOIN users u ON u.id = o.user_id ORDER BY o.subject',
+  );
   const media = await db.query<{ title_ko: string; label: string; status: string; run_number: unknown; run_status: string | null; last_episode: unknown; finished_on: string | null }>(
     `SELECT w.title_ko, e.label, e.status, r.run_number, r.status AS run_status, r.last_episode, r.finished_on
        FROM media_works w JOIN media_entries e ON e.work_id = w.id LEFT JOIN media_watch_runs r ON r.entry_id = e.id
@@ -343,6 +349,7 @@ async function snapshot(db: DbProvider) {
     subs: subs.map((r) => ({ name: r.service_name, amount: Number(r.current_amount).toFixed(2), cycle: r.billing_cycle, day: Number(r.billing_day), active: Boolean(r.is_active) })),
     users: users.map((u) => u.email),
     passkeys: passkeys.map((p) => [p.email, p.name, p.rp_id, p.public_key, Number(p.counter)]),
+    oidc: oidc.map((o) => [o.email, o.issuer, o.subject, Boolean(o.password_set)]),
     media: media.map((r) => [r.title_ko, r.label, r.status, Number(r.run_number), r.run_status, Number(r.last_episode), r.finished_on]),
     reviews: reviews.map((r) => [r.body, r.memo]),
     owned: owned.map((r) => [r.item_type, Number(r.quantity), Boolean(r.owned)]),
@@ -589,6 +596,7 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
         expect((await db.query<{ email: string; display_name: string | null }>('SELECT email, display_name FROM users'))).toEqual([{ email: 'old@example.test', display_name: null }]);
         await expect(db.query('SELECT * FROM whitelist_rules')).rejects.toThrow();
         expect(await db.query('SELECT id FROM invite_links')).toEqual([]);
+        expect(await db.query('SELECT id FROM oidc_identities')).toEqual([]);
         expect(await db.query("SELECT value FROM system_settings WHERE key = 'auth.registration'")).toEqual([{ value: 'true' }]);
       } finally {
         await db.disconnect();

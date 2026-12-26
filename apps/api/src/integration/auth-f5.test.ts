@@ -249,6 +249,7 @@ describe('보안 탭 — 로그인 방법·회원가입 허용·2단계 인증 �
       methods: [
         { id: 'password', enabled: true, usable: true },
         { id: 'passkey', enabled: false, usable: false },
+        { id: 'oidc', enabled: false, usable: false },
       ],
       emailVerificationAvailable: false,
       selfTotpEnabled: false,

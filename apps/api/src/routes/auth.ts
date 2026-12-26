@@ -17,7 +17,9 @@ import { checkAdminPin, PinInputSchema } from '../security/admin-pin';
 import type { AuthPolicyService } from '../security/auth-policy';
 import { NewPasswordSchema, rejectWeakPassword } from '../security/password-rules';
 import { requestIp, sendLocked, type AttemptLimiter } from '../security/attempt-limiter';
-import { hasPasskeyFactor, hasSecondFactor } from '../security/mfa-gate';
+import { hasOidcFactor, hasPasskeyFactor, hasSecondFactor } from '../security/mfa-gate';
+import type { OidcService } from '../security/oidc';
+import type { OidcFlowService } from '../security/oidc-flow';
 import type { PasskeyService } from '../security/passkeys';
 import { pinStepUp, sendGrantHeaders, type PinGrantStore } from '../security/pin-step-up';
 import { NO_SIGNUP_MAIL, type SignupMail } from '../security/signup-mail';
@@ -86,6 +88,8 @@ export interface AuthRouterDeps {
   pinGrants: PinGrantStore;
   authPolicy: AuthPolicyService;
   passkeys: PasskeyService;
+  oidc: OidcService;
+  oidcFlows: OidcFlowService;
   identityGrants: PinGrantStore;
   /** 가입 확인 메일 (SMTP). 아직 없으므로 기본은 꺼짐 — 꺼져 있으면 메일 확인 없이 가입한다 */
   signupMail?: SignupMail;
@@ -106,7 +110,7 @@ const RECOVERY_FAILURES: Record<string, string> = {
 
 export function createAuthRouter(deps: AuthRouterDeps): Router {
   const router = Router();
-  const { userAuth, jwtManager, totpService, attempts, db, audit, pinGrants, authPolicy, passkeys, identityGrants } = deps;
+  const { userAuth, jwtManager, totpService, attempts, db, audit, pinGrants, authPolicy, passkeys, oidc, oidcFlows, identityGrants } = deps;
   const signupMail = deps.signupMail ?? NO_SIGNUP_MAIL;
 
   /** 로그인 실패 기록: 입력한 이메일과, 그 계정이 있으면 사용자 id */
@@ -137,8 +141,9 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       // 시도 제한: 계정(이메일)과 IP 기준. 없는 계정도 똑같이 세서 계정이 있는지 드러나지 않게 한다.
       const outcome = await attempts.run<Awaited<ReturnType<UserAuthService['login']>>>('login', requestIp(req), email, async () => {
         try {
-          // 2단계 인증 요구가 켜져 있으면, 2단계 인증이 패스키뿐인 계정은 비밀번호 하나로 들어올 수 없다
-          const needsPasskey = async (userId: string) => policy.requireMfa && (await hasPasskeyFactor(deps, policy, userId));
+          // 2단계 인증 요구가 켜져 있으면, 2단계 인증이 패스키(또는 인정한 싱글 사인온)뿐인 계정은 비밀번호 하나로 들어올 수 없다
+          const needsPasskey = async (userId: string) =>
+            policy.requireMfa && ((await hasPasskeyFactor(deps, policy, userId)) || (await hasOidcFactor(deps, policy, userId)));
           return { kind: 'success', value: await userAuth.login(email, password, { needsPasskey, remember }) };
         } catch (err) {
           const message = (err as Error).message;
@@ -176,6 +181,19 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
           detail: mfaSetupRequired ? '비밀번호 — 2단계 인증 등록 필요' : '비밀번호',
         });
         res.json({ success: true, data: { ...result, mfaSetupRequired } });
+        return;
+      } else if (result.type === 'passkey_required' && !(await hasPasskeyFactor(deps, policy, result.userId))) {
+        await audit.recordFor(req, {
+          action: 'auth.login',
+          result: 'failure',
+          actor: { userId: result.userId, email },
+          detail: '비밀번호는 맞음 — 2단계 인증 요구로 싱글 사인온 로그인 필요',
+        });
+        res.status(403).json({
+          success: false,
+          code: 'OIDC_REQUIRED',
+          error: '이 계정은 2단계 인증이 필요합니다. 싱글 사인온으로 로그인하세요.',
+        });
         return;
       } else if (result.type === 'passkey_required') {
         await audit.recordFor(req, {
@@ -254,7 +272,21 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         return;
       }
       log.success('auth', `TOTP verified — session issued`, { challengeId });
-      await audit.recordFor(req, { action: 'auth.login', actor: totpActor, detail: '비밀번호 + 2단계 인증' });
+      // 싱글 사인온에서 온 로그인이면, 이메일이 같은 계정에 연결하는 일을 2단계 인증까지 끝난 지금 한다
+      const sso = oidcFlows.takeTotp(challengeId);
+      if (sso?.link) {
+        try {
+          await oidc.link(db, sso.userId, sso.link);
+          await audit.recordFor(req, { action: 'oidc.link', actor: totpActor, detail: '확인된 이메일이 같아 저절로 연결' });
+        } catch (err) {
+          log.warn('auth', 'linking the single sign-on account failed', { reason: (err as Error).message });
+        }
+      }
+      await audit.recordFor(req, {
+        action: sso ? 'auth.login.oidc' : 'auth.login',
+        actor: totpActor,
+        detail: sso ? '싱글 사인온 + 2단계 인증' : '비밀번호 + 2단계 인증',
+      });
       res.json({ success: true, data: outcome.value });
     } catch (err) {
       log.warn('auth', `TOTP verify failed`, { challengeId, reason: (err as Error).message });
@@ -266,7 +298,8 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
   router.get('/methods', async (req, res) => {
     try {
       const policy = await authPolicy.get();
-      const address = await passkeys.originAddress(String(req.query['origin'] ?? ''));
+      const origin = String(req.query['origin'] ?? '');
+      const address = await passkeys.originAddress(origin);
       res.json({
         success: true,
         data: {
@@ -274,6 +307,8 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
           passkeyLogin: policy.passkeyLogin,
           // 이 주소에서 패스키를 쓸 수 없으면 그 이유 (정해 둔 공개 주소 자체는 알리지 않음)
           passkeyIssue: address.ok ? null : address.issue,
+          // 싱글 사인온 단추의 이름. 꺼져 있거나 설정이 모자라면 null
+          oidc: await oidc.loginInfo(policy, origin),
           registration: policy.registration && policy.passwordLogin,
           // SMTP가 생기면 true — 그때는 가입하면 확인 메일을 보낸다
           emailVerification: signupMail.enabled(),
@@ -373,6 +408,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
           emailVerified: me.emailVerified,
           totpEnabled: me.totpEnabled,
           passkeyCount: me.passkeyCount,
+          oidcLinked: me.oidcLinked,
           mfaRequired: policy.requireMfa,
           mfaSetupRequired: policy.requireMfa && !(await hasSecondFactor(deps, policy, me.id)),
         },

@@ -34,6 +34,7 @@ export const CORE_TABLES = [
   'totp_challenges',
   'totp_credentials',
   'passkeys',
+  'oidc_identities',
   'sessions',
   'invite_links',
   'admin_pin',

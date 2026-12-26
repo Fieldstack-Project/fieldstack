@@ -6,16 +6,18 @@ import type {
   JwtSessionManagerImpl,
   PasskeyLoginResult,
   TotpServiceImpl,
-  UserAuthService,
 } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import type { AuditLogService } from '../audit/service';
 import { log } from '../middleware/logger';
 import { requireAuth } from '../middleware/require-auth';
 import { requestIp, sendLocked, type AttemptLimiter } from '../security/attempt-limiter';
-import type { AuthPolicyService } from '../security/auth-policy';
+import {
+  confirmMethods,
+  identityConfirmed,
+  type IdentityConfirmDeps,
+} from '../security/identity-confirm';
 import { sendLastLoginMethod, type LoginGuard } from '../security/login-guard';
-import { hasPasskeyFactor } from '../security/mfa-gate';
 import {
   AuthenticationResponseSchema,
   MAX_PASSKEYS_PER_USER,
@@ -26,29 +28,18 @@ import {
   type RegisterFailure,
   type RequestAddress,
 } from '../security/passkeys';
-import type { PinGrantStore } from '../security/pin-step-up';
 
 // ── /auth/passkey — 패스키 로그인·등록·관리 (5부 F5 ②) ─────────────────────
 //
 // 등록하거나 지우기 전에는 본인 확인을 다시 받는다 (POST /confirm → 5분 증표, 헤더 X-Identity-Token).
-// 패스키는 비밀번호와 2단계 인증을 함께 대신하므로, 잠깐 열린 화면이나 훔친 토큰으로 남의 패스키를 심지 못하게 하려는 것이다.
-//   - TOTP를 등록한 사람: 인증 앱 코드 (비밀번호만으로는 안 됨 — 2단계 인증을 비켜 가지 못하게)
-//   - 2단계 인증 요구가 켜져 있고 패스키만 있는 사람: 그 패스키
-//   - 그 밖: 비밀번호
-//   - 이 주소에서 쓸 수 있는 패스키가 있으면 누구나 패스키로도 확인할 수 있다
+// 누가 어떤 방법으로 확인할 수 있는지는 security/identity-confirm.ts. 싱글 사인온으로 하는 확인은 routes/oidc.ts.
 
-export const IDENTITY_TOKEN_HEADER = 'x-identity-token';
-
-export interface PasskeyRouterDeps {
+export interface PasskeyRouterDeps extends IdentityConfirmDeps {
   db: DbProvider;
-  userAuth: UserAuthService;
   jwtManager: JwtSessionManagerImpl;
   totpService: TotpServiceImpl;
   attempts: AttemptLimiter;
   audit: AuditLogService;
-  authPolicy: AuthPolicyService;
-  passkeys: PasskeyService;
-  identityGrants: PinGrantStore;
   loginGuard: LoginGuard;
 }
 
@@ -182,29 +173,6 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
     return null;
   };
 
-  /** 이 사용자가 본인 확인에 쓸 수 있는 방법 */
-  const confirmMethods = async (userId: string, rpId: string | null) => {
-    const policy = await authPolicy.get();
-    const totp = await userAuth.hasVerifiedTotp(userId);
-    const passkeyOnly =
-      !totp && policy.requireMfa && (await hasPasskeyFactor(deps, policy, userId));
-    return {
-      password: !totp && !passkeyOnly,
-      totp,
-      passkey: rpId !== null && (await passkeys.hasForRpId(userId, rpId)),
-    };
-  };
-
-  /** 등록·지우기 앞에서 본인 확인 증표를 확인한다 */
-  const identityConfirmed = (req: Request, res: Response): boolean => {
-    const { userId, sessionId } = req.auth!;
-    if (identityGrants.check(req.get(IDENTITY_TOKEN_HEADER), userId, sessionId)) return true;
-    res
-      .status(403)
-      .json({ success: false, code: 'IDENTITY_REQUIRED', error: '본인 확인을 다시 해 주세요.' });
-    return false;
-  };
-
   // ── 로그인 (로그인 전) ─────────────────────────────────────────
 
   router.post('/login/options', async (req, res) => {
@@ -329,7 +297,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
           enabled: (await authPolicy.get()).passkeyLogin,
           site: await passkeys.site(),
           passkeys: await passkeys.list(userId),
-          confirmMethods: await confirmMethods(userId, address.ok ? address.rpId : null),
+          confirmMethods: await confirmMethods(deps, userId, address.ok ? address.rpId : null),
         },
       });
     } catch (err) {
@@ -356,7 +324,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
     const { userId } = session;
     const input = parsed.data;
     try {
-      const allowed = await confirmMethods(userId, null);
+      const allowed = await confirmMethods(deps, userId, null);
       const method = 'password' in input ? 'password' : 'code' in input ? 'totp' : 'passkey';
       if (method !== 'passkey' && !allowed[method]) {
         res
@@ -412,7 +380,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
       const { userId } = req.auth!;
       if (!(await enabled(res))) return;
       const address = await usableAddress(req, res);
-      if (!address || !identityConfirmed(req, res)) return;
+      if (!address || !identityConfirmed(deps, req, res)) return;
       if ((await passkeys.list(userId)).length >= MAX_PASSKEYS_PER_USER) {
         res.status(409).json({
           success: false,
@@ -435,7 +403,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
     const parsed = RegisterVerifyBody.safeParse(req.body);
     if (!parsed.success) return invalid(res, '패스키 이름(1~60자)과 요청 값을 확인하세요.');
     try {
-      if (!(await enabled(res)) || !identityConfirmed(req, res)) return;
+      if (!(await enabled(res)) || !identityConfirmed(deps, req, res)) return;
       const result = await passkeys.register(req.auth!, parsed.data);
       if (!result.ok) {
         const failure = REGISTER_ERRORS[result.reason];
@@ -497,7 +465,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
       // 막힐 요청에 본인 확인을 묻지 않게 먼저 본다 (지울 때 한 번 더 확인)
       const change = { withoutPasskeyId: found.id };
       if (await loginGuard.locksOut(change)) return sendLastLoginMethod(res);
-      if (!identityConfirmed(req, res)) return;
+      if (!identityConfirmed(deps, req, res)) return;
       if (!(await loginGuard.apply(change, () => passkeys.remove(userId, found.id))))
         return sendLastLoginMethod(res);
       await audit.recordFor(req, {

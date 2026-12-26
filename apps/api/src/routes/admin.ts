@@ -11,6 +11,9 @@ import {
   describePolicyChange,
   loginMethods,
   MFA_SELF_REQUIRED_MESSAGE,
+  OIDC_PROVIDER_LOCKOUT_MESSAGE,
+  OIDC_SITE_LOCKOUT_MESSAGE,
+  OidcSecretSchema,
   PASSKEY_SITE_LOCKOUT_MESSAGE,
   samePasskeySite,
   savedPasskeySite,
@@ -94,7 +97,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   const adminGuard = requireAdmin(services.jwtManager, services.userAuth);
   // 중요한 동작: 관리자 + PIN 확인(5분짜리 증표 또는 본문 pin). 들어갈 때는 PIN을 묻지 않는다 (결정 #2 바뀜 줄)
   const pinGuard = requirePinStepUp(services);
-  const { audit, pinGrants, passkeys, loginGuard } = services;
+  const { audit, pinGrants, passkeys, oidc, loginGuard } = services;
 
   // ── 서버 설정 출처 ─────────────────────────────────────────
 
@@ -295,7 +298,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         res.status(400).json({ success: false, error: '본인 패스키는 개인 설정에서 지우세요.' });
         return;
       }
-      const change = { withoutUserId: targetId };
+      const change = { withoutPasskeysOf: targetId };
       if (await loginGuard.locksOut(change)) return sendLastLoginMethod(res);
       if (!(await pinStepUp(services, req, res))) return;
 
@@ -310,6 +313,44 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         action: 'admin.user.passkeys_reset',
         target: await audit.userTarget(targetId),
         detail: `패스키 ${removed}개 지움, 로그인 ${revoked}개 끊음`,
+      });
+      res.json({ success: true, data: { removed, revokedSessions: revoked } });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
+    }
+  });
+
+  /**
+   * DELETE /admin/users/:id/oidc — 그 사용자의 싱글 사인온 연결을 지우고 로그인(모든 기기)도 끊는다 (PIN 확인).
+   * 공급자 계정이 바뀌었거나 남에게 넘어갔을 때. 본인 것은 개인 설정에서 (본인 확인).
+   */
+  router.delete('/users/:id/oidc', adminGuard, async (req, res) => {
+    const idParse = UuidParam.safeParse(req.params['id']);
+    if (!idParse.success) {
+      res.status(400).json({ success: false, error: 'Invalid user id' });
+      return;
+    }
+    const targetId = idParse.data;
+    try {
+      if (targetId === req.auth!.userId) {
+        res.status(400).json({ success: false, error: '본인 연결은 개인 설정에서 해제하세요.' });
+        return;
+      }
+      const change = { withoutOidcOf: targetId };
+      if (await loginGuard.locksOut(change)) return sendLastLoginMethod(res);
+      if (!(await pinStepUp(services, req, res))) return;
+
+      let removed = 0;
+      const applied = await loginGuard.apply(change, async () => {
+        removed = await oidc.unlink(targetId);
+      });
+      if (!applied) return sendLastLoginMethod(res);
+      const revoked = await services.jwtManager.revokeUserSessions(targetId);
+      pinGrants.revokeUser(targetId);
+      await audit.recordFor(req, {
+        action: 'admin.user.oidc_reset',
+        target: await audit.userTarget(targetId),
+        detail: `싱글 사인온 연결 ${removed}개 지움, 로그인 ${revoked}개 끊음`,
       });
       res.json({ success: true, data: { removed, revokedSessions: revoked } });
     } catch (err) {
@@ -478,16 +519,30 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
 
   const securityOverview = async (userId: string) => {
     const policy = await services.authPolicy.get();
-    const activeUsers = (await services.userAuth.listUsers()).filter((u) => u.isActive).length;
+    const active = (await services.userAuth.listUsers()).filter((u) => u.isActive);
+    const withPasskey = new Set(await passkeys.holderIds({ adminsOnly: false }));
+    const withOidc = new Set(await oidc.linkedIds(policy, { adminsOnly: false }));
     return {
       policy,
-      methods: loginMethods(policy, { adminsWithPasskey: await passkeys.countHolders({ adminsOnly: true }) }),
+      methods: loginMethods(policy, await loginGuard.facts(policy)),
       // 보안 탭의 주소 칸을 비웠을 때 쓰는 값 (APP_URL·ALLOWED_ORIGINS 가운데 패스키에 쓸 수 있는 주소)
       passkeyDefaultOrigins: passkeys.defaultOrigins,
       passkeyCounts: await passkeys.countByRpId(),
       selfPasskey: await passkeys.hasUsable(userId),
-      // 비밀번호 로그인을 끄면 들어올 수 없게 되는 활성 사용자 수
-      usersWithoutPasskey: activeUsers - (await passkeys.countHolders({ adminsOnly: false })),
+      // 비밀번호 로그인을 끄면 들어올 수 없게 되는 활성 사용자 수 — 남는 방법이 패스키뿐·싱글 사인온뿐·둘 다일 때
+      usersWithoutPasskey: active.filter((u) => !withPasskey.has(u.id)).length,
+      usersWithoutOidc: active.filter((u) => !withOidc.has(u.id)).length,
+      usersWithoutEither: active.filter((u) => !withPasskey.has(u.id) && !withOidc.has(u.id)).length,
+      oidc: {
+        // 시크릿은 있는지만 알린다 (unreadable: 암호화 키가 달라 풀지 못함 → 다시 넣어야 함)
+        secret: await oidc.secretState(),
+        // 지금 설정으로 공급자에서 로그인에 성공한 적이 있는지 (잠김 방지가 이 값을 봄)
+        proven: await oidc.proven(policy),
+        linkedUsers: withOidc.size,
+        selfLinked: withOidc.has(userId),
+        // "허용된 오리진"을 비웠을 때 돌아올 주소로 쓰는 값
+        defaultOrigins: oidc.serverUrls,
+      },
       // 메일 보내기(SMTP)가 아직 없어 스스로 가입하면 메일 확인 없이 바로 만들어진다
       emailVerificationAvailable: false,
       // 2단계 인증 요구를 켜려면 켜는 관리자 본인이 먼저 TOTP나 패스키를 등록해야 한다
@@ -510,11 +565,14 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
    * - 패스키 주소(RP ID·허용된 오리진)는 틀린 칸마다 이유를 알린다 (INVALID_PASSKEY_SITE).
    *   바꾸면 아무 관리자도 로그인할 수 없게 되는 주소는 저장하지 않는다 (PASSKEY_SITE_LOCKOUT)
    * - 2단계 인증 요구는 켜는 관리자 본인이 TOTP나 패스키를 등록했을 때만 켤 수 있다 (MFA_SELF_REQUIRED).
-   *   요구가 켜진 채로 패스키 로그인을 끌 때도 본다 (패스키뿐인 본인이 막히지 않게)
+   *   요구가 켜진 채로 본인의 2단계 인증이 없어지는 변경(패스키 로그인 끄기, 싱글 사인온 인정 끄기 등)도 막는다
+   * - 싱글 사인온 공급자는 칸마다 이유를 알리고(INVALID_OIDC), 켜거나 바꿀 때 공급자에 실제로 물어본다
+   *   (OIDC_DISCOVERY_FAILED). 네 칸을 모두 비우고 끄면 시크릿까지 지운다. 시크릿은 받기만 한다
    */
   router.put('/security', adminGuard, async (req, res) => {
     const parsed = AuthPolicyPatchSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
+    const secretInput = OidcSecretSchema.safeParse(req.body ?? {});
+    if (!parsed.success || !secretInput.success) {
       res.status(400).json({ success: false, code: 'INVALID_INPUT', error: '보안 설정 값을 확인하세요.' });
       return;
     }
@@ -522,7 +580,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       const before = await services.authPolicy.get();
       const merged = await services.authPolicy.preview(parsed.data);
       // 값 검사를 PIN보다 먼저 — 막힐 요청에 PIN을 묻지 않게
-      const { checkPasskeySite } = await import('@fieldstack/core');
+      const { checkOidcForm, checkPasskeySite, isOidcFormEmpty } = await import('@fieldstack/core');
       const site = checkPasskeySite(savedPasskeySite(merged));
       if (!site.ok) {
         res.status(400).json({
@@ -535,22 +593,116 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       }
       const next = { ...merged, passkeyRpId: site.site.rpId, passkeyOrigins: site.site.origins };
       const siteChanged = !samePasskeySite(before, next);
+
+      // 싱글 사인온 칸 — 건드렸을 때만 본다 (다른 설정을 저장하는데 공급자 탓으로 막히지 않게)
+      const secretState = await oidc.secretState();
+      let newSecret =
+        secretInput.data !== null && (await oidc.secretDiffers(secretInput.data)) ? secretInput.data : null;
+      const formOf = (p: typeof next) => ({
+        displayName: p.oidcDisplayName,
+        issuer: p.oidcIssuer,
+        discoveryUrl: p.oidcDiscoveryUrl,
+        clientId: p.oidcClientId,
+      });
+      const enabling = next.oidcLogin && !before.oidcLogin;
+      const formTouched = JSON.stringify(formOf(before)) !== JSON.stringify(formOf(next));
+      let clearSecret = false;
+      if (enabling || formTouched || newSecret !== null) {
+        const form = checkOidcForm(formOf(next), {
+          enabled: next.oidcLogin,
+          hasSecret: newSecret !== null || secretState === 'ok',
+        });
+        if (!form.ok) {
+          res.status(400).json({
+            success: false,
+            code: 'INVALID_OIDC',
+            error: '싱글 사인온 공급자 설정을 확인하세요.',
+            issues: form.issues,
+          });
+          return;
+        }
+        next.oidcDisplayName = form.form.displayName;
+        next.oidcIssuer = form.form.issuer;
+        next.oidcDiscoveryUrl = form.form.discoveryUrl;
+        next.oidcClientId = form.form.clientId;
+        if (isOidcFormEmpty(form.form)) {
+          newSecret = null;
+          clearSecret = secretState !== 'none';
+        }
+      }
+      const secretChanged = newSecret !== null || clearSecret;
+      const providerChanged = () =>
+        secretChanged ||
+        before.oidcIssuer !== next.oidcIssuer ||
+        before.oidcDiscoveryUrl !== next.oidcDiscoveryUrl ||
+        before.oidcClientId !== next.oidcClientId;
+
       const refuseLockout = async () => {
+        // 공급자 설정을 바꾼 탓이면(그대로 두면 괜찮으면) 그렇게 알린다
+        const keepProvider = {
+          ...next,
+          oidcIssuer: before.oidcIssuer,
+          oidcDiscoveryUrl: before.oidcDiscoveryUrl,
+          oidcClientId: before.oidcClientId,
+        };
+        if (next.oidcLogin && providerChanged() && !(await loginGuard.locksOut({ policy: keepProvider }))) {
+          res.status(400).json({ success: false, code: 'OIDC_PROVIDER_LOCKOUT', error: OIDC_PROVIDER_LOCKOUT_MESSAGE });
+          return;
+        }
         // 주소를 바꾼 탓이면 그렇게 알린다 (주소를 그대로 두면 괜찮은지로 가른다)
         const keepSite = { ...next, passkeyRpId: before.passkeyRpId, passkeyOrigins: before.passkeyOrigins };
         if (!siteChanged || (await loginGuard.locksOut({ policy: keepSite }))) return sendLastLoginMethod(res);
         res.status(400).json({ success: false, code: 'PASSKEY_SITE_LOCKOUT', error: PASSKEY_SITE_LOCKOUT_MESSAGE });
       };
-      if (await loginGuard.locksOut({ policy: next })) return await refuseLockout();
-      const mfaTighter = next.requireMfa && (!before.requireMfa || (before.passkeyLogin && !next.passkeyLogin));
-      if (mfaTighter && !(await hasSecondFactor(services, next, req.auth!.userId))) {
+      if (await loginGuard.locksOut({ policy: next, oidcSecretChanged: secretChanged })) return await refuseLockout();
+      // 싱글 사인온만 남는데 지금 연 주소가 돌아올 주소에서 빠지면, 로그아웃한 뒤 이 주소로는 들어올 수 없다
+      const origin = req.get('origin');
+      if (
+        origin &&
+        next.oidcLogin &&
+        !(await oidc.address(next, origin)).ok &&
+        (await loginGuard.locksOut({ policy: { ...next, oidcLogin: false } }))
+      ) {
+        res.status(400).json({ success: false, code: 'OIDC_SITE_LOCKOUT', error: OIDC_SITE_LOCKOUT_MESSAGE });
+        return;
+      }
+      const self = req.auth!.userId;
+      if (
+        next.requireMfa &&
+        !(await hasSecondFactor(services, next, self)) &&
+        (!before.requireMfa || (await hasSecondFactor(services, before, self)))
+      ) {
         res.status(400).json({ success: false, code: 'MFA_SELF_REQUIRED', error: MFA_SELF_REQUIRED_MESSAGE });
         return;
       }
       if (!(await pinStepUp(services, req, res))) return;
-      if (!(await loginGuard.apply({ policy: next }, () => services.authPolicy.save(next)))) return await refuseLockout();
+
+      // 서버가 바깥 주소를 부르는 일이라 PIN 확인 뒤에 한다
+      if (next.oidcIssuer && (enabling || providerChanged())) {
+        const check = await oidc.checkProvider(next, newSecret);
+        if (!check.ok) {
+          res.status(400).json({
+            success: false,
+            code: 'OIDC_DISCOVERY_FAILED',
+            error: '싱글 사인온 공급자의 설정(Discovery)을 확인하지 못했습니다. 발급자 URL과 Discovery URL을 확인하세요.',
+            reason: check.reason,
+            ...(check.found ? { found: check.found } : {}),
+          });
+          return;
+        }
+        next.oidcIssuer = check.issuer;
+      }
+      const save = async () => {
+        if (clearSecret) await oidc.saveSecret(null);
+        else if (newSecret !== null) await oidc.saveSecret(newSecret);
+        await services.authPolicy.save(next);
+      };
+      if (!(await loginGuard.apply({ policy: next, oidcSecretChanged: secretChanged }, save))) return await refuseLockout();
       if (siteChanged) passkeys.forgetChallenges();
-      await audit.recordFor(req, { action: 'admin.security.update', detail: describePolicyChange(before, next) });
+      await audit.recordFor(req, {
+        action: 'admin.security.update',
+        detail: describePolicyChange(before, next, secretChanged),
+      });
       res.json({ success: true, data: await securityOverview(req.auth!.userId) });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });

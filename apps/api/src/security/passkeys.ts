@@ -293,15 +293,19 @@ export class PasskeyService {
     return [...new Set(hosts)].filter((rpId) => passkeyRpIdUsable(rpId, site));
   }
 
+  public async countHolders(opts: Parameters<PasskeyService['holderIds']>[0]): Promise<number> {
+    return (await this.holderIds(opts)).length;
+  }
+
   /**
-   * 쓸 수 있는 패스키가 있는 활성 사용자 수 (관리자만/전체). except로 뺀 상태, savedSite로 바꾼 상태를 미리 세어 본다.
+   * 쓸 수 있는 패스키가 있는 활성 사용자들 (관리자만/전체). except로 뺀 상태, savedSite로 바꾼 상태를 미리 세어 본다.
    */
-  public async countHolders(opts: {
+  public async holderIds(opts: {
     adminsOnly: boolean;
     exceptUserId?: string;
     exceptPasskeyId?: string;
     savedSite?: PasskeySite;
-  }): Promise<number> {
+  }): Promise<string[]> {
     const { passkeyRpIdUsable } = await import('@fieldstack/core');
     const site = await this.site(opts.savedSite);
     const rows = await this.db.query<{ id: string; user_id: string; rp_id: string }>(
@@ -314,7 +318,7 @@ export class PasskeyService {
         r.user_id !== opts.exceptUserId &&
         r.id !== opts.exceptPasskeyId,
     );
-    return new Set(holders.map((r) => r.user_id)).size;
+    return [...new Set(holders.map((r) => r.user_id))];
   }
 
   /** 등록된 패스키 수를 RP ID마다 (주소를 바꾸면 몇 개를 못 쓰게 되는지 보안 탭이 미리 알리려고) */
