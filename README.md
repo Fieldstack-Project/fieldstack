@@ -71,8 +71,7 @@ default; SQLite is the lighter option that is quicker to set up (one container, 
 git clone https://github.com/fieldstack-project/fieldstack.git
 cd fieldstack
 cp .env.example .env
-# Put a new random value into JWT_SECRET and JWT_REFRESH_SECRET
-# (and POSTGRES_PASSWORD for the PostgreSQL example). One value per run of:
+# PostgreSQL example only: put a new random value into POSTGRES_PASSWORD (the SQLite example needs nothing)
 openssl rand -hex 32
 # (no openssl? docker run --rm node:22-bookworm-slim node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
 
@@ -81,14 +80,14 @@ docker compose -f compose.postgres.yml logs app          # shows the setup code
 ```
 
 Open `http://127.0.0.1:3000`, enter the setup code, create the admin, and press "connection test" — the database
-is already chosen by the Compose file. After installing, the same address shows the login screen.
+is already chosen by the Compose file. After installing, you land on the main screen, already signed in as the admin you just created.
 
 - By default the port is published on `127.0.0.1` only. For other devices use Tailscale Serve on the same host
-  (`tailscale serve --bg 3000`, and set `FIELDSTACK_TRUST_PROXY=on` — see below). For direct LAN access, swap the
+  (`tailscale serve --bg 3000`, and set `TRUST_PROXY=on` — see below). For direct LAN access, swap the
   `ports` line as the comment in the Compose file shows.
 - Update: `git pull`, then `docker compose -f <file> up -d --build`. Data stays in the volumes.
   **Do not use `down -v`** (it deletes the volumes) and do not change `name:` in the Compose file.
-- Back up the volumes **and** `.env` (the JWT keys and the DB password are only there). App backups go to
+- Back up the volumes **and** `.env` (the DB password is only there). App backups go to
   `/data/backups/app` inside the data volume by default; make one with Admin → Backup or
   `docker compose -f <file> exec app node dist/cli/fieldstack.js backup`, and copy them off the host
   (`docker compose cp app:/data/backups/app ./backups`), or mount another disk and set `FIELDSTACK_BACKUP_DIR`.
@@ -119,7 +118,7 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1   # the setup c
 | --- | --- |
 | `/opt/fieldstack/releases/<id>`, `current` | program (owned by root, read-only) |
 | `/var/lib/fieldstack` | data (`FIELDSTACK_DATA_DIR`) |
-| `/etc/fieldstack/fieldstack.env` | settings and secrets (JWT keys, DB URL) — back up together with the data |
+| `/etc/fieldstack/fieldstack.env` | settings and secrets (DB URL) — back up together with the data |
 | `/var/backups/fieldstack` | data folder backup taken right before each update or rollback |
 
 - Update: `git pull` → `build-release.sh` → `install.sh install <new bundle>` (stop → back up the data folder →
@@ -152,8 +151,8 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1   # the setup c
 - Build from the root `Dockerfile`, leave the start command empty, and let Railway set `PORT` (the app and health check follow it).
 - Health check path `/health` (`/health/ready` returns 503 before setup, so the first deploy would fail).
 - One volume on the app service mounted at `/data`, plus `RAILWAY_RUN_UID=0` (Railway volumes are root-owned),
-  `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `DB_PROVIDER=sqlite` or Railway PostgreSQL (`DATABASE_URL=${{Postgres.DATABASE_URL}}`). One instance only.
-- Do the first setup without a public domain, through a `railway ssh` port forward and the setup code. Keep `FIELDSTACK_TRUST_PROXY` off.
+  and `DB_PROVIDER=sqlite` or Railway PostgreSQL (`DATABASE_URL=${{Postgres.DATABASE_URL}}`). One instance only.
+- Do the first setup without a public domain, through a `railway ssh` port forward and the setup code. Keep `TRUST_PROXY` off.
 - Redeploying without the volume loses the install state, settings, SQLite data and receipts.
 
 ### Local Development
@@ -190,8 +189,10 @@ There are no built-in dev accounts. Create the first admin account in the instal
   preset it with `FIELDSTACK_SETUP_CODE` (8+ characters).
 - Steps: connect DB → check for existing data → schema → admin → save settings → save install state → start app.
   If it stops halfway, retry from the same screen (finished steps are skipped or safely redone).
-- When it finishes, the login screen opens on the same address **without restarting the server**.
-- In production (`NODE_ENV=production`) set `JWT_SECRET` (32+ characters) before installing.
+- When it finishes, the main screen opens on the same address **without restarting the server**, already signed in as the
+  admin you just created. Only the browser that ran the installation gets that session. If the page was reloaded or the
+  connection dropped midway, sign in normally.
+- Sign-in keys (JWT) are created on the first start and kept in `<data folder>/jwt.key`; you don't need to set them.
 - If `installed.lock` is missing but old data exists (install record in the settings file, a database with accounts,
   files in the old locations), the wizard does not create a new admin and shows recovery steps instead. If an installed
   server cannot reach its database, it shows a database error (not the wizard) and continues once the database is back.
@@ -229,7 +230,7 @@ JWT keys, API keys, tunnel token, setup code) are never shown — only "set" / "
 - **External APIs**: each external API the server calls (currently only the keyless Frankfurter exchange-rate API)
   has a request count, an optional daily/monthly limit and a pause switch. Over the limit only that integration stops
   (HTTP 429); cached values keep working. API keys, for integrations that need one, are stored encrypted and never
-  shown again (only the last few characters). The encryption key is `FIELDSTACK_SECRET_KEY` or, if unset,
+  shown again (only the last few characters). The encryption key is `ENCRYPTION_KEY` or, if unset,
   `<data folder>/secret.key` — back it up with the data folder; without it saved keys can't be read and must be entered
   again. Refreshing exchange rates by hand (`/core/exchange-rates/refresh`) is admin-only.
 - If the database is down the admin page can't check your login and shows the public `/health` state instead.
@@ -250,7 +251,7 @@ Admin → **Storage** (admin only) decides where attachments such as ledger rece
 - **Move files**: preview → copy → verify (SHA-256, size) → switch. If anything fails before the switch, nothing
   changes and files keep opening from the old storage; running it again creates no duplicates. Originals stay until
   you press "Delete originals" (it re-checks both copies first).
-- S3 keys are encrypted with the same key as API keys (`FIELDSTACK_SECRET_KEY` or `<data folder>/secret.key`) and
+- S3 keys are encrypted with the same key as API keys (`ENCRYPTION_KEY` or `<data folder>/secret.key`) and
   never shown again (only the last 4 characters of the access key ID). Back up `secret.key` with the data folder.
 
 ### Backup and restore
@@ -262,10 +263,12 @@ Admin → **Backup** (admin only), or the command line (`pnpm fieldstack …`, b
   not needed), **the contents of every attachment on every storage (local, NAS, S3)** with SHA-256, the storage
   tables, the settings file with the DB password removed, and a manifest (app and module versions, DB type, migrations,
   row counts, file list, hashes).
-- **Keys are not included by default.** `secret.key` (it unlocks saved S3 and API keys) is left out unless you turn it
-  on; `JWT_SECRET`, `JWT_REFRESH_SECRET`, the DB password and the tunnel token are never included. Keep them somewhere
+- **Keys are not included by default.** The key files `secret.key` (it unlocks saved S3 and API keys) and `jwt.key`
+  (sign-in keys) are left out unless you turn it on; keys set as environment variables, the DB password and the tunnel
+  token are never included. Keep them somewhere
   safe yourself. The backup stores only a fingerprint so a restore can tell whether the key matches. Without the old
-  `secret.key` everything still restores; only saved S3/API keys must be entered again.
+  `secret.key` everything still restores; only saved S3/API keys must be entered again. Without the old `jwt.key`
+  everyone just signs in again.
 - **Schedule and retention**: daily at 03:30 by default (cron and time zone can be changed), keep the last 7, delete
   ones older than 30 days. Only successful backups count, the newest good backup is always kept, and a failed backup
   (disk full, folder not writable, a storage unreachable) leaves no partial file and deletes nothing. Every attempt is
@@ -302,7 +305,8 @@ You can delete and redeploy the program folder; the data stays.
 - Contents: `installed.lock` (install state), `fieldstack.config.json` (settings — may contain the DB password, so it
   is written owner-readable only), `setup-state.json` (only while installing),
   `db/fieldstack.db` (SQLite, if used), `uploads/` (e.g. ledger receipts), `modules/<name>/` (module data),
-  `tunnel.config.json` (only if you save tunnel settings), `secret.key` (only after an API key or S3 key is saved — see above).
+  `tunnel.config.json` (only if you save tunnel settings), `jwt.key` (sign-in keys),
+  `secret.key` (only after an API key or S3 key is saved — see above).
 - At startup the server checks it can write to the data folder. If it can't (wrong owner, read-only disk, full disk),
   it does not start the app or the setup wizard; the log and the page say why and what to do
   (`DATA_DIR_NOT_WRITABLE`), and it checks again by itself after you fix it.
@@ -363,9 +367,25 @@ The startup log lists each value and where it came from; admins can also call `G
 | Listen address | `FIELDSTACK_HOST` | `server.host` | `127.0.0.1` |
 | Port | `PORT` | `server.port` | `3000` |
 | Database | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (the install wizard saves your choice) |
-| Trust proxy | `FIELDSTACK_TRUST_PROXY` | `server.trustProxy` | `off` |
+| Time zone (log times, scheduled jobs without their own zone) | `TZ` | — | this computer's (UTC in Docker) |
+| Default language, used when the browser language isn't supported | `DEFAULT_LANGUAGE` (`ko`, `en`) | — | `en` |
+| Log level | `LOG_LEVEL` (`error`, `warn`, `info`, `debug`) | — | `info` |
+| Public address for share links, invite links and passkeys | `APP_URL` | — | none |
+| Origins allowed to call the API (CORS); also the passkey origins when the Security tab leaves them blank | `ALLOWED_ORIGINS` | — | none (same address only) |
+| Redirect http to https and send HSTS (needs `TRUST_PROXY`) | `FORCE_HTTPS` | — | `off` |
+| Trust proxy | `TRUST_PROXY` | `server.trustProxy` | `off` |
+| How long a sign-in lasts, counted from last use | `SESSION_DURATION` (`30m`, `24h`, `7d`) | — | `24h` |
+| The same with "Remember me" checked | `SESSION_DURATION_REMEMBER` | — | `30d` |
+| Key that encrypts saved S3 and API keys | `ENCRYPTION_KEY` | — | created in `<data folder>/secret.key` |
+| Sign-in keys (no need to set) | `JWT_SECRET`, `JWT_REFRESH_SECRET` | — | created in `<data folder>/jwt.key` |
 | Install wizard starts a DB itself | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (`off` in the Docker image and the Linux install) |
 | Backup folder | `FIELDSTACK_BACKUP_DIR` | `backup.dir` | `<data folder>/backups/app` |
+
+[`.env.example`](.env.example) lists these with short notes. Docker Compose reads `.env` by itself; when you run the server
+directly, pass it with `node --env-file=.env apps/api/dist/index.js`. The app never edits `.env`.
+
+Older names still work: `PUBLIC_URL` (now `APP_URL`), `FIELDSTACK_TRUST_PROXY` (now `TRUST_PROXY`) and
+`FIELDSTACK_SECRET_KEY` (now `ENCRYPTION_KEY`). If both are set the new name wins, and the startup log mentions the old one.
 
 Relative SQLite paths are resolved against the data folder. If `DB_PROVIDER` (and `DATABASE_URL` for PostgreSQL)
 come from environment variables, the install wizard uses that database, shows the URL with the password masked,
@@ -423,7 +443,7 @@ The API server and the web dev server listen on `127.0.0.1` by default, so other
   Or listen on the Tailscale address only: `FIELDSTACK_HOST=<your Tailscale IP, 100.x.y.z>`.
 - **LAN:** `FIELDSTACK_HOST=0.0.0.0` accepts connections on every network interface. Check your firewall first,
   especially if the computer has a public IP.
-- **Behind Tailscale Serve or a reverse proxy:** set `FIELDSTACK_TRUST_PROXY=on`. Otherwise the sign-in limits see
+- **Behind Tailscale Serve or a reverse proxy:** set `TRUST_PROXY=on`. Otherwise the sign-in limits see
   every visitor as the proxy's address (in Docker: the 172.x gateway) and count them together. `on` trusts
   `X-Forwarded-For` only from loopback and private-network addresses; to narrow it, list addresses or CIDRs
   (`127.0.0.1,172.16.0.0/12`). Leave it off when clients can reach the app without the proxy (for example direct LAN

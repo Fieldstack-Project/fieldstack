@@ -18,8 +18,8 @@ Docker 없이 서버에 바로 설치합니다. 프로그램은 전용 시스템
 | --- | --- | --- |
 | `/opt/fieldstack/releases/<id>/` | 프로그램 (릴리스마다 하나) | root, 읽기 전용 |
 | `/opt/fieldstack/current` → `releases/<id>` | 지금 쓰는 릴리스 (`previous`는 바로 전 릴리스) | root |
-| `/var/lib/fieldstack/` | **영구 데이터** (`FIELDSTACK_DATA_DIR`): 설치 상태, 설정, SQLite DB, 영수증, 모듈 데이터 | `fieldstack`, 0750 |
-| `/etc/fieldstack/fieldstack.env` | 설정과 **비밀값**(JWT 키, DB 주소) — 처음 설치 때 한 번만 만듦 | `root:fieldstack`, 0640 |
+| `/var/lib/fieldstack/` | **영구 데이터** (`FIELDSTACK_DATA_DIR`): 설치 상태, 설정, SQLite DB, 영수증, 모듈 데이터, 키 파일(`jwt.key`·`secret.key`) | `fieldstack`, 0750 |
+| `/etc/fieldstack/fieldstack.env` | 설정과 **비밀값**(DB 주소) — 처음 설치 때 한 번만 만듦 | `root:fieldstack`, 0640 |
 | `/var/backups/fieldstack/` | 업데이트·되돌리기 직전 데이터 폴더 백업 (`data-<시각>-before-<id>.tar.gz`) | root, 0700 |
 | `/etc/systemd/system/fieldstack.service` | 서비스 | root |
 | `/usr/local/bin/fieldstack` | 관리 명령 (서비스와 같은 사용자·설정으로 실행) | root |
@@ -55,10 +55,10 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1
 ```
 
 `install.sh install`이 하는 일: 묶음을 `/opt/fieldstack/releases/<id>`에 풀기 → 시스템 사용자 `fieldstack` 만들기 →
-데이터·설정·백업 폴더 만들기 → `fieldstack.env`가 없으면 만들기(JWT 키 새로 생성, DB는 SQLite) → `current` 바꾸기 →
+데이터·설정·백업 폴더 만들기 → `fieldstack.env`가 없으면 만들기(DB는 SQLite, 로그인 키는 처음 켤 때 데이터 폴더의 `jwt.key`에 자동으로 만듦) → `current` 바꾸기 →
 서비스 등록·켜기(`enable`) → `/health`로 시작 확인. 다시 실행해도 됩니다(있는 사용자·설정·데이터는 그대로).
 
-그다음 브라우저에서 `http://127.0.0.1:3000`을 열고 설치 코드 → 관리자 → 연결 테스트 → 설치.
+그다음 브라우저에서 `http://127.0.0.1:3000`을 열고 설치 코드 → 연결 테스트 → 관리자 → 설치. 끝나면 방금 만든 관리자로 로그인된 메인 화면이 바로 열립니다.
 서버에 화면이 없으면 내 PC에서 SSH로 포트를 넘겨서 엽니다: `ssh -L 3000:127.0.0.1:3000 <서버>` → 내 PC 브라우저에서 같은 주소.
 
 - 묶음은 **설치할 서버와 같은 OS·CPU·Node 주 버전**에서 만드세요(better-sqlite3 네이티브 모듈). 다르면 설치 스크립트가 멈춥니다.
@@ -163,7 +163,8 @@ SQLite 파일(`/var/lib/fieldstack/db/fieldstack.db`)만 없어졌거나 빈 파
   sudo fieldstack restore <파일> --yes       # 복원 (지금 데이터는 먼저 자동 백업)
   sudo systemctl start fieldstack
   ```
-- 앱 백업에 **들어가지 않는 것**: `/etc/fieldstack/fieldstack.env`(JWT 키·DB 비밀번호)와 `secret.key`(기본). 이 둘은 따로 보관하세요.
+- 앱 백업에 **들어가지 않는 것**: `/etc/fieldstack/fieldstack.env`(DB 비밀번호)와 키 파일 `secret.key`·`jwt.key`(기본). 앞의 둘은 따로 보관하세요
+  (`jwt.key`는 없으면 새로 만들고, 다시 로그인하면 됩니다).
 - 평소에 챙길 것: 앱 백업 파일(다른 곳에 복사) **그리고** `/etc/fieldstack/fieldstack.env`, `/var/lib/fieldstack/secret.key`.
   `/var/backups/fieldstack`(업데이트 직전 데이터 폴더 묶음)도 같은 디스크에 있으니 다른 곳에도 복사해 두세요.
 - 자동 백업·옛 릴리스는 저절로 지워지지 않습니다. 필요 없는 것은 직접 지우세요:
@@ -174,8 +175,8 @@ SQLite 파일(`/var/lib/fieldstack/db/fieldstack.db`)만 없어졌거나 빈 파
 기본 설정은 서버 밖에서 접속할 수 없습니다. 바깥에 공개하는 것은 자동으로 켜지 않습니다.
 
 - **Tailscale Serve (권장):** `sudo tailscale serve --bg 3000` → tailnet 안 기기에서만 `https://<기기>.<tailnet>.ts.net`.
-  그리고 `fieldstack.env`에 `FIELDSTACK_TRUST_PROXY=on` → `sudo systemctl restart fieldstack`(시도 제한이 실제 접속 주소로 셈).
-- **리버스 프록시(Caddy·nginx):** 같은 서버에서 `127.0.0.1:3000`으로 넘기고 `FIELDSTACK_TRUST_PROXY=on`. 인터넷에 여는 것은
+  그리고 `fieldstack.env`에 `TRUST_PROXY=on` → `sudo systemctl restart fieldstack`(시도 제한이 실제 접속 주소로 셈).
+- **리버스 프록시(Caddy·nginx):** 같은 서버에서 `127.0.0.1:3000`으로 넘기고 `TRUST_PROXY=on`. 인터넷에 여는 것은
   직접 판단하세요(HTTPS·방화벽 필수).
 - `FIELDSTACK_HOST=0.0.0.0`은 모든 네트워크에서 받습니다. 공인 IP에 바로 연결된 서버라면 쓰지 마세요.
 - Cloudflare Tunnel: 이 설치에는 `cloudflared` 실행 파일이 없어 관리 화면에서 터널을 시작하면 실패합니다.

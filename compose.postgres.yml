@@ -1,9 +1,9 @@
 # Fieldstack — PostgreSQL형 (앱 컨테이너 + PostgreSQL 컨테이너)
 #
-#   cp .env.example .env        # 그리고 JWT_SECRET·JWT_REFRESH_SECRET·POSTGRES_PASSWORD를 새로 만들어 넣기
+#   cp .env.example .env        # 그리고 POSTGRES_PASSWORD를 새로 만들어 넣기
 #   docker compose -f compose.postgres.yml up -d --build
 #   docker compose -f compose.postgres.yml logs app   # 설치 코드 확인
-#   → http://127.0.0.1:3000  (설치 화면 → 설치 → 같은 주소에서 로그인)
+#   → http://127.0.0.1:3000  (설치 화면 → 설치 → 바로 로그인된 메인 화면)
 #
 # - PostgreSQL 포트는 호스트에 공개하지 않습니다. 앱은 Compose 내부망에서 `db`라는 이름으로 접속합니다.
 # - 데이터는 이름 있는 볼륨 두 개에 남습니다: `fieldstack-pg_app-data`(설치 상태·설정·영수증),
@@ -22,22 +22,33 @@ services:
       db:
         condition: service_healthy
     environment:
-      # 필수 비밀값 (.env에서 읽음, 이미지·저장소에는 넣지 않음). 바꾸면 로그인이 모두 풀립니다.
-      JWT_SECRET: ${JWT_SECRET:?.env에 JWT_SECRET(32글자 이상)을 정하세요 — README 참고}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?.env에 JWT_REFRESH_SECRET(32글자 이상)을 정하세요 — README 참고}
       # DB: 아래 db 서비스 (설치 화면에서는 연결 테스트만 하면 됨, 비밀번호는 화면·설정 파일에 남지 않음)
       DB_PROVIDER: postgres
       DATABASE_URL: postgresql://fieldstack:${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 정하세요}@db:5432/fieldstack
+      # ── .env에서 읽는 값 (설명과 기본값은 .env.example). 비어 있으면 기본값을 씁니다 ──
+      TZ: ${TZ:-}
+      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
+      APP_URL: ${APP_URL:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      FORCE_HTTPS: ${FORCE_HTTPS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      SESSION_DURATION: ${SESSION_DURATION:-}
+      SESSION_DURATION_REMEMBER: ${SESSION_DURATION_REMEMBER:-}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      # 설치 코드를 미리 정하려면 .env에 (8글자 이상). 비워 두면 로그에 나오는 코드를 씁니다.
       FIELDSTACK_SETUP_CODE: ${FIELDSTACK_SETUP_CODE:-}
-      # Tailscale Serve·리버스 프록시 뒤라면 on (README "프록시 뒤에서")
-      FIELDSTACK_TRUST_PROXY: ${FIELDSTACK_TRUST_PROXY:-off}
-      # 공유 링크와 패스키 로그인에 쓸 바깥 주소가 있으면 (예: https://fieldstack.example.ts.net)
-      # PUBLIC_URL: ${PUBLIC_URL}
+      # 예전 .env를 그대로 쓰는 설치를 위해 (새로 설치하면 필요 없음 — JWT 키는 데이터 볼륨에 자동으로 만듦)
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      FIELDSTACK_TRUST_PROXY: ${FIELDSTACK_TRUST_PROXY:-}
+      FIELDSTACK_SECRET_KEY: ${FIELDSTACK_SECRET_KEY:-}
     ports:
       # 기본: 이 컴퓨터에서만 (같은 컴퓨터의 Tailscale Serve가 여기로 연결)
-      - "127.0.0.1:${FIELDSTACK_PORT:-3000}:3000"
+      - "127.0.0.1:${FIELDSTACK_PORT:-${PORT:-3000}}:3000"
       # 내부망(LAN)에서 바로 열려면 위 줄 대신 아래 줄 (방화벽을 먼저 확인하세요)
-      # - "${FIELDSTACK_PORT:-3000}:3000"
+      # - "${FIELDSTACK_PORT:-${PORT:-3000}}:3000"
     volumes:
       - app-data:/data
 

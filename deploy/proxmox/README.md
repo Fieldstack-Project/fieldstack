@@ -159,7 +159,7 @@ journalctl -u fieldstack | grep '설치 코드' | tail -n 1
 
   그 uid가 새 게스트에서 이미 쓰이면, 서비스를 멈추고 호스트에서 새 uid로 맞춥니다:
   `chown -R $((100000 + <새 uid>)):$((100000 + <새 gid>)) /mnt/bindmounts/fieldstack-<ID>`.
-  `/etc/fieldstack/fieldstack.env`(JWT 키·DB 비밀번호)도 예전 것을 같이 가져와야 같은 로그인·DB가 됩니다.
+  `/etc/fieldstack/fieldstack.env`(DB 비밀번호, 예전 설치면 JWT 키)도 예전 것을 같이 가져와야 같은 로그인·DB가 됩니다.
 
 ## B. VM + 직접 설치 또는 Docker
 
@@ -189,7 +189,7 @@ qm start <ID>
 
 | 위치 | 권장 | 이유 |
 | --- | --- | --- |
-| **Fieldstack이 도는 게스트 안** | **권장** | `tailscale serve --bg 3000`이 같은 게스트의 `127.0.0.1:3000`만 tailnet에 HTTPS로 엽니다. Fieldstack은 계속 루프백에만 열리고, 게스트를 옮기거나 복원해도 tailnet 기기가 같이 갑니다. `fieldstack.env`(Docker면 `.env`)에 `FIELDSTACK_TRUST_PROXY=on`. |
+| **Fieldstack이 도는 게스트 안** | **권장** | `tailscale serve --bg 3000`이 같은 게스트의 `127.0.0.1:3000`만 tailnet에 HTTPS로 엽니다. Fieldstack은 계속 루프백에만 열리고, 게스트를 옮기거나 복원해도 tailnet 기기가 같이 갑니다. `fieldstack.env`(Docker면 `.env`)에 `TRUST_PROXY=on`. |
 | Proxmox 호스트 | Proxmox 관리 화면용으로만 | 호스트 관리 화면(8006) 접속에는 좋습니다(Tailscale 문서 방법). 하지만 호스트의 Tailscale로 Fieldstack을 열려면 게스트가 루프백 밖(LAN 주소·`0.0.0.0`)에서 들어야 해서 **루프백 기본 규칙이 깨지고** LAN에도 열립니다. Fieldstack용으로는 쓰지 마세요. |
 | Docker 컨테이너(사이드카) | 권장 안 함 | VM + Docker라면 VM에 Tailscale을 깔고 `tailscale serve --bg 3000`(Compose가 `127.0.0.1:3000`에 게시)이 가장 단순합니다. 사이드카 예제는 이 저장소에 없습니다. |
 
@@ -206,8 +206,8 @@ qm start <ID>
 
 | 대상 | 내용 |
 | --- | --- |
-| `/var/lib/fieldstack` | 데이터 (설치 상태·설정·SQLite·영수증·모듈 데이터) |
-| `/etc/fieldstack/fieldstack.env` | JWT 키·DB 비밀번호 (여기에만 있음) |
+| `/var/lib/fieldstack` | 데이터 (설치 상태·설정·SQLite·영수증·모듈 데이터·키 파일) |
+| `/etc/fieldstack/fieldstack.env` | DB 비밀번호 (여기에만 있음). 예전 설치면 JWT 키도 |
 | PostgreSQL을 쓰면 `pg_dump` | DB는 데이터 폴더에 없음 |
 | (Docker) 볼륨 + `.env` | 데이터 볼륨, PG 볼륨, `.env` |
 
@@ -259,4 +259,4 @@ qm start <ID>
 5. 게스트 재시작(`pct reboot <ID>`)·호스트 재부팅 뒤 로그인 없이 앱이 뜨는지.
 6. `vzdump <ID> --mode stop` → 새 ID로 `pct restore` → 같은 계정·거래·영수증. 바인드 마운트라면 데이터가 백업에 없다는 것도.
 7. VM: `qm` 도우미 → 부팅·SSH → 직접 설치 또는 Docker → 같은 확인.
-8. 게스트 안 Tailscale Serve로 휴대폰에서 접속, 시도 제한이 실제 주소로 세지는지(`FIELDSTACK_TRUST_PROXY=on`).
+8. 게스트 안 Tailscale Serve로 휴대폰에서 접속, 시도 제한이 실제 주소로 세지는지(`TRUST_PROXY=on`).

@@ -16,10 +16,10 @@ Fieldstack은 원래 **자기 서버 + Tailscale**에서 쓰도록 만든 앱입
 | 포트 | `PORT`를 **직접 정하지 않음** — Railway가 넣는 `PORT`를 앱과 상태 검사가 같이 따름 |
 | 상태 검사 경로 | **`/health`** (`/health/ready`는 쓰지 않음 — [이유](#5-상태-검사-경로)) |
 | 볼륨 | 앱 서비스에 하나, 마운트 경로 **`/data`** |
-| 꼭 넣을 변수 | `JWT_SECRET`, `JWT_REFRESH_SECRET`, `RAILWAY_RUN_UID=0`, DB 변수 |
+| 꼭 넣을 변수 | `RAILWAY_RUN_UID=0`, DB 변수 (로그인 키는 볼륨에 자동으로 만듦) |
 | DB | SQLite(볼륨 안 파일) 또는 Railway PostgreSQL |
 | 첫 설치 | 공개 도메인을 만들지 않고 **SSH 포트 넘기기**로 엶 + 설치 코드 |
-| `FIELDSTACK_TRUST_PROXY` | `off` 그대로 (기본값) |
+| `TRUST_PROXY` | `off` 그대로 (기본값) |
 | 인스턴스 수 | **하나** (볼륨이 있으면 Railway가 복제본을 허용하지 않음) |
 
 ## 1. 미리 준비
@@ -27,15 +27,8 @@ Fieldstack은 원래 **자기 서버 + Tailscale**에서 쓰도록 만든 앱입
 - Railway 계정과 결제 수단(볼륨 크기 한도는 요금제마다 다름 — 공식 문서 기준 Free/Trial 0.5GB, Hobby 5GB, Pro 50GB).
 - 이 저장소를 배포할 GitHub 저장소(자기 저장소나 fork). Railway가 그 저장소의 `Dockerfile`로 빌드합니다.
 - SSH 키(첫 설치 때 포트 넘기기에 씀)와 Railway CLI(선택, 백업·로그에 편함).
-- 비밀값 두 개를 **자기 컴퓨터에서** 새로 만들어 둡니다(서로 다른 값, 32글자 이상):
-
-  ```bash
-  openssl rand -hex 32   # JWT_SECRET
-  openssl rand -hex 32   # JWT_REFRESH_SECRET
-  ```
-
-  이 값은 Railway 변수에만 넣고 저장소·채팅·스크린샷에 남기지 마세요. 비밀번호 관리자에 따로 적어 두면 서비스를
-  다시 만들 때 로그인 상태를 이어 갈 수 있습니다(바꾸면 모든 로그인이 풀릴 뿐, 데이터는 남습니다).
+- 로그인 토큰 서명 키(`JWT_SECRET`·`JWT_REFRESH_SECRET`)는 준비하지 않아도 됩니다. 처음 켤 때 볼륨의 `/data/jwt.key`에
+  자동으로 만듭니다. 예전에 변수로 넣어 둔 값이 있으면 그 값을 계속 씁니다.
 
 ## 2. 배포 순서
 
@@ -49,8 +42,6 @@ Fieldstack은 원래 **자기 서버 + Tailscale**에서 쓰도록 만든 앱입
 
    | 변수 | 값 | 이유 |
    | --- | --- | --- |
-   | `JWT_SECRET` | 1에서 만든 값 | 운영 실행에 필수 (없으면 설치가 멈춤) |
-   | `JWT_REFRESH_SECRET` | 1에서 만든 다른 값 | 같음 |
    | `RAILWAY_RUN_UID` | `0` | Railway 볼륨은 root 소유로 붙음. 이미지는 `node` 사용자로 돌아서 그대로면 `/data`에 못 씀 ([아래](#볼륨과-실행-사용자)) |
    | DB 변수 | [3. DB 고르기](#3-db-고르기) | |
    | `FIELDSTACK_SETUP_CODE` | (선택) 8글자 이상 | 설치 코드를 미리 정함. 비우면 로그에 나온 코드를 씀 |
@@ -202,7 +193,7 @@ Tailscale Forwarder (공식 가이드, 2026-11-24 수정본 — 예전 "Subnet R
 Forwarder 경로는 실제로 만들어 보지 않았습니다(**미검증**). 앱 PORT는 서비스 변수에 `PORT`를 직접 적어 고정하면
 연결 규칙과 맞추기 쉽습니다(Railway 문서: 직접 정한 `PORT`도 상태 검사에 쓰임). 그 경우에도 앱은 그 값을 따릅니다.
 
-### `FIELDSTACK_TRUST_PROXY`
+### `TRUST_PROXY`
 
 **`off`(기본) 그대로 두세요.**
 
@@ -221,12 +212,12 @@ Forwarder 경로는 실제로 만들어 보지 않았습니다(**미검증**). �
 1. 앱 서비스에 볼륨이 붙어 있고 마운트 경로가 **`/data`**(이미지의 `FIELDSTACK_DATA_DIR`)와 같다. 경로를 바꾸면
    앱은 빈 폴더를 보고 새 설치로 시작합니다.
 2. 같은 서비스·같은 환경이다(볼륨은 서비스에 붙음. 다른 환경·새 서비스는 빈 볼륨).
-3. `JWT_SECRET`·`JWT_REFRESH_SECRET`가 그대로다(바뀌면 데이터는 남고 로그인만 풀림).
+3. 로그인 키가 그대로다(볼륨의 `jwt.key`, 변수로 정했으면 `JWT_SECRET`·`JWT_REFRESH_SECRET`). 바뀌면 데이터는 남고 로그인만 풀립니다.
 4. PostgreSQL형이면 Postgres 서비스와 그 볼륨이 그대로이고 `DATABASE_URL`이 같은 DB를 가리킨다.
 5. 앱 인스턴스는 하나다(SQLite는 특히).
 
 볼륨에 있는 것: `installed.lock`(설치 표시), `fieldstack.config.json`(설정), `setup-state.json`(설치 진행),
-`db/fieldstack.db`(SQLite), `uploads/`(영수증), `modules/`(모듈 데이터), `tunnel.config.json`(터널 설정).
+`db/fieldstack.db`(SQLite), `uploads/`(영수증), `modules/`(모듈 데이터), `tunnel.config.json`(터널 설정), `jwt.key`(로그인 키).
 
 | 볼륨 없이(또는 경로가 틀린 채) 재배포하면 | SQLite형 | PostgreSQL형 |
 | --- | --- | --- |
@@ -245,7 +236,7 @@ Forwarder 경로는 실제로 만들어 보지 않았습니다(**미검증**). �
 
 ## 8. 백업
 
-세 가지를 챙깁니다: **볼륨(`/data`)**, **(PostgreSQL형) DB**, **Railway 변수(JWT 키)**.
+세 가지를 챙깁니다: **볼륨(`/data`)**, **(PostgreSQL형) DB**, **Railway 변수**(직접 정한 값이 있으면).
 
 ### 볼륨 백업 (Railway 기능)
 
@@ -264,8 +255,8 @@ railway ssh -- node /app/dist/cli/fieldstack.js backup --list        # 목록 (�
 railway volume files download /backups/app/<파일 이름> ./<파일 이름>
 ```
 
-화면에서는 관리자 → 백업의 "받기"로도 받을 수 있습니다. `JWT_SECRET`·`JWT_REFRESH_SECRET`·DB 비밀번호는 백업에 들어가지 않고,
-`secret.key`도 기본으로 넣지 않습니다(저장한 S3·API 키를 풀 때만 필요 — 없으면 복원 뒤 다시 넣으면 됨).
+화면에서는 관리자 → 백업의 "받기"로도 받을 수 있습니다. DB 비밀번호는 백업에 들어가지 않고,
+키 파일(`secret.key`·`jwt.key`)도 기본으로 넣지 않습니다(없으면 복원 뒤 S3·API 키를 다시 넣고 다시 로그인하면 됨).
 볼륨이 0.5GB(Free/Trial)처럼 작으면 보관 개수를 줄이세요(관리자 → 백업 → 보관 개수).
 
 ### PostgreSQL
@@ -276,7 +267,7 @@ railway volume files download /backups/app/<파일 이름> ./<파일 이름>
 
 ### 변수
 
-`JWT_SECRET`·`JWT_REFRESH_SECRET`(그리고 직접 정한 값)을 비밀번호 관리자에 적어 둡니다. 볼륨 백업에는 들어가지 않습니다.
+직접 정한 비밀값(예: `ENCRYPTION_KEY`, 예전에 넣은 `JWT_SECRET`)이 있으면 비밀번호 관리자에 적어 둡니다. 볼륨 백업에는 들어가지 않습니다.
 
 ## 9. 복원
 

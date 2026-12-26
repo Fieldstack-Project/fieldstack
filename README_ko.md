@@ -70,8 +70,7 @@ SQLite는 가볍고 설치가 간편한 다른 선택지입니다(컨테이너 �
 git clone https://github.com/fieldstack-project/fieldstack.git
 cd fieldstack
 cp .env.example .env
-# .env의 JWT_SECRET·JWT_REFRESH_SECRET(PostgreSQL형은 POSTGRES_PASSWORD도)에 각각 새 무작위 값을 넣습니다.
-# 값 하나마다 한 번씩:
+# PostgreSQL형만: .env의 POSTGRES_PASSWORD에 새 무작위 값을 넣습니다 (SQLite형은 넣을 값이 없음).
 openssl rand -hex 32
 # (openssl이 없으면) docker run --rm node:22-bookworm-slim node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
@@ -80,14 +79,14 @@ docker compose -f compose.postgres.yml logs app          # 설치 코드 확인
 ```
 
 `http://127.0.0.1:3000`을 열고 설치 코드 → 관리자 → "연결 테스트"(DB는 Compose 파일이 정해 둠) → 설치.
-끝나면 같은 주소에서 로그인 화면이 열립니다.
+끝나면 방금 만든 관리자로 로그인된 메인 화면이 바로 열립니다.
 
 - 기본은 이 컴퓨터(`127.0.0.1`)에만 게시합니다. 다른 기기에서는 같은 컴퓨터의 Tailscale Serve로
-  (`tailscale serve --bg 3000`, 그리고 `FIELDSTACK_TRUST_PROXY=on` — 아래 참고). 내부망에서 바로 열려면 Compose 파일의
+  (`tailscale serve --bg 3000`, 그리고 `TRUST_PROXY=on` — 아래 참고). 내부망에서 바로 열려면 Compose 파일의
   `ports` 주석대로 바꾸세요.
 - 업데이트: `git pull` → `docker compose -f <파일> up -d --build`. 데이터는 볼륨에 남습니다.
   **`down -v`는 볼륨까지 지우니 쓰지 마세요.** Compose 파일의 `name:`도 바꾸지 마세요(볼륨 이름이 바뀜).
-- 백업할 것: 볼륨 **그리고** `.env`(JWT 키·DB 비밀번호는 여기에만 있음). 앱 백업은 기본으로 데이터 볼륨 안
+- 백업할 것: 볼륨 **그리고** `.env`(DB 비밀번호는 여기에만 있음). 앱 백업은 기본으로 데이터 볼륨 안
   `/data/backups/app`에 생깁니다 — 관리자 → 백업 또는 `docker compose -f <파일> exec app node dist/cli/fieldstack.js backup`으로
   만들고, 호스트 밖으로 복사하거나(`docker compose cp app:/data/backups/app ./backups`) 다른 디스크를 붙여 `FIELDSTACK_BACKUP_DIR`로 정하세요.
 - 컨테이너 상태 확인은 `/health/ready`를 봅니다. 설치를 마치기 전에는 unhealthy로 보이는 것이 정상입니다.
@@ -116,7 +115,7 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1
 | --- | --- |
 | `/opt/fieldstack/releases/<id>`, `current` | 프로그램 (root 소유, 읽기 전용) |
 | `/var/lib/fieldstack` | 데이터 (`FIELDSTACK_DATA_DIR`) |
-| `/etc/fieldstack/fieldstack.env` | 설정·비밀값 (JWT 키, DB 주소) — 데이터와 함께 백업 |
+| `/etc/fieldstack/fieldstack.env` | 설정·비밀값 (DB 주소) — 데이터와 함께 백업 |
 | `/var/backups/fieldstack` | 업데이트·되돌리기 직전 데이터 폴더 백업 |
 
 - 업데이트: `git pull` → `build-release.sh` → `install.sh install <새 묶음>` (멈춤 → 데이터 폴더 백업 → 바꾸기 → 시작 확인).
@@ -146,9 +145,9 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1
 
 - 루트 `Dockerfile`로 빌드, 시작 명령은 비워 둠, `PORT`는 Railway가 넣는 값을 그대로 씀.
 - 상태 검사 경로는 `/health`(`/health/ready`는 설치 전 503이라 첫 배포가 실패함).
-- 앱 서비스에 볼륨 하나를 `/data`에 붙이고 `RAILWAY_RUN_UID=0`(Railway 볼륨은 root 소유), `JWT_SECRET`·`JWT_REFRESH_SECRET`,
+- 앱 서비스에 볼륨 하나를 `/data`에 붙이고 `RAILWAY_RUN_UID=0`(Railway 볼륨은 root 소유),
   DB는 `DB_PROVIDER=sqlite` 또는 Railway PostgreSQL(`DATABASE_URL=${{Postgres.DATABASE_URL}}`). 인스턴스는 하나.
-- 공개 도메인을 만들지 않고 `railway ssh` 포트 넘기기 + 설치 코드로 첫 설치. `FIELDSTACK_TRUST_PROXY`는 `off`.
+- 공개 도메인을 만들지 않고 `railway ssh` 포트 넘기기 + 설치 코드로 첫 설치. `TRUST_PROXY`는 `off`.
 - 볼륨 없이 재배포하면 설치 상태·설정·SQLite·영수증이 사라집니다.
 
 ### 로컬 개발 환경
@@ -185,8 +184,9 @@ pnpm test
   미리 정할 수 있습니다.
 - 설치 단계: DB 연결 → 기존 데이터 확인 → 스키마 → 관리자 → 설정 저장 → 설치 상태 저장 → 앱 시작.
   중간에 끊기면 같은 화면에서 다시 시도하면 됩니다(끝난 단계는 건너뛰거나 안전하게 다시 함).
-- 설치가 끝나면 **서버를 다시 켜지 않고** 같은 주소에서 바로 로그인 화면이 열립니다.
-- 운영 모드(`NODE_ENV=production`)에서는 설치 전에 `JWT_SECRET`(32글자 이상)을 환경변수로 정해야 합니다.
+- 설치가 끝나면 **서버를 다시 켜지 않고** 같은 주소에서 방금 만든 관리자로 로그인된 메인 화면이 바로 열립니다. 설치를 진행한
+  그 브라우저만 로그인됩니다. 도중에 새로 고치거나 연결이 끊겼으면 로그인 화면에서 로그인하면 됩니다.
+- 로그인 키(JWT)는 처음 켤 때 `<데이터 폴더>/jwt.key`에 자동으로 만듭니다. 따로 정하지 않아도 됩니다.
 - 설치 표시(`installed.lock`)가 없는데 예전 데이터(설정 파일의 설치 기록, 계정이 있는 DB, 예전 위치 파일)가 있으면
   새 관리자를 만들지 않고 복구 안내를 보여 줍니다. 설치된 서버가 DB에 닿지 않으면 설치 화면 대신 DB 오류 안내를
   보여 주고, DB가 돌아오면 저절로 이어집니다.
@@ -218,7 +218,7 @@ pnpm test
 
 - **외부 API**: 서버가 부르는 외부 API(지금은 키 없는 Frankfurter 환율 하나)마다 요청 수, 하루·한 달 한도(선택), 멈추기
   스위치가 있습니다. 한도를 넘으면 그 연동만 멈추고(HTTP 429) 저장해 둔 값은 계속 씁니다. 키가 필요한 연동의 API 키는
-  암호화해 저장하고 다시 보여 주지 않습니다(끝 몇 글자만). 암호화 키는 `FIELDSTACK_SECRET_KEY`, 없으면
+  암호화해 저장하고 다시 보여 주지 않습니다(끝 몇 글자만). 암호화 키는 `ENCRYPTION_KEY`, 없으면
   `<데이터 폴더>/secret.key`입니다 — 데이터 폴더와 같이 백업하세요. 없으면 저장한 키를 읽지 못해 다시 넣어야 합니다.
   환율 직접 새로고침(`/core/exchange-rates/refresh`)은 관리자만 할 수 있습니다.
 - DB가 꺼져 있으면 관리자 확인을 할 수 없어 공개 상태(`/health`)만 보여 줍니다.
@@ -238,7 +238,7 @@ pnpm test
 - **파일 옮기기**: 미리보기 → 복사 → 검증(SHA-256·크기) → 전환. 전환 전에 실패하면 아무것도 바뀌지 않고 파일은 원래
   저장소에서 열리며, 다시 실행해도 중복이 생기지 않습니다. 원본은 "원본 지우기"를 따로 누를 때까지 남습니다(지우기 전에
   양쪽을 다시 확인).
-- S3 키는 API 키와 같은 키(`FIELDSTACK_SECRET_KEY` 또는 `<데이터 폴더>/secret.key`)로 암호화하고 다시 보여 주지 않습니다
+- S3 키는 API 키와 같은 키(`ENCRYPTION_KEY` 또는 `<데이터 폴더>/secret.key`)로 암호화하고 다시 보여 주지 않습니다
   (접근 키 ID 끝 4자리만). `secret.key`는 데이터 폴더와 같이 백업하세요.
 
 ### 백업 · 복원
@@ -248,9 +248,9 @@ pnpm test
 - **백업 하나에 들어가는 것** (`fieldstack-backup-<시각>-<id>.tar.gz` 파일 하나): DB 전체(SQLite는 실행 중에도 일관된 사본,
   PostgreSQL은 읽기 전용 트랜잭션 하나로 앱이 직접 읽음 — `pg_dump` 필요 없음), **모든 저장소(로컬·NAS·S3)의 첨부 파일 내용**과
   SHA-256, 저장소 표, DB 비밀번호를 지운 설정 파일 사본, 확인용 목록(manifest: 앱·모듈 버전, DB 종류, 마이그레이션, 행 수, 파일 목록·해시).
-- **키는 기본으로 넣지 않습니다.** `secret.key`(저장한 S3·API 키를 푸는 키)는 설정에서 켤 때만 넣고, `JWT_SECRET`·`JWT_REFRESH_SECRET`·
-  DB 비밀번호·터널 토큰은 절대 넣지 않습니다 — 따로 안전한 곳에 보관하세요. 백업에는 지문만 남겨 복원 때 키가 같은지 확인합니다.
-  예전 `secret.key`가 없어도 모두 복원되고, 저장한 S3·API 키만 다시 넣으면 됩니다.
+- **키는 기본으로 넣지 않습니다.** 키 파일 `secret.key`(저장한 S3·API 키를 푸는 키)와 `jwt.key`(로그인 키)는 설정에서 켤 때만 넣고,
+  환경변수로 정한 키·DB 비밀번호·터널 토큰은 절대 넣지 않습니다 — 따로 안전한 곳에 보관하세요. 백업에는 지문만 남겨 복원 때 키가 같은지 확인합니다.
+  예전 `secret.key`가 없어도 모두 복원되고, 저장한 S3·API 키만 다시 넣으면 됩니다. 예전 `jwt.key`가 없으면 다시 로그인하면 됩니다.
 - **예약·보관**: 기본 매일 03:30(cron·시간대 변경 가능), 최근 7개, 30일 넘은 것은 지움. 성공한 백업만 세고 가장 새 정상 백업은
   언제나 남깁니다. 실패한 백업(디스크 가득, 폴더에 쓸 수 없음, 저장소에 닿지 않음)은 반쪽 파일을 남기지 않고 아무것도 지우지 않습니다.
   시도마다 이유와 함께 기록되고, 상태 화면에 마지막 성공·실패가 나옵니다.
@@ -283,7 +283,7 @@ pnpm fieldstack restore <파일> --yes [--attachments auto|original|local]   # �
 - 내용: `installed.lock`(설치 상태), `fieldstack.config.json`(설정 — DB 비밀번호가 들어갈 수 있어 소유자만 읽게 씀),
   `setup-state.json`(설치 도중에만 — 끝나면 지움), `db/fieldstack.db`(SQLite를 쓸 때),
   `uploads/`(가계부 영수증 등), `modules/<이름>/`(모듈 데이터), `tunnel.config.json`(터널 설정을 저장했을 때만),
-  `secret.key`(API 키나 S3 키를 저장했을 때만 — 위 참고).
+  `jwt.key`(로그인 키), `secret.key`(API 키나 S3 키를 저장했을 때만 — 위 참고).
 - 서버는 시작할 때 데이터 폴더에 쓸 수 있는지 먼저 확인합니다. 못 쓰면(소유자가 다름, 읽기 전용, 디스크 가득) 앱도 설치
   마법사도 열지 않고, 로그와 화면에 이유와 할 일을 보여 줍니다(`DATA_DIR_NOT_WRITABLE`). 고치면 저절로 다시 확인합니다.
 - 예전 버전은 `installed.lock`·`fieldstack.config.json`을 저장소 루트에, 영수증을 `apps/api/data/ledger/receipts`에
@@ -338,9 +338,25 @@ pnpm fieldstack migrate-data
 | 듣는 주소 | `FIELDSTACK_HOST` | `server.host` | `127.0.0.1` |
 | 포트 | `PORT` | `server.port` | `3000` |
 | DB | `DB_PROVIDER`, `DATABASE_URL`, `SQLITE_PATH` | `db.provider`, `db.url`, `db.sqlitePath` | `postgres` (설치 마법사가 고른 값을 저장) |
-| 프록시 믿기 | `FIELDSTACK_TRUST_PROXY` | `server.trustProxy` | `off` |
+| 시간대 (로그 시각, 시간대를 정하지 않은 예약 작업) | `TZ` | — | 이 컴퓨터의 시간대 (Docker는 UTC) |
+| 서버 기본 언어 (브라우저 언어가 지원 언어와 맞지 않을 때) | `DEFAULT_LANGUAGE` (`ko`, `en`) | — | `en` |
+| 로그 수준 | `LOG_LEVEL` (`error`, `warn`, `info`, `debug`) | — | `info` |
+| 밖에서 여는 주소 (공유 링크·초대 링크·패스키) | `APP_URL` | — | 없음 |
+| API를 부르게 허용할 오리진(CORS). 보안 탭의 패스키 오리진이 비었을 때도 씀 | `ALLOWED_ORIGINS` | — | 없음 (같은 주소만) |
+| http를 https로 돌려보내고 HSTS 붙이기 (`TRUST_PROXY` 필요) | `FORCE_HTTPS` | — | `off` |
+| 프록시 믿기 | `TRUST_PROXY` | `server.trustProxy` | `off` |
+| 로그인이 이어지는 시간 (마지막으로 쓴 때부터) | `SESSION_DURATION` (`30m`, `24h`, `7d`) | — | `24h` |
+| "로그인 상태 유지"를 켰을 때 | `SESSION_DURATION_REMEMBER` | — | `30d` |
+| 저장한 S3·API 키를 암호화하는 키 | `ENCRYPTION_KEY` | — | `<데이터 폴더>/secret.key`에 자동 생성 |
+| 로그인 키 (정하지 않아도 됨) | `JWT_SECRET`, `JWT_REFRESH_SECRET` | — | `<데이터 폴더>/jwt.key`에 자동 생성 |
 | 설치 마법사의 DB 자동 준비 | `FIELDSTACK_DB_AUTO_SETUP` | — | `on` (Docker 이미지·리눅스 직접 설치는 `off`) |
 | 백업 폴더 | `FIELDSTACK_BACKUP_DIR` | `backup.dir` | `<데이터 폴더>/backups/app` |
+
+[`.env.example`](.env.example)에 항목마다 짧은 설명이 있습니다. Docker Compose는 `.env`를 저절로 읽고, 서버를 직접 실행할 때는
+`node --env-file=.env apps/api/dist/index.js`로 넘깁니다. 앱은 `.env`를 고치지 않습니다.
+
+예전 이름도 계속 읽습니다: `PUBLIC_URL`(지금 `APP_URL`), `FIELDSTACK_TRUST_PROXY`(지금 `TRUST_PROXY`),
+`FIELDSTACK_SECRET_KEY`(지금 `ENCRYPTION_KEY`). 둘 다 있으면 새 이름이 먼저이고, 예전 이름을 쓰면 시작 로그에 안내가 나옵니다.
 
 SQLite 상대 경로는 데이터 폴더 기준입니다. `DB_PROVIDER`(PostgreSQL이면 `DATABASE_URL`도)를 환경변수로 주면 설치 마법사는
 그 DB를 쓰고, 주소는 비밀번호를 가려서 보여 주며, 설정 파일에 주소를 쓰지 않습니다.
@@ -392,7 +408,7 @@ API 서버와 웹 개발 서버는 기본으로 `127.0.0.1`에서만 받으므�
   또는 Tailscale 주소에서만 받기: `FIELDSTACK_HOST=<내 Tailscale IP, 100.x.y.z>`.
 - **내부망(LAN):** `FIELDSTACK_HOST=0.0.0.0`이면 모든 네트워크에서 받습니다. 공인 IP에 바로 연결된 컴퓨터라면
   먼저 방화벽을 확인하세요.
-- **Tailscale Serve·리버스 프록시 뒤라면** `FIELDSTACK_TRUST_PROXY=on`을 켜세요. 켜지 않으면 시도 제한이 모든 접속을
+- **Tailscale Serve·리버스 프록시 뒤라면** `TRUST_PROXY=on`을 켜세요. 켜지 않으면 시도 제한이 모든 접속을
   프록시 주소 하나(Docker에서는 172.x 게이트웨이)로 묶어서 셉니다. `on`은 같은 컴퓨터·사설망 주소에서 온 연결의
   `X-Forwarded-For`만 믿습니다. 좁히려면 주소·CIDR 목록(`127.0.0.1,172.16.0.0/12`)으로 적으세요. 프록시를 거치지 않고
   바로 접속할 수 있는 구성(LAN 직접 게시 등)에서는 켜지 마세요 — 헤더로 주소를 꾸밀 수 있습니다.

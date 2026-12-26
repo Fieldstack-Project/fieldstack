@@ -17,7 +17,7 @@ Wants=network-online.target
 Type=simple
 User=fieldstack
 Group=fieldstack
-# 비밀값(JWT 키, DB 주소)과 설정. root:fieldstack 0640
+# 설정과 비밀값(DB 주소). root:fieldstack 0640
 EnvironmentFile=/etc/fieldstack/fieldstack.env
 WorkingDirectory=/opt/fieldstack/current
 ExecStart=@NODE@ dist/index.js

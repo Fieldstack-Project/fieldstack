@@ -142,11 +142,8 @@ cmd_install() {
   install -d -o root -g "$APP_USER" -m 0750 "$CONF_DIR"
   install -d -o root -g root -m 0700 "$BACKUP_DIR"
   if [ ! -f "$ENV_FILE" ]; then
-    local s1 s2
-    s1=$("$NODE" -p 'require("crypto").randomBytes(32).toString("hex")')
-    s2=$("$NODE" -p 'require("crypto").randomBytes(32).toString("hex")')
-    sed -e "s|@JWT_SECRET@|$s1|" -e "s|@JWT_REFRESH_SECRET@|$s2|" "$HERE/fieldstack.env.example" > "$ENV_FILE"
-    say "설정 파일 만듦: $ENV_FILE (JWT 키 새로 생성, DB는 SQLite)"
+    cp "$HERE/fieldstack.env.example" "$ENV_FILE"
+    say "설정 파일 만듦: $ENV_FILE (DB는 SQLite, 로그인 키는 처음 켤 때 데이터 폴더에 만듦)"
   fi
   chown root:"$APP_USER" "$ENV_FILE"
   chmod 0640 "$ENV_FILE"

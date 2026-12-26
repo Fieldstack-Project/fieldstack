@@ -11,7 +11,7 @@
 #                → api 실행에 필요한 것만 /out으로 모음 (pnpm deploy: 운영 의존성만, core 포함)
 #   runtime    — /out만 복사. 비루트 사용자(node, uid 1000)로 실행
 #
-# 이미지에는 비밀값이 없습니다. JWT_SECRET·JWT_REFRESH_SECRET·DB 비밀번호는 실행할 때 환경변수로 넣습니다.
+# 이미지에는 비밀값이 없습니다. 로그인 키(jwt.key)는 처음 켤 때 /data에 만들고, DB 비밀번호는 실행할 때 환경변수로 넣습니다.
 # 영구 데이터(설치 상태·설정·SQLite·영수증·모듈 데이터)는 모두 /data(볼륨) 아래에만 씁니다.
 
 ARG NODE_VERSION=22

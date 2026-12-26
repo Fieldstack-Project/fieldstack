@@ -59,6 +59,12 @@ jobs:
       - name: Test
         run: pnpm test
 
+      # Compose 예제가 .env.example 그대로 풀리는지 (컨테이너는 띄우지 않음). PostgreSQL형은 DB 비밀번호만 필수
+      - name: Compose examples
+        run: |
+          docker compose --env-file .env.example -f compose.sqlite.yml config --quiet
+          POSTGRES_PASSWORD=ci-only docker compose --env-file .env.example -f compose.postgres.yml config --quiet
+
       # Proxmox 도우미의 미리보기·멈춤 조건 (가짜 pct·qm 명령, 실제 Proxmox 없음)
       - name: Proxmox helper (fake commands)
         run: bash deploy/proxmox/test-preview.sh
