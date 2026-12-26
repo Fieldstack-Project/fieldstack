@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button, Checkbox, FormField, Input, Modal, Select, Switch } from "@fieldstack/controls";
 
 import i18n from "../i18n";
-import { apiFetch } from "../lib/apiFetch";
+import { apiFetch, authSession } from "../lib/apiFetch";
 import { bytes, Pill, Row, when } from "./AdminStatusPanel";
 
 // ─── 백업·복원 (단계 12) ────────────────────────────────────────────────────────
@@ -108,6 +108,7 @@ function RestoreModal({ name, onClose }: { name: string; onClose: () => void }) 
         const res = await fetch("/setup/status");
         const json = (await res.json()) as { data?: { state?: string } };
         if (json.data?.state === "ready") {
+          authSession.end();
           sessionStorage.clear();
           window.location.href = "/";
           return;

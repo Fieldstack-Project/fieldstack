@@ -11,6 +11,8 @@ import { useTranslation } from "react-i18next";
 
 export interface ServerStatus {
   installed: boolean;
+  /** 서버 기본 언어 (예전 서버는 주지 않음) */
+  defaultLanguage?: string;
   ready?: boolean;
   state?: "setup" | "recovery_needed" | "installing" | "starting" | "ready" | "error" | "stopping" | "restoring";
   recovery?: { evidence: { kind: string; message: string; path?: string }[]; guide: string[] };

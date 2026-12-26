@@ -434,7 +434,7 @@
     "passkeyAddressOpen": "Passkeys are tied to the address where they were added (now: {{host}}). If the address changes, existing passkeys stop working and must be added again at the new one.",
     "passkeySite": {
       "rpId": "Relying Party ID (domain)",
-      "rpIdHelp": "The domain name passkeys are tied to (e.g. example.com). If blank, PUBLIC_URL is used, or else the name in the address you opened.",
+      "rpIdHelp": "The domain name passkeys are tied to (e.g. example.com). If blank, the addresses in the server settings (ALLOWED_ORIGINS, APP_URL) are used, or else the name in the address you opened.",
       "origins": "Allowed origins",
       "originsHelp": "Addresses where passkeys work, one per line (e.g. https://fieldstack.example.com). If blank, only addresses with exactly the domain above work. You don't need to list localhost on the server itself.",
       "rpIdWarning": "If the Relying Party ID changes, existing passkeys stop working and must be added again at the new address. Changing it back makes them work again.",
@@ -515,19 +515,16 @@
       "start": "Start setup →"
     },
     "secrets": {
-      "titleBlocking": "Required secrets for production mode are missing, so setup can't finish yet.",
-      "titleWarn": "A recommended secret for production mode is missing.",
+      "title": "A JWT secret is too short, so setup can't finish yet.",
       "problem": {
-        "missing": "not set",
         "too_short": "shorter than 32 characters"
       },
-      "refreshFallback": "(without it a development default is used, which is not safe)",
-      "what": "Set a random value of 32+ characters as an environment variable, restart the server, then reload this page. The two values must differ.",
-      "whereContainer": "Where: for Docker, add them under environment in the compose file (or docker run -e) and recreate the container.",
-      "whereSystemd": "Where: add them to /etc/fieldstack/fieldstack.env and restart with sudo systemctl restart fieldstack.",
-      "whereRailway": "Where: add them to the Railway service Variables; it redeploys.",
-      "whereDirect": "Where: set them in the shell that runs the server (e.g. bash export, PowerShell $env:) or in the script that starts it.",
-      "generate": "Generate a value, e.g.:",
+      "what": "You don't have to set JWT secrets. If left blank, they are created automatically in the data folder. Remove the line or use a random value of 32+ characters, restart the server, then reload this page.",
+      "whereContainer": "Where: for Docker, edit environment in the compose file or the .env file next to it (or docker run -e) and recreate the container.",
+      "whereSystemd": "Where: edit /etc/fieldstack/fieldstack.env and restart with sudo systemctl restart fieldstack.",
+      "whereRailway": "Where: edit the Railway service Variables; it redeploys.",
+      "whereDirect": "Where: change it in the shell that runs the server (e.g. bash export, PowerShell $env:) or in the script that starts it.",
+      "generate": "To set your own, generate a value, e.g.:",
       "never": "This page and the server log never show the values. Don't commit them to a repository."
     },
     "db": {
@@ -583,6 +580,7 @@
     "progress": {
       "title": "Installing",
       "desc": "Please wait and keep this window open.",
+      "opening": "Installation complete. Opening the main screen...",
       "failed": "Installation failed. Check the notes above and try again. Finished steps are skipped or safely redone on retry.",
       "startFailed": "Could not start the installation.",
       "backToEdit": "Back to the form",
@@ -594,16 +592,13 @@
         "admin_create": "Create the admin account",
         "config_save": "Save settings",
         "lock_write": "Save installation state",
-        "app_start": "Prepare the sign-in screen"
+        "app_start": "Start the app"
       }
     },
     "complete": {
       "title": "Installation complete!",
-      "desc1": "Fieldstack is installed.",
-      "desc2": "Sign in with the admin account you just created.",
-      "countdown_one": "Redirecting in {{count}} second...",
-      "countdown_other": "Redirecting in {{count}} seconds...",
-      "goLogin": "Go to sign-in now"
+      "desc": "Sign in with the admin account you just created.",
+      "goLogin": "Go to sign-in"
     },
     "restored": {
       "title": "Reconnected",
@@ -1027,7 +1022,7 @@
       "newKey": "New API key",
       "newKeyHelp": "A saved key is never shown again (only its last characters). It is stored encrypted in the database.",
       "keyEncryption": "Key encryption:",
-      "keyEnv": "environment variable FIELDSTACK_SECRET_KEY",
+      "keyEnv": "environment variable ENCRYPTION_KEY",
       "keyFile": "secret.key in the data folder (be sure to back it up)",
       "keyNoneSaved": "no keys saved yet"
     },
@@ -1113,7 +1108,7 @@
       "token": "Token",
       "tokenSaved": "saved (hidden)",
       "sharing": "Shared links",
-      "noPublicUrl": "PUBLIC_URL is not set, so share addresses can't be made."
+      "noPublicUrl": "APP_URL is not set, so share addresses can't be made."
     },
     "storage": {
       "title": "File storage",
@@ -1338,8 +1333,8 @@
     "keepLastHelp": "Only successful backups count, so failed ones never push out good backups.",
     "maxAge": "Keep for (days; empty = count only)",
     "maxAgeHelp": "The most recent successful backup is kept even after this period.",
-    "includeKey": "Include secret.key in backups (not recommended)",
-    "includeKeyHelp": "Off by default. If included, the backup file alone is enough to decrypt saved S3 and external API keys. If not, keep secret.key somewhere safe yourself (without it, only those keys need to be entered again after restoring).",
+    "includeKey": "Include key files (secret.key, jwt.key) in backups (not recommended)",
+    "includeKeyHelp": "Off by default. If included, the backup file alone is enough to decrypt saved S3 and external API keys and to create sign-in tokens. If not, keep secret.key somewhere safe yourself (without it, only those keys need to be entered again after restoring, and everyone signs in again).",
     "saved": "Saved.",
     "saveSettings": "Save settings",
     "downloadNoPin": "Not downloaded because the admin PIN was not entered.",
@@ -1355,7 +1350,7 @@
     "nextRun": "Next scheduled",
     "keyIncluded": "Included in backups",
     "keyExcluded": "Not included — keep it separately ({{source}})",
-    "contentsNote": "A backup contains the whole database, attachments from every storage (local, NAS, S3) with SHA-256, and settings (without secrets). JWT keys, the database password and the tunnel token are never included — keep them in the server environment settings.",
+    "contentsNote": "A backup contains the whole database, attachments from every storage (local, NAS, S3) with SHA-256, and settings (without secrets). The database password and the tunnel token are never included; key files (secret.key, jwt.key) are included only if turned on below.",
     "scheduleTitle": "Schedule · retention",
     "listLabel": "Backup list",
     "listTitle": "Backups ({{count}})",

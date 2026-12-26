@@ -522,11 +522,6 @@
   max-width: 36ch;
 }
 
-.setup-complete-counter {
-  font-size: 13px;
-  color: var(--text-faint);
-}
-
 /* ─── Welcome step (step 1) ───────────────────────────────────── */
 .setup-welcome {
   display: flex;

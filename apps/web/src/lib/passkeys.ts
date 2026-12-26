@@ -187,12 +187,13 @@ export async function postPasskey<T>(
   }
 }
 
-/** 서버에서 챌린지를 받아 기기 창을 띄우고, 서명을 verifyUrl로 보낸다 (로그인·본인 확인 공용) */
+/** 서버에서 챌린지를 받아 기기 창을 띄우고, 서명을 verifyBody와 함께 verifyUrl로 보낸다 (로그인·본인 확인 공용) */
 export async function assertPasskey<T>(
   t: TFunction,
   send: Fetcher,
   optionsUrl: string,
   verifyUrl: string,
+  verifyBody: Record<string, unknown> = {},
 ): Promise<Ceremony<T>> {
   type Start = {
     challengeId: string;
@@ -206,7 +207,11 @@ export async function assertPasskey<T>(
   } catch (err) {
     return { ok: false, error: passkeyDeviceError(t, err) };
   }
-  return postPasskey<T>(t, send, verifyUrl, { challengeId: start.value.challengeId, response });
+  return postPasskey<T>(t, send, verifyUrl, {
+    ...verifyBody,
+    challengeId: start.value.challengeId,
+    response,
+  });
 }
 
 /** 이 기기에 새 패스키를 만들어 등록한다. identity: 본인 확인 증표 */

@@ -22,7 +22,9 @@ import {
   type WizardStep,
 } from "../lib/setupWizardSteps";
 
-// 설치 마법사 (F5 후속): 시작(설치 코드) → 데이터베이스 → 관리자 계정 → 설치 → 완료.
+// 설치 마법사 (F5 후속): 시작(설치 코드) → 데이터베이스 → 관리자 계정 → 설치 → 바로 메인 화면.
+// 설치를 마친 응답이 방금 만든 관리자의 세션을 주므로 로그인 화면을 거치지 않는다. 새로 고침 등으로 그 응답을
+// 받지 못했을 때만 완료 화면에서 로그인 화면으로 간다.
 // DB 설정과 관리자 계정을 다른 단계로 나눴다. 입력한 값은 이 화면(루트)에 두므로 "이전"으로 오가도 남는다.
 // 화면 문구는 모두 i18n 키(setup.*). 서버가 보내는 진행·오류 문장은 서버 문구 그대로 보인다.
 
@@ -71,17 +73,23 @@ interface SetupErrorBody {
   guide?: string[];
 }
 
-/** 운영 모드 비밀값 문제 (GET /setup/status — 이름·문제 종류만, 값은 없음) */
+/** 환경변수로 정한 JWT 비밀값이 너무 짧음 (GET /setup/status — 이름·문제 종류만, 값은 없음) */
 interface SecretWarning {
   name: "JWT_SECRET" | "JWT_REFRESH_SECRET";
-  problem: "missing" | "too_short";
-  blocksInstall: boolean;
+  problem: "too_short";
 }
 
 interface SecretCheck {
   runtime: "container" | "systemd" | "direct";
   platform: "railway" | null;
   warnings: SecretWarning[];
+}
+
+/** 설치를 마친 응답의 마지막 이벤트로 받는 첫 관리자 세션 */
+export interface FirstSession {
+  email: string;
+  isAdmin: boolean;
+  tokens: { accessToken: string; refreshToken: string };
 }
 
 interface ConfigFormData {
@@ -228,11 +236,10 @@ function StepDots({ current }: { current: WizardStep }) {
   );
 }
 
-// ─── 운영 모드 비밀값 경고 (첫 화면) ──────────────────────────────────────────
+// ─── 너무 짧은 JWT 비밀값 경고 (첫 화면) ──────────────────────────────────────
 
 function SecretWarningBox({ check }: { check: SecretCheck }) {
   const { t } = useTranslation();
-  const blocking = check.warnings.some((w) => w.blocksInstall);
   const where =
     check.platform === "railway"
       ? t("setup.secrets.whereRailway")
@@ -242,13 +249,12 @@ function SecretWarningBox({ check }: { check: SecretCheck }) {
       ? t("setup.secrets.whereSystemd")
       : t("setup.secrets.whereDirect");
   return (
-    <div className={`setup-alert ${blocking ? "error" : "warn"}`} role="alert">
-      <strong>{blocking ? t("setup.secrets.titleBlocking") : t("setup.secrets.titleWarn")}</strong>
+    <div className="setup-alert error" role="alert">
+      <strong>{t("setup.secrets.title")}</strong>
       <ul className="setup-secret-list">
         {check.warnings.map((w) => (
           <li key={w.name}>
             <code>{w.name}</code> — {t(`setup.secrets.problem.${w.problem}`)}
-            {!w.blocksInstall && ` ${t("setup.secrets.refreshFallback")}`}
           </li>
         ))}
       </ul>
@@ -901,9 +907,11 @@ const SETUP_STEPS_ORDER: SetupStep[] = [
 interface ProgressStepProps {
   entries: ProgressEntry[];
   hasError: boolean;
+  /** 끝나서 메인 화면을 여는 중 */
+  opening: boolean;
 }
 
-function ProgressStep({ entries, hasError }: ProgressStepProps) {
+function ProgressStep({ entries, hasError, opening }: ProgressStepProps) {
   const { t } = useTranslation();
   const iconFor = (status: ProgressEntry["status"]) => {
     if (status === "done") return "✓";
@@ -951,54 +959,22 @@ function ProgressStep({ entries, hasError }: ProgressStepProps) {
         })}
       </div>
       {hasError && <div className="setup-alert error">{t("setup.progress.failed")}</div>}
+      {opening && <div className="setup-alert ok" role="status">{t("setup.progress.opening")}</div>}
     </>
   );
 }
 
 // ─── Step 5: Complete ──────────────────────────────────────────────────────────
 
-const COMPLETE_REDIRECT_SECONDS = 5;
-
+// 설치는 끝났지만 세션을 받지 못했을 때만 보인다 (설치 중 새로 고침, 연결이 끊김 등)
 function CompleteStep({ onGoLogin }: { onGoLogin: () => void }) {
   const { t } = useTranslation();
-  const [countdown, setCountdown] = useState(COMPLETE_REDIRECT_SECONDS);
-  // 상위가 다시 그려져 함수가 바뀌어도 타이머는 처음 한 번만 건다 (매번 다시 걸면 이동이 밀림).
-  const goRef = useRef(onGoLogin);
-  goRef.current = onGoLogin;
-  const movedRef = useRef(false);
-  const go = () => {
-    if (movedRef.current) return;
-    movedRef.current = true;
-    goRef.current();
-  };
-
-  useEffect(() => {
-    // 남은 초는 시작 시각 기준으로 센다 — 탭이 느려져도 표시와 실제 이동이 어긋나지 않음
-    const deadline = Date.now() + COMPLETE_REDIRECT_SECONDS * 1000;
-    const tick = setInterval(() => {
-      setCountdown(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
-    }, 250);
-    const redirect = setTimeout(() => {
-      clearInterval(tick);
-      go();
-    }, COMPLETE_REDIRECT_SECONDS * 1000);
-    return () => {
-      clearInterval(tick);
-      clearTimeout(redirect);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   return (
     <div className="setup-complete">
       <div className="setup-complete-icon">✓</div>
       <h2 className="setup-complete-title">{t("setup.complete.title")}</h2>
-      <p className="setup-complete-desc">
-        {t("setup.complete.desc1")}<br />
-        {t("setup.complete.desc2")}
-      </p>
-      <p className="setup-complete-counter">{t("setup.complete.countdown", { count: countdown })}</p>
-      <button className="setup-btn primary" onClick={go}>
+      <p className="setup-complete-desc">{t("setup.complete.desc")}</p>
+      <button className="setup-btn primary" onClick={onGoLogin}>
         {t("setup.complete.goLogin")}
       </button>
     </div>
@@ -1034,7 +1010,7 @@ function clearRecovery() {
 
 // ─── Root Wizard ──────────────────────────────────────────────────────────────
 
-export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
+export function SetupWizardView({ onInstalled }: { onInstalled: (session: FirstSession) => void }) {
   const { t } = useTranslation();
   // 새로고침 시 progress 단계 복원
   const [recovered] = useState(loadRecovery);
@@ -1045,13 +1021,14 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
   const [submitted, setSubmitted] = useState<ConfigFormData | null>(null);
   const [progressEntries, setProgressEntries] = useState<ProgressEntry[]>(recovered?.entries ?? []);
   const [hasError, setHasError] = useState(recovered?.hasError ?? false);
+  const [opening, setOpening] = useState(false);
   const [isRestored, setIsRestored] = useState(recovered !== null);
   const [secrets, setSecrets] = useState<SecretCheck | null>(null);
 
   const set: SetField = (key, val) => setForm((prev) => ({ ...prev, [key]: val }));
   const setDbState = (patch: Partial<DbStepState>) => setDbStateRaw((prev) => ({ ...prev, ...patch }));
 
-  // 첫 화면: 운영 모드에 필요한 비밀값이 없으면 미리 알려 준다 (이름만, 값은 없음)
+  // 첫 화면: 환경변수로 정한 JWT 비밀값이 너무 짧으면 미리 알려 준다 (이름만, 값은 없음)
   useEffect(() => {
     void fetchSecretCheck().then(setSecrets);
   }, []);
@@ -1146,6 +1123,7 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
         return;
       }
 
+      let session: FirstSession | null = null;
       const reader = res.body?.getReader();
       if (!reader) throw new Error(t("setup.streamUnreadable"));
       const decoder = new TextDecoder();
@@ -1159,12 +1137,18 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
         buffer = lines.pop() ?? "";
         for (const line of lines) {
           if (!line.startsWith("data: ")) continue;
-          const payload = JSON.parse(line.slice(6)) as SetupErrorBody & {
-            step: SetupStep;
-            status: "running" | "done" | "error";
-            message: string;
-            error?: string;
-          };
+          const payload = JSON.parse(line.slice(6)) as
+            | { step: "session"; session: FirstSession }
+            | (SetupErrorBody & {
+                step: SetupStep;
+                status: "running" | "done" | "error";
+                message: string;
+                error?: string;
+              });
+          if (payload.step === "session") {
+            session = payload.session; // 진행 목록에 넣지 않는다 (진행 상황은 이 탭에 저장되므로)
+            continue;
+          }
           setProgressEntries((prev) => {
             const existing = prev.findIndex((e) => e.step === payload.step);
             const entry: ProgressEntry = {
@@ -1187,9 +1171,19 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
         }
       }
 
-      // 성공 완료 — 복구 데이터 제거 후 complete step으로 이동
+      // 성공 완료 — 마지막 단계가 끝난 것을 잠깐 보여 준 뒤 바로 메인 화면으로 (세션을 못 받았으면 완료 화면)
       clearRecovery();
-      setTimeout(() => setStep("complete"), 1000);
+      const received = session;
+      if (!received) {
+        setStep("complete");
+        return;
+      }
+      setOpening(true);
+      setTimeout(() => {
+        clearSetupCode();
+        clearRecovery();
+        onInstalled(received);
+      }, 1000);
     } catch (e: unknown) {
       setProgressEntries((prev) => [
         ...prev,
@@ -1240,7 +1234,7 @@ export function SetupWizardView({ onComplete }: { onComplete: () => void }) {
                   <strong>{t("setup.restored.title")}</strong> — {t("setup.restored.desc")}
                 </div>
               )}
-              <ProgressStep entries={progressEntries} hasError={hasError} />
+              <ProgressStep entries={progressEntries} hasError={hasError} opening={opening} />
               {(hasError || isRestored) && (
                 <div className="setup-footer">
                   <button

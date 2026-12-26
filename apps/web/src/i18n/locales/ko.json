@@ -434,7 +434,7 @@
     "passkeyAddressOpen": "패스키는 등록한 주소에 묶입니다 (지금 주소: {{host}}). 주소가 바뀌면 이미 등록한 패스키는 쓸 수 없어 새 주소에서 다시 등록해야 합니다.",
     "passkeySite": {
       "rpId": "Relying Party ID (도메인)",
-      "rpIdHelp": "패스키가 묶이는 도메인 이름입니다 (예: example.com). 비워 두면 PUBLIC_URL, 그것도 없으면 지금 연 주소의 이름을 씁니다.",
+      "rpIdHelp": "패스키가 묶이는 도메인 이름입니다 (예: example.com). 비워 두면 서버 설정의 주소(ALLOWED_ORIGINS·APP_URL), 그것도 없으면 지금 연 주소의 이름을 씁니다.",
       "origins": "허용된 오리진",
       "originsHelp": "패스키를 쓸 수 있는 주소를 한 줄에 하나씩 적습니다 (예: https://fieldstack.example.com). 비워 두면 위 도메인과 같은 이름의 주소에서만 됩니다. 서버 컴퓨터의 localhost는 적지 않아도 됩니다.",
       "rpIdWarning": "Relying Party ID가 바뀌면 이미 등록한 패스키는 쓸 수 없어, 새 주소에서 다시 등록해야 합니다. 원래 값으로 되돌리면 다시 쓸 수 있습니다.",
@@ -515,19 +515,16 @@
       "start": "설치 시작 →"
     },
     "secrets": {
-      "titleBlocking": "운영 모드에 필요한 비밀값이 없어 지금은 설치할 수 없습니다.",
-      "titleWarn": "운영 모드에 권장하는 비밀값이 없습니다.",
+      "title": "JWT 비밀값이 너무 짧아 지금은 설치할 수 없습니다.",
       "problem": {
-        "missing": "설정되지 않음",
         "too_short": "32글자보다 짧음"
       },
-      "refreshFallback": "(없으면 개발용 기본값을 써서 안전하지 않습니다)",
-      "what": "32글자 이상인 무작위 값을 환경변수로 정하고 서버를 다시 시작한 뒤 이 화면을 새로 고치세요. 두 값은 서로 달라야 합니다.",
-      "whereContainer": "어디에: Docker는 compose 파일의 environment 항목(또는 docker run -e)에 넣고 컨테이너를 다시 만드세요.",
-      "whereSystemd": "어디에: /etc/fieldstack/fieldstack.env 에 넣고 sudo systemctl restart fieldstack 으로 다시 시작하세요.",
-      "whereRailway": "어디에: Railway 서비스의 Variables에 넣으면 다시 배포됩니다.",
-      "whereDirect": "어디에: 서버를 실행하는 셸의 환경변수(예: bash export, PowerShell $env:)나 서버를 띄우는 스크립트에 넣으세요.",
-      "generate": "값 만들기 예:",
+      "what": "JWT 비밀값은 정하지 않아도 됩니다. 비워 두면 데이터 폴더에 자동으로 만듭니다. 이 줄을 지우거나 32글자 이상인 무작위 값으로 바꾸고, 서버를 다시 시작한 뒤 이 화면을 새로 고치세요.",
+      "whereContainer": "어디에서: Docker는 compose 파일의 environment 항목이나 옆의 .env 파일(또는 docker run -e)을 고치고 컨테이너를 다시 만드세요.",
+      "whereSystemd": "어디에서: /etc/fieldstack/fieldstack.env 를 고치고 sudo systemctl restart fieldstack 으로 다시 시작하세요.",
+      "whereRailway": "어디에서: Railway 서비스의 Variables에서 고치면 다시 배포됩니다.",
+      "whereDirect": "어디에서: 서버를 실행하는 셸의 환경변수(예: bash export, PowerShell $env:)나 서버를 띄우는 스크립트를 고치세요.",
+      "generate": "직접 정하려면, 값 만들기 예:",
       "never": "이 화면과 서버 로그는 값을 보여 주지 않습니다. 값은 저장소에 넣지 마세요."
     },
     "db": {
@@ -583,6 +580,7 @@
     "progress": {
       "title": "설치 진행 중",
       "desc": "잠시 기다려 주세요. 창을 닫지 마세요.",
+      "opening": "설치가 끝났습니다. 메인 화면을 엽니다...",
       "failed": "설치 중 오류가 났습니다. 위 안내를 확인한 뒤 다시 시도해 주세요. 끝난 단계는 다시 시도할 때 건너뛰거나 안전하게 다시 합니다.",
       "startFailed": "설치를 시작하지 못했습니다.",
       "backToEdit": "입력으로 돌아가기",
@@ -594,16 +592,13 @@
         "admin_create": "관리자 계정 생성",
         "config_save": "설정 저장",
         "lock_write": "설치 상태 저장",
-        "app_start": "로그인 화면 준비"
+        "app_start": "앱 시작"
       }
     },
     "complete": {
       "title": "설치가 끝났습니다!",
-      "desc1": "Fieldstack을 설치했습니다.",
-      "desc2": "방금 만든 관리자 계정으로 로그인하세요.",
-      "countdown_one": "{{count}}초 뒤 자동으로 이동합니다...",
-      "countdown_other": "{{count}}초 뒤 자동으로 이동합니다...",
-      "goLogin": "지금 로그인 화면으로 이동"
+      "desc": "방금 만든 관리자 계정으로 로그인하세요.",
+      "goLogin": "로그인 화면으로 이동"
     },
     "restored": {
       "title": "다시 접속함",
@@ -1027,7 +1022,7 @@
       "newKey": "새 API 키",
       "newKeyHelp": "저장한 키는 다시 보여 주지 않습니다 (끝자리만 표시). DB에는 암호화해 넣습니다.",
       "keyEncryption": "키 암호화:",
-      "keyEnv": "환경변수 FIELDSTACK_SECRET_KEY",
+      "keyEnv": "환경변수 ENCRYPTION_KEY",
       "keyFile": "데이터 폴더 secret.key (백업에 꼭 포함)",
       "keyNoneSaved": "아직 저장한 키 없음"
     },
@@ -1113,7 +1108,7 @@
       "token": "토큰",
       "tokenSaved": "저장됨 (표시 안 함)",
       "sharing": "공유 링크",
-      "noPublicUrl": "PUBLIC_URL이 없어 공유 주소를 만들 수 없습니다."
+      "noPublicUrl": "APP_URL이 없어 공유 주소를 만들 수 없습니다."
     },
     "storage": {
       "title": "파일 저장소",
@@ -1338,8 +1333,8 @@
     "keepLastHelp": "성공한 백업만 셉니다. 실패한 백업 때문에 좋은 백업을 지우지 않습니다.",
     "maxAge": "보관 기간 (일, 비우면 개수만)",
     "maxAgeHelp": "가장 최근 성공한 백업은 기간이 지나도 남깁니다.",
-    "includeKey": "secret.key를 백업에 넣기 (권장하지 않음)",
-    "includeKeyHelp": "기본은 넣지 않습니다. 넣으면 백업 파일 하나만 있어도 저장된 S3 키·외부 API 키를 풀 수 있습니다. 넣지 않으면 secret.key를 따로 안전한 곳에 보관하세요 (없으면 복원 뒤 그 키들만 다시 넣으면 됩니다).",
+    "includeKey": "키 파일(secret.key·jwt.key)을 백업에 넣기 (권장하지 않음)",
+    "includeKeyHelp": "기본은 넣지 않습니다. 넣으면 백업 파일 하나만 있어도 저장된 S3 키·외부 API 키를 풀고 로그인 토큰을 만들 수 있습니다. 넣지 않으면 secret.key를 따로 안전한 곳에 보관하세요 (없으면 복원 뒤 그 키들만 다시 넣고, 다시 로그인하면 됩니다).",
     "saved": "저장했습니다.",
     "saveSettings": "설정 저장",
     "downloadNoPin": "관리자 PIN을 넣지 않아 받지 않았습니다.",
@@ -1355,7 +1350,7 @@
     "nextRun": "다음 예약",
     "keyIncluded": "백업에 넣음",
     "keyExcluded": "넣지 않음 — 따로 보관 ({{source}})",
-    "contentsNote": "백업에는 DB 전체, 모든 저장소(로컬·NAS·S3)의 첨부 내용과 SHA-256, 설정(비밀값 뺌)이 들어갑니다. JWT 키·DB 비밀번호·터널 토큰은 넣지 않습니다 — 서버 환경 설정에 따로 보관하세요.",
+    "contentsNote": "백업에는 DB 전체, 모든 저장소(로컬·NAS·S3)의 첨부 내용과 SHA-256, 설정(비밀값 뺌)이 들어갑니다. DB 비밀번호·터널 토큰은 넣지 않고, 키 파일(secret.key·jwt.key)은 아래에서 켰을 때만 넣습니다.",
     "scheduleTitle": "예약 · 보관",
     "listLabel": "백업 목록",
     "listTitle": "백업 목록 ({{count}})",

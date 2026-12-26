@@ -18,7 +18,8 @@ const RESEND_COOLDOWN_SEC = 30;
 const MAX_LOGIN_ATTEMPTS = 5;
 
 interface LoginViewProps {
-  onLogin: (event: FormEvent<HTMLFormElement>) => void;
+  /** remember: "로그인 상태 유지"를 골랐는지 */
+  onLogin: (event: FormEvent<HTMLFormElement>, remember: boolean) => void;
   onForgotPassword: () => void;
   pendingEmail: string | null;
   onOtpVerified: (code: string) => void;
@@ -33,7 +34,7 @@ interface LoginViewProps {
   onLeaveInvite: () => void;
   /** 가입이 끝나면 같은 이메일·비밀번호로 로그인. 로그인까지 되면 true */
   onSignedUp: (email: string, password: string) => Promise<boolean>;
-  onPasskeySignedIn: (session: PasskeySession) => void;
+  onPasskeySignedIn: (session: PasskeySession, remember?: boolean) => void;
 }
 
 /** GET /auth/methods — 로그인 화면이 보여 줄 것 (로그인 전에도 읽을 수 있음) */
@@ -90,9 +91,9 @@ export function LoginView({
     if (passkeyBusy) return;
     setPasskeyBusy(true);
     setPasskeyError('');
-    const result = await assertPasskey<PasskeySession>(t, fetch, '/auth/passkey/login/options', '/auth/passkey/login/verify');
+    const result = await assertPasskey<PasskeySession>(t, fetch, '/auth/passkey/login/options', '/auth/passkey/login/verify', { remember });
     setPasskeyBusy(false);
-    if (result.ok) onPasskeySignedIn(result.value);
+    if (result.ok) onPasskeySignedIn(result.value, remember);
     else setPasskeyError(result.error);
   };
 
@@ -202,7 +203,7 @@ export function LoginView({
             )}
 
             {passwordLogin ? (
-              <form className="stack login-form" onSubmit={onLogin} noValidate>
+              <form className="stack login-form" onSubmit={(e) => onLogin(e, remember)} noValidate>
                 <FormField label={t('login.emailLabel')} htmlFor="login-email">
                   <Input
                     id="login-email"
@@ -263,16 +264,28 @@ export function LoginView({
                 {passkeyProblem ? (
                   <p className="login-passkey-hint">{passkeyBlockText(t, passkeyProblem)}</p>
                 ) : (
-                  <Button
-                    variant={passwordLogin ? undefined : 'primary'}
-                    block
-                    type="button"
-                    loading={passkeyBusy}
-                    disabled={passkeyBusy}
-                    onClick={() => void signInWithPasskey()}
-                  >
-                    {t('login.passkeyButton')}
-                  </Button>
+                  <>
+                    {/* 비밀번호 로그인이 꺼져 있으면 위의 폼이 없으므로 여기에 */}
+                    {!passwordLogin && (
+                      <div className="login-row">
+                        <Checkbox
+                          checked={remember}
+                          onChange={(e) => setRemember(e.target.checked)}
+                          label={t('login.rememberMe')}
+                        />
+                      </div>
+                    )}
+                    <Button
+                      variant={passwordLogin ? undefined : 'primary'}
+                      block
+                      type="button"
+                      loading={passkeyBusy}
+                      disabled={passkeyBusy}
+                      onClick={() => void signInWithPasskey()}
+                    >
+                      {t('login.passkeyButton')}
+                    </Button>
+                  </>
                 )}
                 {passkeyError && <p className="login-inline-error" role="alert">{passkeyError}</p>}
               </div>

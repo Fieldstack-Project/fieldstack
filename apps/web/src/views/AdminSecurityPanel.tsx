@@ -37,8 +37,8 @@ interface SecurityOverview {
   selfPasskey: boolean;
   /** 패스키가 없는 활성 사용자 수 */
   usersWithoutPasskey: number;
-  /** PUBLIC_URL이 패스키에 쓸 수 있는 주소면 그 주소 (아래 칸을 비웠을 때 쓰는 값) */
-  passkeyPublicOrigin: string | null;
+  /** 서버 설정(ALLOWED_ORIGINS·APP_URL)에서 패스키에 쓸 수 있는 주소 (아래 칸을 비웠을 때 쓰는 값) */
+  passkeyDefaultOrigins: string[];
   /** 등록된 패스키 수 (RP ID마다) */
   passkeyCounts: { rpId: string; count: number }[];
 }
@@ -101,12 +101,12 @@ export function AdminSecurityPanel() {
   if (!overview || !draft) return <p className="admin-help-text">{t("adminSecurity.loading")}</p>;
 
   const adminHasPasskey = overview.methods.some((m) => m.id === "passkey" && m.usable);
-  const savedSite = resolvePasskeySite(siteOf(overview.policy), overview.passkeyPublicOrigin);
+  const savedSite = resolvePasskeySite(siteOf(overview.policy), overview.passkeyDefaultOrigins);
   const passkeyProblem = passkeyBlock(savedSite);
   const siteText = passkeySiteText(savedSite);
   const siteChanged = !samePasskeySite(draft, overview.policy);
   const siteCheck = checkPasskeySite(siteOf(draft));
-  const nextSite = siteCheck.ok ? resolvePasskeySite(siteCheck.site, overview.passkeyPublicOrigin) : null;
+  const nextSite = siteCheck.ok ? resolvePasskeySite(siteCheck.site, overview.passkeyDefaultOrigins) : null;
   const lostPasskeys = siteChanged && nextSite ? passkeysLost(overview.passkeyCounts, savedSite, nextSite) : 0;
   const rpIdChanged = nextSite !== null && nextSite.rpId !== savedSite.rpId;
   const blocksThisAddress = siteChanged && nextSite !== null && !passkeyProblem && passkeyBlock(nextSite) === "other_address";

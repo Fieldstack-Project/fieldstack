@@ -10,6 +10,5 @@ export {
   setMfaSetupRequiredHandler,
   clearAdminPinGrant,
   getAdminPinGrant,
-  FS_TOKEN,
-  FS_REFRESH,
+  authSession,
 } from "@fieldstack/core/browser";

@@ -6,17 +6,17 @@ import { setControlLabels } from '@fieldstack/controls';
 import ko from './locales/ko.json';
 import en from './locales/en.json';
 import { setDisplayPrefs } from '../lib/displayPrefs';
-import { browserLanguages, initialLanguage } from './detect';
+import { browserLanguages, initialLanguage, isSupportedLanguage } from './detect';
 
-const savedLang = (() => {
+function savedLanguage(): string | undefined {
   try { return localStorage.getItem('fs_language') ?? undefined; } catch { return undefined; }
-})();
+}
 
 i18n
   .use(initReactI18next)
   .init({
-    // 이 기기에 고른 언어가 없으면 브라우저 언어 (지원하지 않으면 en). 여기서는 저장하지 않는다.
-    lng: initialLanguage(savedLang, browserLanguages()),
+    // 이 기기에 고른 언어가 없으면 브라우저 언어 (지원하지 않으면 서버 기본 언어 — applyServerDefaultLanguage). 여기서는 저장하지 않는다.
+    lng: initialLanguage(savedLanguage(), browserLanguages()),
     fallbackLng: 'en',
     resources: {
       ko: { common: ko },
@@ -66,6 +66,13 @@ i18n.on('initialized', applyControlLabels);
 i18n.on('languageChanged', applyControlLabels);
 
 export default i18n;
+
+/** 고른 언어도, 맞는 브라우저 언어도 없으면 서버 기본 언어(DEFAULT_LANGUAGE)로. 저장하지 않는다 */
+export function applyServerDefaultLanguage(serverDefault: string | undefined): void {
+  if (!isSupportedLanguage(serverDefault)) return;
+  const lang = initialLanguage(savedLanguage(), browserLanguages(), serverDefault);
+  if (lang !== i18n.language) void i18n.changeLanguage(lang);
+}
 
 /** 언어 변경 + localStorage 저장 */
 export function changeLanguage(lang: string): Promise<void> {

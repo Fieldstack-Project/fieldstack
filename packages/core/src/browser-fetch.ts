@@ -3,19 +3,11 @@
  *
  * apiFetch  — 인증 토큰 자동 첨부 + 만료 시 자동 갱신 (raw Response 반환)
  * apiCall   — apiFetch + Fieldstack JSON 응답({ success, data, error }) 파싱
- * FS_TOKEN, FS_REFRESH — sessionStorage 키 상수
  *
  * 사용법:
  *   import { apiFetch, apiCall, setSessionExpiredHandler } from '@fieldstack/core/browser';
  */
-
-/** sessionStorage 인증 토큰 키 */
-export const FS_TOKEN = 'fs_token';
-/** sessionStorage 리프레시 토큰 키 */
-export const FS_REFRESH = 'fs_refresh';
-
-const SS_TOKEN = FS_TOKEN;
-const SS_REFRESH = FS_REFRESH;
+import { authSession, FS_REFRESH, FS_TOKEN } from './browser-session.js';
 
 type SessionExpiredHandler = () => void;
 let sessionExpiredHandler: SessionExpiredHandler | null = null;
@@ -25,40 +17,72 @@ export function setSessionExpiredHandler(cb: SessionExpiredHandler | null): void
   sessionExpiredHandler = cb;
 }
 
-// 동시 다발 401에 대해 refresh 요청을 한 번만 보내도록 직렬화
-let inflightRefresh: Promise<string | null> | null = null;
+/** 새 access 토큰, 'expired'(로그인이 끝남), 'unavailable'(서버에 물어보지 못함 — 로그인은 그대로 둔다) */
+type RefreshResult = { token: string } | 'expired' | 'unavailable';
 
-async function tryRefresh(): Promise<string | null> {
-  if (inflightRefresh) return inflightRefresh;
+const REFRESH_LOCK = 'fs-auth-refresh';
+const OTHER_TAB_WAIT_MS = 2_000;
+const OTHER_TAB_POLL_MS = 100;
 
-  inflightRefresh = (async () => {
-    const refreshToken = sessionStorage.getItem(SS_REFRESH);
-    if (!refreshToken) return null;
+/** 다른 요청이나 다른 탭이 이미 새 토큰을 받아 두었으면 그것 */
+function renewedToken(failedToken: string): string | null {
+  const token = authSession.get(FS_TOKEN);
+  return token && token !== failedToken ? token : null;
+}
 
-    try {
-      const res = await fetch('/auth/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      });
-      type RefreshResp = {
-        success: boolean;
-        data?: { accessToken: string; refreshToken: string };
-      };
-      const json = (await res.json()) as RefreshResp;
-      if (!res.ok || !json.success || !json.data) return null;
+async function requestRefresh(failedToken: string, exclusive: boolean): Promise<RefreshResult> {
+  const ready = renewedToken(failedToken);
+  if (ready) return { token: ready };
+  const refreshToken = authSession.get(FS_REFRESH);
+  if (!refreshToken) return 'expired';
 
-      sessionStorage.setItem(SS_TOKEN, json.data.accessToken);
-      sessionStorage.setItem(SS_REFRESH, json.data.refreshToken);
-      return json.data.accessToken;
-    } catch {
-      return null;
-    } finally {
-      inflightRefresh = null;
+  let res: Response;
+  try {
+    res = await fetch('/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+    type RefreshResp = {
+      success: boolean;
+      data?: { accessToken: string; refreshToken: string };
+    };
+    const json = (await res.json()) as RefreshResp;
+    if (res.ok && json.success && json.data) {
+      authSession.renew(refreshToken, json.data);
+      return { token: json.data.accessToken };
     }
-  })();
+  } catch {
+    return 'unavailable';
+  }
+  if (res.status !== 401 && res.status !== 400) return 'unavailable';
 
-  return inflightRefresh;
+  if (exclusive) return 'expired';
+  // 같은 로그인을 쓰는 다른 탭이 한발 먼저 토큰을 바꿨을 수 있다 (http로 열면 브라우저 잠금을 쓸 수 없음)
+  const until = Date.now() + OTHER_TAB_WAIT_MS;
+  while (authSession.get(FS_REFRESH) !== null && Date.now() < until) {
+    const renewed = renewedToken(failedToken);
+    if (renewed) return { token: renewed };
+    await new Promise((resolve) => setTimeout(resolve, OTHER_TAB_POLL_MS));
+  }
+  return 'expired';
+}
+
+// 동시 다발 401에 대해 refresh 요청을 한 번만 보내도록 직렬화 (탭 안: inflight, 탭끼리: 브라우저 잠금)
+let inflightRefresh: Promise<RefreshResult> | null = null;
+
+function tryRefresh(failedToken: string): Promise<RefreshResult> {
+  if (inflightRefresh) return inflightRefresh;
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  const run = async (): Promise<RefreshResult> =>
+    locks
+      ? await locks.request(REFRESH_LOCK, () => requestRefresh(failedToken, true))
+      : await requestRefresh(failedToken, false);
+  const job = run().finally(() => {
+    inflightRefresh = null;
+  });
+  inflightRefresh = job;
+  return job;
 }
 
 // ── 관리자 PIN 확인 (중요한 작업 전에 서버가 묻는 PIN) ────────────────────────
@@ -136,27 +160,28 @@ function buildInit(init: RequestInit, token: string): RequestInit {
 }
 
 async function sendOnce(input: string, init: RequestInit): Promise<Response> {
-  const token = sessionStorage.getItem(SS_TOKEN) ?? '';
+  const token = authSession.get(FS_TOKEN) ?? '';
   const res = await fetch(input, buildInit(init, token));
 
   if (res.status !== 401) return res;
 
-  const newToken = await tryRefresh();
-  if (!newToken) {
+  const refreshed = await tryRefresh(token);
+  if (refreshed === 'unavailable') return res;
+  if (refreshed === 'expired') {
     pinGrant = null;
     sessionExpiredHandler?.();
     return res;
   }
 
-  return fetch(input, buildInit(init, newToken));
+  return fetch(input, buildInit(init, refreshed.token));
 }
 
 /**
  * 인증이 필요한 API 요청에 사용하는 fetch 래퍼.
- * - sessionStorage의 fs_token을 Authorization 헤더에 자동 첨부한다.
- * - 401 응답 시 fs_refresh로 토큰을 갱신한 뒤 원본 요청을 한 번 재시도한다.
- * - 갱신도 실패하면 setSessionExpiredHandler()로 등록된 콜백을 호출하고
- *   원래 401 Response를 그대로 반환한다.
+ * - 로그인 정보(browser-session.ts)의 토큰을 Authorization 헤더에 자동 첨부한다.
+ * - 401 응답 시 리프레시 토큰으로 갱신한 뒤 원본 요청을 한 번 재시도한다.
+ * - 로그인이 끝났으면 setSessionExpiredHandler()로 등록된 콜백을 호출하고
+ *   원래 401 Response를 그대로 반환한다. 서버에 닿지 못했거나 서버 오류면 로그아웃시키지 않고 401만 돌려준다.
  * - 관리자 PIN이 필요하다는 403이면 PIN 창을 띄우고, 맞히면 한 번 다시 보낸다.
  *   취소하면 403 Response를 그대로 반환한다.
  * - 2단계 인증 등록이 먼저 필요하다는 403이면 등록된 함수를 부른다.

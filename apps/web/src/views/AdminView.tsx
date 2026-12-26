@@ -7,7 +7,7 @@ import { ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/
 
 import "../styles/admin.css";
 
-import { apiFetch } from "../lib/apiFetch";
+import { apiFetch, authSession } from "../lib/apiFetch";
 import { copyText } from "../lib/copyText";
 import { formatDate } from "../lib/displayPrefs";
 import { AdminAuditPanel } from "./AdminAuditPanel";
@@ -583,6 +583,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
       setResetPhase("f-done");
       // 서버가 같은 프로세스에서 설치 모드로 바뀐다 — 로그인 정보를 지우고 처음 화면으로
       setTimeout(() => {
+        authSession.end();
         try { sessionStorage.clear(); } catch { /* ignore */ }
         window.location.href = "/";
       }, 2000);
@@ -771,7 +772,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                                 <Button size="sm" type="button" onClick={() => setReissueTarget(u)}>
                                   {t("admin.users.reissue")}
                                 </Button>
-                                {(u.passkeyCount ?? 0) > 0 && u.email !== sessionStorage.getItem("fs_email") && (
+                                {(u.passkeyCount ?? 0) > 0 && u.email !== authSession.get("fs_email") && (
                                   <Button size="sm" type="button" onClick={() => setPasskeyTarget(u)}>
                                     {t("admin.users.resetPasskeys")}
                                   </Button>

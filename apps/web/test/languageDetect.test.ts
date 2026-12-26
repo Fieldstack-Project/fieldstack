@@ -25,4 +25,10 @@ describe("화면 언어 고르기", () => {
     expect(initialLanguage("xx", ["ko-KR"])).toBe("ko");
     expect(initialLanguage(undefined, ["de"])).toBe("en");
   });
+
+  it("서버 기본 언어(DEFAULT_LANGUAGE)는 고른 값도 맞는 브라우저 언어도 없을 때만", () => {
+    expect(initialLanguage(null, ["fr-FR"], "ko")).toBe("ko");
+    expect(initialLanguage(null, ["en-US"], "ko")).toBe("en");
+    expect(initialLanguage("en", ["fr-FR"], "ko")).toBe("en");
+  });
 });

@@ -9,7 +9,7 @@ export interface AuthPolicy {
   /** 스스로 가입 (꺼져 있어도 초대 링크로는 가입할 수 있음) */
   registration: boolean;
   requireMfa: boolean;
-  /** 패스키 Relying Party ID. 비어 있으면 PUBLIC_URL이나 연 주소를 따른다 */
+  /** 패스키 Relying Party ID. 비어 있으면 서버 설정의 주소(ALLOWED_ORIGINS·APP_URL)나 연 주소를 따른다 */
   passkeyRpId: string;
   /** 허용된 오리진 (초안에서는 입력 칸의 줄 그대로 — 빈 줄·공백이 있을 수 있음) */
   passkeyOrigins: string[];

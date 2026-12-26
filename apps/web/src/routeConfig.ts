@@ -34,6 +34,14 @@ export function getRouteFromHash(rawHash: string): RouteKey {
   return "login";
 }
 
+/**
+ * 앱을 열 때의 첫 라우트. 로그인이 남아 있으면("로그인 상태 유지") 화면을 정하지 않은 주소("/"·"#login")는 홈으로 연다.
+ */
+export function getInitialRoute(rawHash: string, signedIn: boolean): RouteKey {
+  const route = getRouteFromHash(rawHash);
+  return signedIn && route === "login" ? "home" : route;
+}
+
 /** 해시에서 서브 라우트만 추출 ("ledger/import" → "import", "ledger" → "") */
 export function getSubRouteFromHash(rawHash: string): string {
   const hash = rawHash.replace("#", "");

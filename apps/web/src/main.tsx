@@ -1,9 +1,10 @@
-import { Suspense, type FormEvent, useEffect, useMemo, useState } from "react";
+import { Suspense, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 
 import {
   apiFetch,
+  authSession,
   clearAdminPinGrant,
   setAdminPinPromptHandler,
   setMfaSetupRequiredHandler,
@@ -16,7 +17,7 @@ import { detectLanguage, fetchPrefs, migrateLocalPrefs, type ServerPrefs } from 
 
 // i18n 초기화 — 다른 import보다 먼저 로드되어야 함
 import './i18n/index';
-import { changeLanguage } from './i18n/index';
+import { applyServerDefaultLanguage, changeLanguage } from './i18n/index';
 import { browserLanguages } from './i18n/detect';
 
 import "./styles/global.css";
@@ -34,7 +35,7 @@ import { AdminView } from "./views/AdminView";
 import { MarketplaceView } from "./views/MarketplaceView";
 import { ChangePasswordView } from "./views/ChangePasswordView";
 import { ForgotPasswordView } from "./views/ForgotPasswordView";
-import { SetupWizardView } from "./views/SetupWizardView";
+import { SetupWizardView, type FirstSession } from "./views/SetupWizardView";
 import { TotpSetupRequiredView } from "./views/TotpSetupView";
 import { SystemStatusView, fetchServerStatus, type ServerStatus } from "./views/SystemStatusView";
 import {
@@ -46,6 +47,7 @@ import {
 import {
   canStoreRedirectTarget,
   getDeepLinkTarget,
+  getInitialRoute,
   getRouteFromHash,
   getSubRouteFromHash,
 } from "./routeConfig";
@@ -95,14 +97,13 @@ applyTheme(loadTheme());
 registerModuleLocales();
 
 // ─── Storage Keys ─────────────────────────────────────────────
+// 로그인 하나에 딸린 값. 어디에 둘지("로그인 상태 유지")는 authSession이 정한다.
 const SS = {
   auth:            "fs_auth",
   admin:           "fs_admin",
   email:           "fs_email",
   mustChangePw:    "fs_must_change_pw",
   mfaSetup:        "fs_mfa_setup",
-  token:           "fs_token",
-  refresh:         "fs_refresh",
 } as const;
 
 const LS = {
@@ -122,7 +123,8 @@ function loadStartupRoute(): StartupRoute {
 }
 
 // ─── App Root ─────────────────────────────────────────────────
-function App() {
+/** justInstalled: 설치 마법사를 막 마치고 들어왔는지 (첫 방문 안내를 보여 준다) */
+function App({ justInstalled = false }: { justInstalled?: boolean }) {
   const { t } = useTranslation();
   const [theme, setTheme] = useState<ThemeSetting>(loadTheme);
 
@@ -142,18 +144,19 @@ function App() {
   }, []);
 
   const [isAuthenticated, setIsAuthenticated] = useState(
-    () => sessionStorage.getItem(SS.auth) === "true",
+    () => authSession.get(SS.auth) === "true",
   );
   const [isAdmin, setIsAdmin] = useState(
-    () => sessionStorage.getItem(SS.admin) === "true",
+    () => authSession.get(SS.admin) === "true",
   );
   // 관리자가 "2단계 인증 요구"를 켰는데 아직 등록하지 않음 — 등록 화면만 보여 준다 (서버도 막음)
   const [mfaSetupRequired, setMfaSetupRequired] = useState(
-    () => sessionStorage.getItem(SS.mfaSetup) === "true",
+    () => authSession.get(SS.mfaSetup) === "true",
   );
-  // OTP 인증 대기 중인 이메일 + challengeId (로그인 완료 전 임시 상태 — sessionStorage 미저장)
+  // OTP 인증 대기 중인 이메일 + challengeId (로그인 완료 전 임시 상태 — 저장하지 않음)
   const [pendingOtpEmail, setPendingOtpEmail] = useState<string | null>(null);
   const [pendingChallengeId, setPendingChallengeId] = useState<string | null>(null);
+  const [pendingRemember, setPendingRemember] = useState(false);
   const [otpApiError, setOtpApiError] = useState<string | null>(null);
 
   // 로그인 실패 상태
@@ -177,20 +180,20 @@ function App() {
   }, [loginLockedUntil]);
   const [currentUser, setCurrentUser] = useState<{ email: string } | null>(
     () => {
-      const email = sessionStorage.getItem(SS.email);
+      const email = authSession.get(SS.email);
       return email ? { email } : null;
     },
   );
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState(
-    () => sessionStorage.getItem(SS.mustChangePw) === "true",
+    () => authSession.get(SS.mustChangePw) === "true",
   );
   // 딥 링크: 비인증 상태에서 진입한 app route (로그인 후 복귀)
   const [redirectAfterLogin, setRedirectAfterLogin] = useState<RouteKey | null>(
-    () => (sessionStorage.getItem(SS.auth) === "true" ? null : getDeepLinkTarget(window.location.hash)),
+    () => (authSession.get(SS.auth) === "true" ? null : getDeepLinkTarget(window.location.hash)),
   );
   // 첫 방문 온보딩 배너
-  const [isFirstVisit, setIsFirstVisit] = useState(false);
+  const [isFirstVisit, setIsFirstVisit] = useState(justInstalled);
 
   const onDismissFirstVisit = () => {
     setIsFirstVisit(false);
@@ -203,7 +206,9 @@ function App() {
   // 서버가 "관리자 PIN 필요"(403)로 답했을 때 띄우는 PIN 창 — apiFetch가 맞힌 뒤 원래 요청을 다시 보냄
   const [pinPrompt, setPinPrompt] = useState<{ pinSet: boolean; resolve: (ok: boolean) => void } | null>(null);
   const [notice, setNotice] = useState("");
-  const [route, setRoute] = useState<RouteKey>(() => getRouteFromHash(window.location.hash));
+  // 로그인이 남은 채 화면을 정하지 않고("/") 열었는지 — 개인 설정을 읽은 뒤 "첫 화면"으로 옮긴다
+  const openedWithoutRoute = useRef(isAuthenticated && getRouteFromHash(window.location.hash) === "login");
+  const [route, setRoute] = useState<RouteKey>(() => getInitialRoute(window.location.hash, isAuthenticated));
   const [subRoute, setSubRoute] = useState<string>(() => getSubRouteFromHash(window.location.hash));
 
   useEffect(() => {
@@ -213,7 +218,7 @@ function App() {
       setRoute(next);
       setSubRoute(nextSub);
       // 비인증 상태에서 app route로 hash 변경 시 redirect 대상 갱신
-      if (sessionStorage.getItem(SS.auth) !== "true" && canStoreRedirectTarget(next)) {
+      if (authSession.get(SS.auth) !== "true" && canStoreRedirectTarget(next)) {
         setRedirectAfterLogin(next);
       }
     };
@@ -222,12 +227,19 @@ function App() {
   }, []);
 
   // 페이지 새로고침 후 세션 복원 시에도 만료 핸들러 등록
-  // (handleLoginSuccess를 거치지 않고 sessionStorage에서 바로 복원되는 경우 대응)
+  // (handleLoginSuccess를 거치지 않고 저장된 로그인에서 바로 복원되는 경우 대응)
   useEffect(() => {
     if (isAuthenticated) {
       setSessionExpiredHandler(() => onLogout(true));
     }
     return () => setSessionExpiredHandler(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
+
+  // "로그인 상태 유지"는 이 브라우저의 탭들이 함께 쓴다 — 다른 탭에서 로그아웃하면 이 탭도 나간다
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    return authSession.onEndedElsewhere(() => leaveSession(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
@@ -257,8 +269,8 @@ function App() {
   // 2단계 인증 등록이 필요하다고 서버가 답하면(다른 화면에서 요구를 켠 경우 등) 등록 화면으로
   const markMfaSetupRequired = (required: boolean) => {
     setMfaSetupRequired(required);
-    if (required) sessionStorage.setItem(SS.mfaSetup, "true");
-    else sessionStorage.removeItem(SS.mfaSetup);
+    if (required) authSession.set(SS.mfaSetup, "true");
+    else authSession.remove(SS.mfaSetup);
   };
 
   useEffect(() => {
@@ -272,8 +284,8 @@ function App() {
         markMfaSetupRequired(json.data.mfaSetupRequired);
         setIsAdmin(json.data.isAdmin);
         setDisplayName(json.data.displayName ?? null);
-        if (json.data.isAdmin) sessionStorage.setItem(SS.admin, "true");
-        else sessionStorage.removeItem(SS.admin);
+        if (json.data.isAdmin) authSession.set(SS.admin, "true");
+        else authSession.remove(SS.admin);
       })
       .catch(() => { /* ignore */ });
     return () => setMfaSetupRequiredHandler(null);
@@ -386,7 +398,14 @@ function App() {
 
   // 새로 고침으로 세션이 이어질 때도 개인 설정을 불러온다
   useEffect(() => {
-    if (isAuthenticated && prefs === null) void loadServerPrefs();
+    if (!isAuthenticated || prefs !== null) return;
+    const chooseRoute = openedWithoutRoute.current;
+    openedWithoutRoute.current = false; // 앱을 연 뒤 한 번만
+    void loadServerPrefs().then((loaded) => {
+      const target = loaded?.startupRoute ?? "home";
+      // 그사이 다른 화면으로 옮겼거나 로그아웃했으면 그대로 둔다
+      if (chooseRoute && target !== "home" && window.location.hash === "#home") navigate(target);
+    });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
@@ -403,15 +422,15 @@ function App() {
     setSessionExpired(false);
     setIsAuthenticated(true);
     setIsAdmin(isAdmin);
-    if (isAdmin) sessionStorage.setItem(SS.admin, "true");
+    if (isAdmin) authSession.set(SS.admin, "true");
     setCurrentUser({ email });
-    sessionStorage.setItem(SS.auth, "true");
-    sessionStorage.setItem(SS.email, email);
+    authSession.set(SS.auth, "true");
+    authSession.set(SS.email, email);
     markMfaSetupRequired(needsMfaSetup);
 
     if (isTempPassword) {
       setMustChangePassword(true);
-      sessionStorage.setItem(SS.mustChangePw, "true");
+      authSession.set(SS.mustChangePw, "true");
       navigate("change-password");
       return;
     }
@@ -430,18 +449,18 @@ function App() {
   };
 
   // Auth handlers
-  const onLogin = async (event: FormEvent<HTMLFormElement>) => {
+  const onLogin = async (event: FormEvent<HTMLFormElement>, remember: boolean) => {
     event.preventDefault();
     if (isLocked) return;
 
     const formData = new FormData(event.currentTarget);
     const email = (formData.get("email") as string | null) ?? "";
     const password = (formData.get("password") as string | null) ?? "";
-    await performLogin(email, password);
+    await performLogin(email, password, remember);
   };
 
   /** 로그인 폼과 회원가입 직후 자동 로그인이 함께 쓴다. 들어갔거나 2단계 인증 코드를 기다리면 true */
-  const performLogin = async (email: string, password: string): Promise<boolean> => {
+  const performLogin = async (email: string, password: string, remember = false): Promise<boolean> => {
     try {
       type LoginResponse = {
         success: boolean;
@@ -463,7 +482,7 @@ function App() {
       const res = await fetch("/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, remember }),
       });
       const json = await res.json() as LoginResponse & { code?: string; hosts?: string[] };
 
@@ -494,13 +513,13 @@ function App() {
         setLoginAttempts(0);
         setPendingOtpEmail(email);
         setPendingChallengeId(data.challengeId);
+        setPendingRemember(remember);
         setOtpApiError(null);
         return true;
       }
 
       // type === "session"
-      sessionStorage.setItem(SS.token, data.tokens.accessToken);
-      sessionStorage.setItem(SS.refresh, data.tokens.refreshToken);
+      authSession.start(data.tokens, remember);
       handleLoginSuccess(email, data.isAdmin, data.isTempPassword, data.mfaSetupRequired === true);
       return true;
     } catch {
@@ -509,15 +528,14 @@ function App() {
     }
   };
 
-  const onPasskeySignedIn = (session: PasskeySession) => {
-    sessionStorage.setItem(SS.token, session.tokens.accessToken);
-    sessionStorage.setItem(SS.refresh, session.tokens.refreshToken);
+  const onPasskeySignedIn = (session: PasskeySession, remember = false) => {
+    authSession.start(session.tokens, remember);
     handleLoginSuccess(session.email, session.isAdmin, session.isTempPassword);
   };
 
   const onPasswordChanged = (revokedSessions: number) => {
     setMustChangePassword(false);
-    sessionStorage.removeItem(SS.mustChangePw);
+    authSession.remove(SS.mustChangePw);
     setNotice(
       revokedSessions > 0
         ? t("app.notice.passwordChangedRevoked", { count: revokedSessions })
@@ -540,7 +558,7 @@ function App() {
       const res = await fetch("/auth/totp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ challengeId: pendingChallengeId, code }),
+        body: JSON.stringify({ challengeId: pendingChallengeId, code, remember: pendingRemember }),
       });
       const json = await res.json() as TotpResponse;
 
@@ -554,8 +572,7 @@ function App() {
       }
 
       setOtpApiError(null);
-      sessionStorage.setItem(SS.token, json.data!.accessToken);
-      sessionStorage.setItem(SS.refresh, json.data!.refreshToken);
+      authSession.start(json.data!, pendingRemember);
       setPendingOtpEmail(null);
       setPendingChallengeId(null);
       // 2단계 인증으로 들어온 관리자도 관리자로 (예전에는 늘 일반 사용자로 들어가던 버그)
@@ -575,14 +592,18 @@ function App() {
 
   const onLogout = (expired = false) => {
     // 토큰이 있으면 서버 세션 폐기 (실패해도 로컬 상태는 초기화)
-    const token = sessionStorage.getItem(SS.token);
-    if (token) {
+    for (const token of authSession.accessTokens()) {
       fetch("/auth/logout", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => { /* ignore */ });
     }
+    leaveSession(expired);
+  };
 
+  /** 화면의 로그인 상태를 비우고 로그인 화면으로 (서버 세션은 건드리지 않음) */
+  const leaveSession = (expired: boolean) => {
+    authSession.end();
     setIsAuthenticated(false);
     setIsAdmin(false);
     setCurrentUser(null);
@@ -591,14 +612,7 @@ function App() {
     pinPrompt?.resolve(false);
     setPinPrompt(null);
     setMfaSetupRequired(false);
-    sessionStorage.removeItem(SS.auth);
-    sessionStorage.removeItem(SS.admin);
-    sessionStorage.removeItem(SS.mfaSetup);
-    sessionStorage.removeItem(SS.mustChangePw);
     setMustChangePassword(false);
-    sessionStorage.removeItem(SS.email);
-    sessionStorage.removeItem(SS.token);
-    sessionStorage.removeItem(SS.refresh);
     setLoginError(null);
     setLoginAttempts(0);
     setLoginLockedUntil(null);
@@ -787,8 +801,10 @@ function viewFor(status: ServerStatus): SetupView {
 function AppRoot() {
   const [view, setView] = useState<SetupView>("checking");
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
+  const [justInstalled, setJustInstalled] = useState(false);
 
   const apply = (status: ServerStatus) => {
+    applyServerDefaultLanguage(status.defaultLanguage);
     setServerStatus(status);
     setView(viewFor(status));
   };
@@ -815,6 +831,17 @@ function AppRoot() {
     return () => { cancelled = true; };
   }, []);
 
+  /** 설치를 마친 응답으로 받은 세션으로 바로 메인 화면에 (토큰은 주소에 넣지 않는다) */
+  const enterInstalled = (session: FirstSession) => {
+    authSession.start(session.tokens, false);
+    authSession.set(SS.auth, "true");
+    if (session.isAdmin) authSession.set(SS.admin, "true");
+    authSession.set(SS.email, session.email);
+    window.history.replaceState(null, "", "#home");
+    setJustInstalled(true);
+    setView("done");
+  };
+
   if (view === "checking") {
     return (
       <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -828,12 +855,10 @@ function AppRoot() {
   }
 
   if (view === "required") {
-    return (
-      <SetupWizardView onComplete={() => setView("done")} />
-    );
+    return <SetupWizardView onInstalled={enterInstalled} />;
   }
 
-  return <App />;
+  return <App justInstalled={justInstalled} />;
 }
 
 // ─── Bootstrap ────────────────────────────────────────────────
