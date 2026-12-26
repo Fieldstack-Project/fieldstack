@@ -2,23 +2,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Alert, Button, FormField, Input, Modal, Switch, Textarea } from "@fieldstack/controls";
-import { checkPasskeySite, resolvePasskeySite, type PasskeySiteIssue } from "@fieldstack/core/browser";
+import { checkOidcForm, checkPasskeySite, resolvePasskeySite, type PasskeySiteIssue } from "@fieldstack/core/browser";
 
 import { apiFetch } from "../lib/apiFetch";
 import { PASSKEYS_CHANGED_EVENT, passkeyBlock, passkeyBlockText, passkeySiteText } from "../lib/passkeys";
 import {
   mergeDraft,
   passkeysLost,
+  sameOidcProvider,
   samePasskeySite,
   samePolicy,
   type AuthPolicy,
 } from "../lib/securityDraft";
+import { AdminOidcCard, type OidcStatus } from "./AdminOidcCard";
 import { TotpSetupModal } from "./TotpSetupView";
 
 // 관리 화면 "보안 설정" 위쪽 — 로그인 방법·회원가입·2단계 인증 요구 (5부 F5).
 // 저장할 때 서버가 관리자 PIN을 묻고(5분 안에 맞혔으면 안 물음), 바뀐 내용은 감사 로그에 남는다.
 // 마지막 로그인 방법을 끄는 것은 화면도 막고 서버도 거절한다(LAST_LOGIN_METHOD).
-// 패스키는 등록한 활성 관리자가 있을 때만 "쓸 수 있는 방법"이다 — 서버의 methods 목록(usable)으로 센다.
+// 패스키는 등록한, 싱글 사인온은 연결한 활성 관리자가 있을 때만 "쓸 수 있는 방법"이다 — 서버의 methods 목록(usable)으로 센다.
 
 interface LoginMethod {
   id: string;
@@ -37,6 +39,11 @@ interface SecurityOverview {
   selfPasskey: boolean;
   /** 패스키가 없는 활성 사용자 수 */
   usersWithoutPasskey: number;
+  /** 싱글 사인온을 연결하지 않은 활성 사용자 수 */
+  usersWithoutOidc: number;
+  /** 둘 다 없는 활성 사용자 수 */
+  usersWithoutEither: number;
+  oidc: OidcStatus;
   /** 서버 설정(ALLOWED_ORIGINS·APP_URL)에서 패스키에 쓸 수 있는 주소 (아래 칸을 비웠을 때 쓰는 값) */
   passkeyDefaultOrigins: string[];
   /** 등록된 패스키 수 (RP ID마다) */
@@ -49,6 +56,9 @@ export function AdminSecurityPanel() {
   const { t } = useTranslation();
   const [overview, setOverview] = useState<SecurityOverview | null>(null);
   const [draft, setDraft] = useState<AuthPolicy | null>(null);
+  // 새로 적은 싱글 사인온 클라이언트 시크릿 (저장된 값은 서버가 돌려주지 않음)
+  const [oidcSecret, setOidcSecret] = useState("");
+  const [showOidcIssues, setShowOidcIssues] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -117,8 +127,26 @@ export function AdminSecurityPanel() {
           .map((i) => t(`adminSecurity.passkeySite.${i.field}Issue.${i.issue}`, { value: i.value, rpId: draft.passkeyRpId.trim() }))
       : [];
   const originErrors = siteErrors("origins");
-  const dirty = !samePolicy(draft, overview.policy);
-  const selfHasFactor = overview.selfTotpEnabled || (overview.selfPasskey && draft.passkeyLogin);
+  const dirty = !samePolicy(draft, overview.policy) || oidcSecret.trim() !== "";
+  const oidcMethodUsable = overview.methods.some((m) => m.id === "oidc" && m.usable);
+  const oidcSelfFactor = draft.oidcLogin && draft.oidcTrustMfa && overview.oidc.selfLinked;
+  const selfHasFactor = overview.selfTotpEnabled || (overview.selfPasskey && draft.passkeyLogin) || oidcSelfFactor;
+  // 비밀번호 로그인을 끄면 들어올 수 없는 사람 수 — 남는 방법에 따라 다르다
+  const lockedOutUsers =
+    draft.passkeyLogin && draft.oidcLogin
+      ? overview.usersWithoutEither
+      : draft.oidcLogin
+      ? overview.usersWithoutOidc
+      : overview.usersWithoutPasskey;
+  const oidcCheck = checkOidcForm(
+    {
+      displayName: draft.oidcDisplayName,
+      issuer: draft.oidcIssuer,
+      discoveryUrl: draft.oidcDiscoveryUrl,
+      clientId: draft.oidcClientId,
+    },
+    { enabled: draft.oidcLogin, hasSecret: oidcSecret.trim() !== "" || overview.oidc.secret === "ok" },
+  );
   const mfaBlocked = !selfHasFactor && !overview.policy.requireMfa;
 
   const update = (patch: Partial<AuthPolicy>) => {
@@ -127,9 +155,10 @@ export function AdminSecurityPanel() {
     setSaveError(null);
   };
 
-  const onLoginMethod = (patch: Partial<Pick<AuthPolicy, "passwordLogin" | "passkeyLogin">>) => {
+  const onLoginMethod = (patch: Partial<AuthPolicy>) => {
     const next = { ...draft, ...patch };
-    if (!next.passwordLogin && !(next.passkeyLogin && adminHasPasskey)) {
+    // 공급자 설정을 함께 바꾸는 중이면 저장할 때 서버가 본다 (이유를 따로 알려 줌)
+    if (!next.passwordLogin && !(next.passkeyLogin && adminHasPasskey) && !(next.oidcLogin && oidcMethodUsable)) {
       setLastMethodAlert(true);
       return;
     }
@@ -150,6 +179,17 @@ export function AdminSecurityPanel() {
       document.getElementById(field)?.focus();
       return;
     }
+    // 싱글 사인온 칸은 건드렸거나 켤 때만 본다 (다른 설정을 저장하는데 막히지 않게 — 서버와 같음)
+    const oidcTouched =
+      !sameOidcProvider(draft, overview.policy) ||
+      draft.oidcDisplayName !== overview.policy.oidcDisplayName ||
+      (draft.oidcLogin && !overview.policy.oidcLogin) ||
+      oidcSecret.trim() !== "";
+    setShowOidcIssues(true);
+    if (oidcTouched && !oidcCheck.ok) {
+      document.getElementById(`sec-oidc-${oidcCheck.issues[0]?.field ?? "issuer"}`)?.focus();
+      return;
+    }
     if (lostPasskeys > 0) setConfirmSite(true);
     else void save();
   };
@@ -164,12 +204,14 @@ export function AdminSecurityPanel() {
       const res = await apiFetch("/admin/security", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft),
+        body: JSON.stringify({ ...draft, ...(oidcSecret.trim() ? { oidcClientSecret: oidcSecret.trim() } : {}) }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         code?: string;
         error?: string;
+        reason?: string;
+        found?: string;
         data?: SecurityOverview;
       };
       if (json.code === "LAST_LOGIN_METHOD") {
@@ -184,12 +226,22 @@ export function AdminSecurityPanel() {
             ? t("adminSecurity.passkeySite.lockout")
             : json.code === "MFA_SELF_REQUIRED"
             ? t("adminSecurity.mfaSelfRequired")
+            : json.code === "OIDC_DISCOVERY_FAILED"
+            ? t(`adminSecurity.oidc.discovery.${json.reason ?? "unreachable"}`, { found: json.found ?? "" })
+            : json.code === "OIDC_PROVIDER_LOCKOUT"
+            ? t("adminSecurity.oidc.providerLockout")
+            : json.code === "OIDC_SITE_LOCKOUT"
+            ? t("adminSecurity.oidc.siteLockout")
+            : json.code === "INVALID_OIDC"
+            ? t("adminSecurity.oidc.invalid")
             : json.error ?? t("adminSecurity.saveFailed"),
         );
         return;
       }
       setOverview(json.data);
       setDraft(json.data.policy);
+      setOidcSecret("");
+      setShowOidcIssues(false);
       setSaved(true);
     } catch {
       setSaveError(t("adminSecurity.serverError"));
@@ -215,8 +267,10 @@ export function AdminSecurityPanel() {
             label={draft.passwordLogin ? t("adminSecurity.on") : t("adminSecurity.off")}
           />
         </div>
-        {!draft.passwordLogin && overview.usersWithoutPasskey > 0 && (
-          <Alert variant="warning">{t("adminSecurity.usersWithoutPasskey", { count: overview.usersWithoutPasskey })}</Alert>
+        {!draft.passwordLogin && lockedOutUsers > 0 && (
+          <Alert variant="warning">
+            {t(draft.oidcLogin ? "adminSecurity.oidc.usersWithout" : "adminSecurity.usersWithoutPasskey", { count: lockedOutUsers })}
+          </Alert>
         )}
         <div className="admin-security-row">
           <div className="admin-reset-zone-info">
@@ -238,7 +292,7 @@ export function AdminSecurityPanel() {
             ? t("adminSecurity.passkeyAddressPinned", { address: siteText })
             : t("adminSecurity.passkeyAddressOpen", { host: window.location.hostname })}
         </p>
-        {draft.passwordLogin && !adminHasPasskey && (
+        {draft.passwordLogin && !adminHasPasskey && !oidcMethodUsable && (
           <p className="admin-help-text">{t("adminSecurity.passkeyNeedsAdmin")}</p>
         )}
         <FormField label={t("adminSecurity.passkeySite.rpId")} htmlFor="sec-passkey-rp-id">
@@ -284,6 +338,36 @@ export function AdminSecurityPanel() {
         )}
       </div>
 
+      {/* 싱글 사인온 */}
+      <AdminOidcCard
+        draft={draft}
+        saved={overview.policy}
+        status={overview.oidc}
+        secret={oidcSecret}
+        usable={oidcMethodUsable || adminHasPasskey}
+        issues={showOidcIssues && !oidcCheck.ok ? oidcCheck.issues : []}
+        onToggle={(next) => {
+          setShowOidcIssues(false);
+          onLoginMethod({ oidcLogin: next });
+        }}
+        onChange={update}
+        onSecret={(value) => {
+          setOidcSecret(value);
+          update({});
+        }}
+        onClear={() => {
+          setOidcSecret("");
+          onLoginMethod({
+            oidcLogin: false,
+            oidcTrustMfa: false,
+            oidcDisplayName: "",
+            oidcIssuer: "",
+            oidcDiscoveryUrl: "",
+            oidcClientId: "",
+          });
+        }}
+      />
+
       {/* 회원가입 */}
       <p className="admin-panel-sub-title">{t("adminSecurity.registrationTitle")}</p>
       <div className="admin-reset-zone admin-security-card">
@@ -299,7 +383,7 @@ export function AdminSecurityPanel() {
             label={draft.registration ? t("adminSecurity.on") : t("adminSecurity.off")}
           />
         </div>
-        {draft.registration && !draft.passwordLogin && (
+        {draft.registration && !draft.passwordLogin && !draft.oidcLogin && (
           <Alert variant="warning">{t("adminSecurity.registrationNeedsPassword")}</Alert>
         )}
         {!overview.emailVerificationAvailable && <p className="admin-help-text">{t("adminSecurity.noSmtp")}</p>}
@@ -321,9 +405,27 @@ export function AdminSecurityPanel() {
             label={draft.requireMfa ? t("adminSecurity.on") : t("adminSecurity.off")}
           />
         </div>
+        {(draft.oidcLogin || draft.oidcTrustMfa) && (
+          <div className="admin-security-row">
+            <div className="admin-reset-zone-info">
+              <p className="admin-reset-zone-title">{t("adminSecurity.oidc.trustMfa")}</p>
+              <p className="admin-reset-zone-desc">{t("adminSecurity.oidc.trustMfaDesc")}</p>
+            </div>
+            <Switch
+              id="sec-oidc-trust-mfa"
+              checked={draft.oidcTrustMfa}
+              onChange={(next) => update({ oidcTrustMfa: next })}
+              label={draft.oidcTrustMfa ? t("adminSecurity.on") : t("adminSecurity.off")}
+            />
+          </div>
+        )}
         {selfHasFactor ? (
           <p className="admin-help-text">
-            {overview.selfTotpEnabled ? t("adminSecurity.selfTotpDone") : t("adminSecurity.selfPasskeyDone")}
+            {overview.selfTotpEnabled
+              ? t("adminSecurity.selfTotpDone")
+              : overview.selfPasskey && draft.passkeyLogin
+              ? t("adminSecurity.selfPasskeyDone")
+              : t("adminSecurity.oidc.selfDone")}
           </p>
         ) : (
           <div className="admin-security-row">
@@ -338,7 +440,7 @@ export function AdminSecurityPanel() {
       <div className="admin-security-actions">
         {saveError && <p className="admin-pin-error" role="alert">{saveError}</p>}
         {saved && !dirty && <p className="admin-security-saved" role="status">{t("adminSecurity.saved")}</p>}
-        <Button size="sm" type="button" disabled={!dirty || saving} onClick={() => { setDraft(overview.policy); setShowSiteIssues(false); }}>
+        <Button size="sm" type="button" disabled={!dirty || saving} onClick={() => { setDraft(overview.policy); setOidcSecret(""); setShowSiteIssues(false); setShowOidcIssues(false); }}>
           {t("adminSecurity.revert")}
         </Button>
         <Button size="sm" variant="primary" type="button" disabled={!dirty || saving} loading={saving} onClick={requestSave}>

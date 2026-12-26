@@ -46,6 +46,8 @@ interface AdminUser {
   emailVerified?: boolean;
   totpEnabled?: boolean;
   passkeyCount?: number;
+  /** 싱글 사인온 계정을 연결했는지 */
+  oidcLinked?: boolean;
   createdAt: string;
 }
 
@@ -120,6 +122,8 @@ export function AdminView({ section = "" }: AdminViewProps) {
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   // 토큰 재발급 — 있는 계정의 비밀번호를 새로 정하게 되므로 서버가 관리자 PIN을 묻는다 (5분 안에 맞혔으면 안 물음)
   // 다른 사용자의 패스키 모두 지우기 (기기를 잃어버렸을 때) — 본인 것은 개인 설정에서
+  // 패스키·싱글 사인온 연결 지우기 (창 하나를 함께 씀)
+  const [resetKind, setResetKind] = useState<"passkeys" | "oidc">("passkeys");
   const [passkeyTarget, setPasskeyTarget] = useState<AdminUser | null>(null);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const [passkeySubmitting, setPasskeySubmitting] = useState(false);
@@ -493,7 +497,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
     setPasskeySubmitting(true);
     setPasskeyError(null);
     try {
-      const res = await apiFetch(`/admin/users/${passkeyTarget.id}/passkeys`, { method: "DELETE" });
+      const res = await apiFetch(`/admin/users/${passkeyTarget.id}/${resetKind}`, { method: "DELETE" });
       const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
         setPasskeyError(pinAwareError(t, json, t("admin.err.changeFailed")));
@@ -746,6 +750,11 @@ export function AdminView({ section = "" }: AdminViewProps) {
                                     {t("admin.users.passkeys", { n: u.passkeyCount })}
                                   </span>
                                 )}
+                                {u.oidcLinked && (
+                                  <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.ssoTitle")}>
+                                    {t("admin.users.sso")}
+                                  </span>
+                                )}
                               </div>
                             </td>
                             <td>
@@ -773,8 +782,13 @@ export function AdminView({ section = "" }: AdminViewProps) {
                                   {t("admin.users.reissue")}
                                 </Button>
                                 {(u.passkeyCount ?? 0) > 0 && u.email !== authSession.get("fs_email") && (
-                                  <Button size="sm" type="button" onClick={() => setPasskeyTarget(u)}>
+                                  <Button size="sm" type="button" onClick={() => { setResetKind("passkeys"); setPasskeyTarget(u); }}>
                                     {t("admin.users.resetPasskeys")}
+                                  </Button>
+                                )}
+                                {u.oidcLinked && u.email !== authSession.get("fs_email") && (
+                                  <Button size="sm" type="button" onClick={() => { setResetKind("oidc"); setPasskeyTarget(u); }}>
+                                    {t("admin.users.resetSso")}
                                   </Button>
                                 )}
                                 <Button size="sm" variant="danger" type="button" onClick={() => setDeleteTarget(u)}>
@@ -865,18 +879,25 @@ export function AdminView({ section = "" }: AdminViewProps) {
               </form>
             </Modal>
 
-            {/* ── 패스키 모두 지우기 확인 모달 (서버가 관리자 PIN을 물음) ── */}
-            <Modal open={passkeyTarget !== null} onClose={closePasskeyReset} title={t("admin.resetPasskeys.title")} size="sm">
+            {/* ── 패스키·싱글 사인온 연결 지우기 확인 모달 (서버가 관리자 PIN을 물음) ── */}
+            <Modal
+              open={passkeyTarget !== null}
+              onClose={closePasskeyReset}
+              title={t(resetKind === "oidc" ? "admin.resetSso.title" : "admin.resetPasskeys.title")}
+              size="sm"
+            >
               <form onSubmit={handlePasskeyResetSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
                 <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
                   <strong style={{ color: "var(--text)" }}>{passkeyTarget?.email}</strong><br />
-                  {t("admin.resetPasskeys.desc", { n: passkeyTarget?.passkeyCount ?? 0 })}
+                  {resetKind === "oidc"
+                    ? t("admin.resetSso.desc")
+                    : t("admin.resetPasskeys.desc", { n: passkeyTarget?.passkeyCount ?? 0 })}
                 </p>
                 {passkeyError && <p className="admin-pin-error" role="alert">{passkeyError}</p>}
                 <div className="admin-modal-actions">
                   <Button size="sm" type="button" onClick={closePasskeyReset}>{t("admin.cancel")}</Button>
                   <Button size="sm" variant="danger" type="submit" disabled={passkeySubmitting} loading={passkeySubmitting}>
-                    {t("admin.resetPasskeys.submit")}
+                    {t(resetKind === "oidc" ? "admin.resetSso.submit" : "admin.resetPasskeys.submit")}
                   </Button>
                 </div>
               </form>

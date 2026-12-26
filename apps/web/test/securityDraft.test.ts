@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeDraft, passkeysLost, samePolicy, type AuthPolicy } from "../src/lib/securityDraft";
+import { mergeDraft, passkeysLost, sameOidcProvider, samePolicy, type AuthPolicy } from "../src/lib/securityDraft";
 
 // 보안 탭: "내 2단계 인증 등록"을 마친 뒤에도 저장하지 않은 바뀐 값이 남는다 (F5 후속)
 
-const SAVED: AuthPolicy = { passwordLogin: true, passkeyLogin: false, registration: false, requireMfa: false, passkeyRpId: "", passkeyOrigins: [] };
+const SAVED: AuthPolicy = { passwordLogin: true, passkeyLogin: false, registration: false, requireMfa: false, passkeyRpId: "", passkeyOrigins: [], oidcLogin: false, oidcTrustMfa: false, oidcDisplayName: "", oidcIssuer: "", oidcDiscoveryUrl: "", oidcClientId: "" };
 
 describe("보안 탭 초안 유지", () => {
   it("고친 칸은 다시 읽어도 그대로", () => {
@@ -36,5 +36,14 @@ describe("보안 탭 초안 유지", () => {
     expect(passkeysLost(counts, home, { rpId: "new.test", origins: [] })).toBe(2);
     expect(passkeysLost(counts, home, { rpId: "", origins: [] })).toBe(0);
     expect(passkeysLost(counts, { rpId: "", origins: [] }, home)).toBe(5);
+  });
+
+  it("싱글 사인온 칸: 고친 것만 남고, 표시 이름만 바꾼 것은 같은 공급자", () => {
+    const now: AuthPolicy = { ...SAVED, oidcLogin: true, oidcDisplayName: "Google", oidcIssuer: "https://a.test", oidcClientId: "x" };
+    expect(mergeDraft(SAVED, { ...SAVED, oidcClientId: "mine" }, now)).toEqual({ ...now, oidcClientId: "mine" });
+    expect(samePolicy(now, { ...now, oidcIssuer: "https://a.test " })).toBe(true);
+    expect(samePolicy(now, { ...now, oidcTrustMfa: true })).toBe(false);
+    expect(sameOidcProvider(now, { ...now, oidcDisplayName: "회사" })).toBe(true);
+    expect(sameOidcProvider(now, { ...now, oidcClientId: "y" })).toBe(false);
   });
 });

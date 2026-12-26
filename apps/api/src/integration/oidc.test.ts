@@ -722,29 +722,68 @@ describe('잠김 방지', () => {
   });
 });
 
-describe('SQLite', () => {
-  it('SQLite 설치에서도 가입·저절로 연결·해제가 된다', async () => {
-    await s.close();
-    const real = defaultRuntimeDeps();
-    s = await h.start({
-      openSetupDb: real.openSetupDb,
-      connectDb: async (): Promise<DbProvider> => {
-        const { SqliteProvider } = await import('@fieldstack/core');
-        const db = new SqliteProvider({ connectionString: getSettings().sqlitePath.value });
+const TEST_POSTGRES_URL = process.env['TEST_POSTGRES_URL'];
+
+describe('SQLite·실제 PostgreSQL에서도 같은 흐름 (싱글 사인온)', () => {
+  it.each(['sqlite', 'postgres'] as const)('%s: 마이그레이션·가입·저절로 연결·잠김 방지·해제', async (kind) => {
+    if (kind === 'postgres' && !TEST_POSTGRES_URL) return; // TEST_POSTGRES_URL이 있을 때만 (실제 서버)
+    const core = await import('@fieldstack/core');
+    let pgAdmin: InstanceType<typeof core.PostgresProvider> | null = null;
+    const pgName = `fs_oidc_${Date.now().toString(36)}`;
+    let pgUrl = '';
+    if (kind === 'postgres') {
+      pgAdmin = new core.PostgresProvider({ connectionString: TEST_POSTGRES_URL! });
+      await pgAdmin.connect();
+      await pgAdmin.query(`CREATE DATABASE ${pgName}`);
+      const u = new URL(TEST_POSTGRES_URL!);
+      u.pathname = `/${pgName}`;
+      pgUrl = u.toString();
+    }
+    try {
+      const connect = async (): Promise<DbProvider> => {
+        const db: DbProvider =
+          kind === 'sqlite'
+            ? new core.SqliteProvider({ connectionString: getSettings().sqlitePath.value })
+            : new core.PostgresProvider({ connectionString: pgUrl });
         await db.connect();
         return db;
-      },
-      releaseDb: async (db: DbProvider) => db.disconnect(),
-    });
-    const admin = await install({ provider: 'sqlite', sqlitePath: 'db/fieldstack.db' });
-    expect((await policy(admin, { ...providerForm(), registration: true })).status).toBe(200);
-    expect((await sso(ALICE)).status).toBe(200);
-    expect((await sso(ALICE)).status).toBe(200);
-    await setVerified(ADMIN.email, true);
-    expect((await sso(adminClaims)).body.data).toMatchObject({ isAdmin: true });
-    expect((await policy(admin, { passwordLogin: false })).status).toBe(200);
-    expect((await policy(admin, { passwordLogin: true })).status).toBe(200);
-    const grant = await identity(admin, { password: ADMIN.password });
-    expect((await call('DELETE', '/auth/oidc', { token: admin, identity: grant })).status).toBe(200);
+      };
+      await s.close();
+      s = await h.start({
+        openSetupDb: kind === 'sqlite' ? defaultRuntimeDeps().openSetupDb : connect,
+        connectDb: connect,
+        releaseDb: async (db: DbProvider) => db.disconnect(),
+      });
+      const admin = await install(
+        kind === 'sqlite'
+          ? { provider: 'sqlite', sqlitePath: 'db/fieldstack.db' }
+          : { provider: 'postgres', url: pgUrl },
+      );
+      expect((await policy(admin, { ...providerForm(), registration: true })).status).toBe(200);
+      expect((await sso(ALICE)).status).toBe(200);
+      const alice = tokenOf(await sso(ALICE));
+      const mine = (await call('GET', '/auth/oidc', { token: alice })).body.data as {
+        linked: { createdAt: string; lastUsedAt: string };
+        confirmMethods: { password: boolean };
+      };
+      // 화면이 읽을 수 있는 날짜인지, 비밀번호가 없는 계정으로 적혔는지 (두 DB 모두)
+      for (const at of [mine.linked.createdAt, mine.linked.lastUsedAt])
+        expect(Math.abs(new Date(at).getTime() - Date.now())).toBeLessThan(60_000);
+      expect(mine.confirmMethods.password).toBe(false);
+
+      await setVerified(ADMIN.email, true);
+      expect((await sso(adminClaims)).body.data).toMatchObject({ isAdmin: true });
+      expect((await policy(admin, { passwordLogin: false })).status).toBe(200);
+      expect((await policy(admin, { oidcLogin: false })).body).toMatchObject({ code: 'LAST_LOGIN_METHOD' });
+      expect((await policy(admin, { passwordLogin: true })).status).toBe(200);
+      const grant = await identity(admin, { password: ADMIN.password });
+      expect((await call('DELETE', '/auth/oidc', { token: admin, identity: grant })).status).toBe(200);
+    } finally {
+      await s.close().catch(() => undefined);
+      if (pgAdmin) {
+        await pgAdmin.query(`DROP DATABASE IF EXISTS ${pgName} WITH (FORCE)`);
+        await pgAdmin.disconnect();
+      }
+    }
   }, 60_000);
 });

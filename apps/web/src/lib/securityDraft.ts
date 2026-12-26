@@ -13,7 +13,26 @@ export interface AuthPolicy {
   passkeyRpId: string;
   /** 허용된 오리진 (초안에서는 입력 칸의 줄 그대로 — 빈 줄·공백이 있을 수 있음) */
   passkeyOrigins: string[];
+  /** 싱글 사인온 (5부 F5 ③). 클라이언트 시크릿은 서버가 돌려주지 않으므로 초안에 없다 — 새로 적은 값만 따로 보낸다 */
+  oidcLogin: boolean;
+  /** 싱글 사인온으로 로그인하면 2단계 인증까지 마친 것으로 볼지 */
+  oidcTrustMfa: boolean;
+  oidcDisplayName: string;
+  oidcIssuer: string;
+  oidcDiscoveryUrl: string;
+  oidcClientId: string;
 }
+
+const SWITCHES = [
+  "passwordLogin",
+  "passkeyLogin",
+  "registration",
+  "requireMfa",
+  "oidcLogin",
+  "oidcTrustMfa",
+] as const;
+const PROVIDER = ["oidcIssuer", "oidcDiscoveryUrl", "oidcClientId"] as const;
+const TEXTS = ["passkeyRpId", "oidcDisplayName", ...PROVIDER] as const;
 
 /** 오리진 줄을 비교할 모양으로 (공백·빈 줄 빼기) */
 const lines = (origins: string[]): string => origins.map((o) => o.trim()).filter(Boolean).join("\n");
@@ -26,12 +45,15 @@ export function samePasskeySite(a: AuthPolicy, b: AuthPolicy): boolean {
 
 export function samePolicy(a: AuthPolicy, b: AuthPolicy): boolean {
   return (
-    a.passwordLogin === b.passwordLogin &&
-    a.passkeyLogin === b.passkeyLogin &&
-    a.registration === b.registration &&
-    a.requireMfa === b.requireMfa &&
+    SWITCHES.every((k) => a[k] === b[k]) &&
+    TEXTS.every((k) => a[k].trim() === b[k].trim()) &&
     samePasskeySite(a, b)
   );
+}
+
+/** 어느 공급자의 어느 앱인지가 그대로인지 (표시 이름은 빼고) */
+export function sameOidcProvider(a: AuthPolicy, b: AuthPolicy): boolean {
+  return PROVIDER.every((k) => a[k].trim() === b[k].trim());
 }
 
 /** 주소 규칙을 바꾸면 쓸 수 없게 되는 패스키 수 */
@@ -46,12 +68,9 @@ export function passkeysLost(counts: { rpId: string; count: number }[], before: 
  * 고치지 않은 칸은 새로 읽은 저장값을 따른다.
  */
 export function mergeDraft(savedBefore: AuthPolicy, draft: AuthPolicy, savedNow: AuthPolicy): AuthPolicy {
-  return {
-    passwordLogin: draft.passwordLogin !== savedBefore.passwordLogin ? draft.passwordLogin : savedNow.passwordLogin,
-    passkeyLogin: draft.passkeyLogin !== savedBefore.passkeyLogin ? draft.passkeyLogin : savedNow.passkeyLogin,
-    registration: draft.registration !== savedBefore.registration ? draft.registration : savedNow.registration,
-    requireMfa: draft.requireMfa !== savedBefore.requireMfa ? draft.requireMfa : savedNow.requireMfa,
-    passkeyRpId: draft.passkeyRpId !== savedBefore.passkeyRpId ? draft.passkeyRpId : savedNow.passkeyRpId,
-    passkeyOrigins: sameOrigins(draft.passkeyOrigins, savedBefore.passkeyOrigins) ? savedNow.passkeyOrigins : draft.passkeyOrigins,
-  };
+  const merged = { ...savedNow };
+  for (const k of SWITCHES) if (draft[k] !== savedBefore[k]) merged[k] = draft[k];
+  for (const k of TEXTS) if (draft[k] !== savedBefore[k]) merged[k] = draft[k];
+  if (!sameOrigins(draft.passkeyOrigins, savedBefore.passkeyOrigins)) merged.passkeyOrigins = draft.passkeyOrigins;
+  return merged;
 }

@@ -57,7 +57,8 @@
       "attemptsWarning": "Sign-in attempt {{n}}/{{max}} — the account is locked for a while if you go over.",
       "serverError": "Failed to connect to server. Please try again later.",
       "passwordLoginDisabled": "Password sign-in is turned off. Please contact your administrator.",
-      "passkeyRequired": "This account needs two-step verification, so a password alone isn't enough. Sign in with your passkey (registered at: {{hosts}})."
+      "passkeyRequired": "This account needs two-step verification, so a password alone isn't enough. Sign in with your passkey (registered at: {{hosts}}).",
+      "ssoRequired": "This account needs two-step verification, so a password alone isn't enough. Sign in with single sign-on."
     },
     "noAccount": "Don't have an account?",
     "signUpLink": "Sign up"
@@ -385,11 +386,13 @@
       "passkey": "Confirm with an existing passkey",
       "passwordLabel": "Confirm it's you — current password",
       "totpLabel": "Confirm it's you — 6-digit authenticator code",
-      "why": "This keeps someone else at an open screen from changing your passkeys (not asked again for 5 minutes).",
+      "why": "This keeps someone else at an open screen from changing how you sign in (not asked again for 5 minutes).",
       "passkeyHint": "You'll first confirm it's you with a passkey you already added.",
       "failed": "Could not confirm it's you. Please check and try again.",
       "again": "The confirmation has expired. Please confirm again.",
-      "noMethod": "There's no way to confirm it's you at this address. Open the address where you added your passkey."
+      "noMethod": "There's no way to confirm it's you at this address. Open the address where you added your passkey.",
+      "oidc": "Confirm with single sign-on",
+      "oidcHint": "You'll go to the single sign-on page and come back, then continue what you were doing."
     },
     "block": {
       "insecure": "Passkeys don't work here because this address isn't encrypted (http). Open an https address, or localhost on the server itself.",
@@ -416,6 +419,44 @@
       "deviceUnfit": "This device or security key can't be used. Use one with a fingerprint, face or PIN set up.",
       "cancelled": "Cancelled or timed out. You also see this when there's no matching passkey for this address.",
       "device": "The device couldn't complete the passkey request. Please try again."
+    }
+  },
+  "sso": {
+    "title": "Single sign-on",
+    "desc": "Link {{name}} to sign in to this account with it.",
+    "signInWith": "Sign in with {{name}}",
+    "signUpWith": "Sign up with {{name}}",
+    "inviteEmail": "This invite link only works with the account {{email}}.",
+    "finishing": "Finishing sign-in…",
+    "link": "Link {{name}}",
+    "linkSubmit": "Confirm and continue",
+    "linkDesc": "After confirming it's you, you'll go to the {{name}} sign-in page and come back. Its email can differ from this account's.",
+    "linked": "Single sign-on account linked.",
+    "linkedAt": "Linked {{date}}",
+    "unlink": "Unlink",
+    "unlinkDesc": "After unlinking, {{name}} can't be used to sign in to this account. You can link it again at any time.",
+    "unlinked": "Single sign-on account unlinked.",
+    "confirmed": "Confirmed it's you. Continue what you were doing within 5 minutes.",
+    "disabledNote": "An admin turned single sign-on off, so you can't sign in with this account right now.",
+    "block": {
+      "otherAddress": "Single sign-on doesn't work at this address. Open the address your admin set."
+    },
+    "errors": {
+      "load": "Could not load single sign-on details.",
+      "server": "Could not reach the server. Please try again later.",
+      "disabled": "Single sign-on is off.",
+      "unreachable": "Could not reach the single sign-on provider. Try again later or sign in another way.",
+      "expired": "This took too long, or it wasn't started in this browser. Please try again.",
+      "cancelled": "Single sign-on was cancelled.",
+      "failed": "Could not verify the single sign-on provider's response. Try again, and tell your admin if it keeps happening.",
+      "emailRequired": "The provider didn't share an email, so an account can't be created. Check that your provider account has one.",
+      "accountExists": "An account with this email already exists. Sign in to it, then link single sign-on in personal settings.",
+      "notRegistered": "You don't have an account on this server. Sign-up is off, so ask an admin for an invite link.",
+      "linkTaken": "This single sign-on account is already linked to another user.",
+      "alreadyLinked": "Already linked. To switch accounts, unlink the current one first.",
+      "confirmMismatch": "That isn't the single sign-on account linked to your account.",
+      "lastOwnMethod": "Single sign-on is this account's only sign-in method, so it can't be unlinked. First add a passkey, or ask an admin for a password setup token and set a password.",
+      "passkeyRequired": "This account needs two-step verification. Sign in with your passkey (added at: {{hosts}})."
     }
   },
   "adminSecurity": {
@@ -481,7 +522,51 @@
     "revert": "Revert",
     "save": "Save",
     "pinNote": "Saving asks for the admin PIN (not again within 5 minutes of a correct PIN).",
-    "ok": "OK"
+    "ok": "OK",
+    "oidc": {
+      "title": "Single sign-on (OIDC)",
+      "login": "Sign in with single sign-on",
+      "loginDesc": "Sign in with an account people already have, such as Google, Authentik or Keycloak. First-time visitors get a new account only when sign-up is on or they have an invite link.",
+      "displayName": "Display name",
+      "displayNameHelp": "Shown on the sign-in page as \"Sign in with <display name>\".",
+      "issuer": "Issuer URL",
+      "issuerHelp": "The address your provider's settings call Issuer.",
+      "discoveryUrl": "Discovery URL (optional)",
+      "discoveryUrlHelp": "If empty, /.well-known/openid-configuration is added to the issuer URL.",
+      "clientId": "Client ID",
+      "clientIdHelp": "You get this when you register this app with your provider.",
+      "clientSecret": "Client secret",
+      "secretHelp": "Stored encrypted and never shown again after saving.",
+      "secretSaved": "Saved",
+      "secretKeep": "A secret is saved. Enter a new one only to change it.",
+      "secretUnreadable": "The saved secret can't be decrypted (the encryption key changed, for example after restoring another server's backup). Please enter it again.",
+      "redirectTitle": "Redirect URI",
+      "redirectDesc": "Register exactly this address with your provider. It uses \"Allowed origins\" above if set, otherwise the server settings or the address you opened.",
+      "copyUri": "Copy {{uri}}",
+      "proven": "Sign-in has worked with the current settings. Active users linked: {{count}}.",
+      "notProven": "Nobody has signed in with the current settings yet. Link your own account in personal settings to check them.",
+      "needsAdmin": "Password sign-in can be turned off only when at least one admin has linked single sign-on. Turn it on and save, then link it in personal settings.",
+      "usersWithout": "{{count}} active user(s) can't use any of the remaining methods. With password sign-in off, they can't sign in.",
+      "clear": "Clear provider settings",
+      "trustMfa": "Count single sign-on as two-step verification",
+      "trustMfaDesc": "When on, people who come in through single sign-on aren't asked for an authenticator code and meet the two-step verification requirement. Turn this on only if your provider enforces two-step verification (off by default).",
+      "selfDone": "Your account is linked to single sign-on (counts as two-step verification).",
+      "issue": {
+        "required": "Enter a value.",
+        "invalid": "This value isn't valid.",
+        "insecure": "Must be an https address (http only for localhost on this server).",
+        "not_discovery": "The address must contain /.well-known/."
+      },
+      "invalid": "Check the single sign-on provider settings.",
+      "discovery": {
+        "unreachable": "Not saved: could not reach the provider. Check the address and the server's internet connection.",
+        "not_found": "Not saved: there are no provider settings (discovery) at that address. Check the issuer URL or discovery URL.",
+        "not_oidc": "Not saved: the response at that address isn't an OIDC configuration.",
+        "issuer_mismatch": "Not saved: the provider's issuer ({{found}}) differs from what you entered. Change the issuer URL to that value."
+      },
+      "providerLockout": "Single sign-on is the only sign-in method, so its provider settings can't be changed. Turn password sign-in on first, have an admin sign in once with the new settings, then turn it off again.",
+      "siteLockout": "Single sign-on is the only sign-in method, and this change would stop it from working at the address you have open. Add this address to the allowed origins or turn password sign-in on first."
+    }
   },
   "passwordMatch": {
     "match": "Match",
@@ -765,7 +850,10 @@
       "roleUser": "User",
       "removeAdmin": "Remove admin",
       "makeAdmin": "Make admin",
-      "reissue": "Reissue token"
+      "reissue": "Reissue token",
+      "sso": "SSO",
+      "ssoTitle": "Linked to a single sign-on account",
+      "resetSso": "Unlink SSO"
     },
     "inviteLinks": {
       "help": "People with the link choose their own email, name and password (or passkey). It works even when sign-up is off, and they always join as regular users.",
@@ -903,6 +991,11 @@
       "submit": "Change PIN",
       "mismatch": "The new PINs don't match.",
       "changeFailed": "Could not change the PIN."
+    },
+    "resetSso": {
+      "title": "Remove single sign-on link",
+      "desc": "Removes this user's single sign-on link and signs them out on every device. Users with no other sign-in method will need a password setup token to get back in. It asks for the admin PIN.",
+      "submit": "Remove link"
     }
   },
   "adminStatus": {

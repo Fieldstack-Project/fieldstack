@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Alert, Button, FormField, Modal, Select, Switch } from "@fieldstack/controls";
 
 import { PasskeySection } from "../components/PasskeySection";
+import { SsoSection } from "../components/SsoSection";
 import { apiFetch } from "../lib/apiFetch";
 import {
   CURRENCY_CODES,
@@ -12,6 +13,7 @@ import {
   type CurrencyCode,
   type Language,
 } from "../lib/displayPrefs";
+import type { SsoNotice } from "../lib/sso";
 import {
   savePrefs,
   timezoneOptions,
@@ -37,6 +39,8 @@ interface SettingsViewProps {
   onSaved: (next: ServerPrefs) => void;
   /** 비밀번호 바꾸기 화면으로 (#change-password) */
   onChangePassword?: () => void;
+  /** 싱글 사인온에 갔다 온 결과 (연결됨·본인 확인됨·실패한 이유) */
+  ssoNotice?: SsoNotice | null;
 }
 
 interface UserModule {
@@ -77,7 +81,7 @@ function draftFrom(p: ServerPrefs): Draft {
 
 const PREVIEW_AT = new Date("2026-12-23T05:07:00.000Z");
 
-export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, onClose, onSaved, onChangePassword }: SettingsViewProps) {
+export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, onClose, onSaved, onChangePassword, ssoNotice = null }: SettingsViewProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const initial = useMemo(() => draftFrom(prefs), [prefs]);
@@ -325,6 +329,7 @@ export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, on
       )}
 
       {tab === "general" && <PasskeySection />}
+      {tab === "general" && <SsoSection notice={ssoNotice} />}
 
       {tab === "notifications" && (
         <section className="settings-section" aria-labelledby="settings-notify">

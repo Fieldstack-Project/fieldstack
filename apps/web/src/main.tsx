@@ -11,8 +11,10 @@ import {
   setSessionExpiredHandler,
 } from "./lib/apiFetch";
 import { clearDisplayPrefsCache, setDisplayPrefs } from "./lib/displayPrefs";
+import { setIdentityGrant } from "./lib/identityGrant";
 import type { PasskeySession } from "./lib/passkeys";
 import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
+import { finishSso, takeSsoReturn, type SsoNotice } from "./lib/sso";
 import { detectLanguage, fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
 
 // i18n 초기화 — 다른 import보다 먼저 로드되어야 함
@@ -96,6 +98,9 @@ applyTheme(loadTheme());
 // 모듈 첫 진입 시 영어 -> 한국어로 늦게 바뀌는 깜빡임을 줄인다.
 registerModuleLocales();
 
+// 싱글 사인온 공급자에서 돌아왔으면(#sso/<번호>) 번호를 꺼내고 주소 칸을 바로 바꾼다 (방문 기록에 남지 않게)
+const ssoReturn = takeSsoReturn();
+
 // ─── Storage Keys ─────────────────────────────────────────────
 // 로그인 하나에 딸린 값. 어디에 둘지("로그인 상태 유지")는 authSession이 정한다.
 const SS = {
@@ -158,6 +163,10 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
   const [pendingChallengeId, setPendingChallengeId] = useState<string | null>(null);
   const [pendingRemember, setPendingRemember] = useState(false);
   const [otpApiError, setOtpApiError] = useState<string | null>(null);
+  // 싱글 사인온에서 돌아와 결과를 받는 중 / 로그인하지 못한 이유 / 개인 설정에 보여 줄 결과
+  const [ssoFinishing, setSsoFinishing] = useState(ssoReturn !== null);
+  const [ssoError, setSsoError] = useState<string | null>(null);
+  const [ssoNotice, setSsoNotice] = useState<SsoNotice | null>(null);
 
   // 로그인 실패 상태
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -417,6 +426,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
     needsMfaSetup = false,
   ) => {
     setLoginError(null);
+    setSsoError(null);
     setLoginAttempts(0);
     setLoginLockedUntil(null);
     setSessionExpired(false);
@@ -500,6 +510,11 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         setLoginError(t('login.errors.passkeyRequired', { hosts: (json.hosts ?? []).join(", ") }));
         return false;
       }
+      if (json.code === "OIDC_REQUIRED") {
+        // 위와 같지만 2단계 인증이 (관리자가 인정한) 싱글 사인온뿐인 계정
+        setLoginError(t('login.errors.ssoRequired'));
+        return false;
+      }
       if (!res.ok || !json.success) {
         setLoginAttempts(loginAttempts + 1);
         setLoginError(t('login.errors.invalidCredentials'));
@@ -532,6 +547,47 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
     authSession.start(session.tokens, remember);
     handleLoginSuccess(session.email, session.isAdmin, session.isTempPassword);
   };
+
+  // 싱글 사인온에서 돌아왔을 때 — 앱을 연 뒤 한 번만
+  useEffect(() => {
+    if (ssoReturn === null) return;
+    void (async () => {
+      // 로그인한 채 시작한 일(연결·본인 확인)이면, 갔다 오는 사이에 지난 접근 토큰을 먼저 새로 받는다
+      if (isAuthenticated) await apiFetch("/auth/me").catch(() => undefined);
+      const result = await finishSso(t, isAuthenticated ? apiFetch : fetch, ssoReturn);
+      setSsoFinishing(false);
+      /** 개인 설정(2단계 인증 등록 중이면 그 화면)에 결과를 보여 준다 */
+      const backToSettings = (next: SsoNotice) => {
+        setSsoNotice(next);
+        openSettings();
+      };
+      if (!result.ok) {
+        if (isAuthenticated) backToSettings({ ok: false, text: result.error });
+        else setSsoError(result.error);
+        return;
+      }
+      const data = result.value;
+      switch (data.type) {
+        case "session":
+          authSession.start(data.tokens, data.remember);
+          handleLoginSuccess(data.email, data.isAdmin, data.isTempPassword, data.mfaSetupRequired);
+          break;
+        case "totp_required":
+          setPendingOtpEmail(data.email);
+          setPendingChallengeId(data.challengeId);
+          setPendingRemember(data.remember);
+          break;
+        case "linked":
+          backToSettings({ ok: true, text: t("sso.linked") });
+          break;
+        case "confirmed":
+          setIdentityGrant({ token: data.token, expiresAt: data.expiresAt });
+          backToSettings({ ok: true, text: t("sso.confirmed") });
+          break;
+      }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const onPasswordChanged = (revokedSessions: number) => {
     setMustChangePassword(false);
@@ -609,6 +665,8 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
     setCurrentUser(null);
     setDisplayName(null);
     clearAdminPinGrant();
+    setIdentityGrant(null);
+    setSsoNotice(null);
     pinPrompt?.resolve(false);
     setPinPrompt(null);
     setMfaSetupRequired(false);
@@ -640,6 +698,17 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
     </div>
   ) : null;
 
+  if (ssoFinishing) {
+    return (
+      <main className="auth-shell" aria-busy="true">
+        <p role="status">
+          <span className="setup-spinner" style={{ width: 24, height: 24, borderWidth: 3 }} aria-hidden="true" />{" "}
+          {t("sso.finishing")}
+        </p>
+      </main>
+    );
+  }
+
   // Login page (no shell) — OTP step도 이 안에서 처리
   if (effectiveRoute === "login" || effectiveRoute === "invite") {
     return (
@@ -660,6 +729,8 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
             onLeaveInvite={() => navigate("login")}
             onSignedUp={performLogin}
             onPasskeySignedIn={onPasskeySignedIn}
+            ssoError={ssoError}
+            ssoReturnTo={redirectAfterLogin ? `#${redirectAfterLogin}` : "#login"}
           />
         </section>
       </main>
@@ -683,8 +754,10 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
   if (mfaSetupRequired) {
     return (
       <TotpSetupRequiredView
+        ssoNotice={ssoNotice}
         onDone={() => {
           markMfaSetupRequired(false);
+          setIsSettingsOpen(false);
           setNotice(t("app.notice.totpEnrolled"));
           if (mustChangePassword) navigate("change-password");
         }}
@@ -757,7 +830,11 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
             prefs={prefs ?? { language: "ko", timezone: null, currency: null, theme, startupRoute, saved: false }}
             initialTab={settingsTab}
             onPreviewTheme={handleThemeChange}
-            onClose={() => setIsSettingsOpen(false)}
+            ssoNotice={ssoNotice}
+            onClose={() => {
+              setIsSettingsOpen(false);
+              setSsoNotice(null);
+            }}
             onChangePassword={() => {
               setIsSettingsOpen(false);
               navigate("change-password");

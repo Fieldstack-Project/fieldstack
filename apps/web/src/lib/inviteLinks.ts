@@ -1,4 +1,5 @@
 import type { AddressIssue } from './passkeys';
+import type { SsoInfo } from './sso';
 
 // 초대 링크 — 관리 화면(만들기·목록)과 가입 화면이 함께 쓰는 모양과 계산.
 
@@ -24,6 +25,8 @@ export interface InviteInfo {
   passwordLogin: boolean;
   passkeyLogin: boolean;
   passkeyIssue: AddressIssue | null;
+  /** 싱글 사인온으로도 가입할 수 있으면 그 단추 */
+  oidc?: SsoInfo | null;
 }
 
 /** 관리자에게 보여 줄 링크: 서버가 공개 주소를 알면 그 주소, 모르면 지금 연 주소 */

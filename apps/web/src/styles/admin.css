@@ -1295,6 +1295,17 @@ details.admin-status-card > summary {
   white-space: pre-line;
 }
 
+/* 설명이 길어도 켜기·끄기는 오른쪽에 */
+.admin-security-row > .admin-reset-zone-info {
+  flex: 1 1 240px;
+}
+
+.admin-oidc-uri {
+  min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .admin-security-actions {
   display: flex;
   align-items: center;

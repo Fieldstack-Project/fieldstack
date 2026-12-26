@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Alert, Button, Input } from '@fieldstack/controls';
@@ -12,7 +12,7 @@ import {
   type PasskeyItem,
   type PasskeyOverview,
 } from '../lib/passkeys';
-import { PasskeyForm, type IdentityGrant } from './PasskeyForm';
+import { PasskeyForm } from './PasskeyForm';
 
 import '../styles/passkeys.css';
 
@@ -27,7 +27,7 @@ export function PasskeySection() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [editing, setEditing] = useState<Editing>(null);
   const [notice, setNotice] = useState('');
-  const grant = useRef<IdentityGrant | null>(null);
+
 
   const load = useCallback(async () => {
     try {
@@ -119,7 +119,6 @@ export function PasskeySection() {
                 <PasskeyForm
                   target={item}
                   methods={overview.confirmMethods}
-                  grant={grant}
                   onDone={() => done(t('passkeys.delete.done'))}
                   onCancel={() => edit(null)}
                 />
@@ -137,7 +136,6 @@ export function PasskeySection() {
       {editing?.kind === 'add' ? (
         <PasskeyForm
           methods={overview.confirmMethods}
-          grant={grant}
           onDone={() => done(t('passkeys.add.done'))}
           onCancel={() => edit(null)}
         />

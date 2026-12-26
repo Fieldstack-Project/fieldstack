@@ -4,6 +4,7 @@ import { useTranslation, Trans } from 'react-i18next';
 import { Alert, Button, Checkbox, FormField, Input, OtpInput } from '@fieldstack/controls';
 
 import { InviteSignup, SignupForm } from '../components/SignupForm';
+import { SsoButton } from '../components/SsoButton';
 import {
   assertPasskey,
   originQuery,
@@ -12,6 +13,7 @@ import {
   type AddressIssue,
   type PasskeySession,
 } from '../lib/passkeys';
+import type { SsoInfo } from '../lib/sso';
 
 const MAX_OTP_ATTEMPTS = 5;
 const RESEND_COOLDOWN_SEC = 30;
@@ -35,6 +37,10 @@ interface LoginViewProps {
   /** 가입이 끝나면 같은 이메일·비밀번호로 로그인. 로그인까지 되면 true */
   onSignedUp: (email: string, password: string) => Promise<boolean>;
   onPasskeySignedIn: (session: PasskeySession, remember?: boolean) => void;
+  /** 싱글 사인온에서 돌아왔지만 로그인하지 못한 이유 */
+  ssoError: string | null;
+  /** 싱글 사인온에서 돌아온 뒤 열 화면 (해시) */
+  ssoReturnTo: string;
 }
 
 /** GET /auth/methods — 로그인 화면이 보여 줄 것 (로그인 전에도 읽을 수 있음) */
@@ -43,6 +49,8 @@ interface AuthMethods {
   /** 예전 서버는 주지 않음 */
   passkeyLogin?: boolean;
   passkeyIssue?: AddressIssue | null;
+  /** 싱글 사인온 단추. 꺼져 있으면 null */
+  oidc?: SsoInfo | null;
   registration: boolean;
   emailVerification: boolean;
 }
@@ -62,6 +70,8 @@ export function LoginView({
   onLeaveInvite,
   onSignedUp,
   onPasskeySignedIn,
+  ssoError,
+  ssoReturnTo,
 }: LoginViewProps) {
   const { t } = useTranslation();
   const [remember, setRemember] = useState(false);
@@ -201,6 +211,11 @@ export function LoginView({
                 {t('login.errors.tooManyAttempts')}
               </Alert>
             )}
+            {ssoError && (
+              <Alert variant="error" className="login-alert">
+                {ssoError}
+              </Alert>
+            )}
 
             {passwordLogin ? (
               <form className="stack login-form" onSubmit={(e) => onLogin(e, remember)} noValidate>
@@ -258,23 +273,22 @@ export function LoginView({
               sessionExpired && <p className="login-inline-warn" role="status">{t('login.errors.sessionExpired')}</p>
             )}
 
-            {methods?.passkeyLogin && (
+            {(methods?.passkeyLogin || methods?.oidc) && (
               <div className="login-passkey">
                 {passwordLogin && <p className="login-passkey-or" aria-hidden="true">{t('login.or')}</p>}
-                {passkeyProblem ? (
+                {/* 비밀번호 로그인이 꺼져 있으면 위의 폼이 없으므로 여기에 */}
+                {!passwordLogin && (
+                  <div className="login-row">
+                    <Checkbox
+                      checked={remember}
+                      onChange={(e) => setRemember(e.target.checked)}
+                      label={t('login.rememberMe')}
+                    />
+                  </div>
+                )}
+                {methods.passkeyLogin && (passkeyProblem ? (
                   <p className="login-passkey-hint">{passkeyBlockText(t, passkeyProblem)}</p>
                 ) : (
-                  <>
-                    {/* 비밀번호 로그인이 꺼져 있으면 위의 폼이 없으므로 여기에 */}
-                    {!passwordLogin && (
-                      <div className="login-row">
-                        <Checkbox
-                          checked={remember}
-                          onChange={(e) => setRemember(e.target.checked)}
-                          label={t('login.rememberMe')}
-                        />
-                      </div>
-                    )}
                     <Button
                       variant={passwordLogin ? undefined : 'primary'}
                       block
@@ -285,9 +299,16 @@ export function LoginView({
                     >
                       {t('login.passkeyButton')}
                     </Button>
-                  </>
-                )}
+                ))}
                 {passkeyError && <p className="login-inline-error" role="alert">{passkeyError}</p>}
+                {methods.oidc && (
+                  <SsoButton
+                    info={methods.oidc}
+                    body={{ remember }}
+                    returnTo={ssoReturnTo}
+                    primary={!passwordLogin && (!methods.passkeyLogin || passkeyProblem !== null)}
+                  />
+                )}
               </div>
             )}
 
@@ -300,7 +321,7 @@ export function LoginView({
               </p>
             )}
 
-            {/* 싱글 사인온(OIDC)이 생기면 패스키 단추 옆에 — /auth/methods가 켜져 있다고 할 때만 */}
+
           </div>
         ) : (
           <div className="login-panel-body">

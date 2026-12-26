@@ -30,6 +30,8 @@ export interface ConfirmMethods {
   password: boolean;
   totp: boolean;
   passkey: boolean;
+  /** 싱글 사인온으로 다시 로그인 */
+  oidc: boolean;
 }
 
 /** GET /auth/passkey */
@@ -41,7 +43,7 @@ export interface PasskeyOverview {
   confirmMethods: ConfirmMethods;
 }
 
-/** 패스키를 등록하거나 지우면 보안 탭이 다시 읽게 알린다 */
+/** 패스키를 등록·삭제하거나 싱글 사인온 연결을 해제하면 보안 탭이 다시 읽게 알린다 */
 export const PASSKEYS_CHANGED_EVENT = 'fs-passkeys-changed';
 
 /** 패스키로 로그인하거나 가입하면 서버가 주는 세션 */

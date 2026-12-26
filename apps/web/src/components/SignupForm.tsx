@@ -15,6 +15,7 @@ import {
 } from '../lib/passkeys';
 import { PasswordMatchHint } from './PasswordMatchHint';
 import { passwordProblemText, PasswordRuleList } from './PasswordRuleList';
+import { SsoButton } from './SsoButton';
 
 // 가입 화면 — 스스로 가입(보안 탭 "회원가입" 켬)과 초대 링크 가입이 함께 쓴다.
 // 메일 서버(SMTP)가 아직 없어 이메일 확인 없이 가입되고, 관리자가 이메일을 정한 초대만 "확인됨"이 된다.
@@ -130,6 +131,8 @@ export function SignupForm({ invite, onBack, onSignedUp, onPasskeySignedIn }: Si
   const passkeyReady = passkeyOn && !passkeyProblem;
   const [method, setMethod] = useState<'password' | 'passkey'>(passwordOn ? 'password' : 'passkey');
   const stuck = !passwordOn && !passkeyReady;
+  // 초대 링크: 공급자 화면에 갔다 와서 가입한다 (이메일·이름은 공급자가 알려 준 것을 씀)
+  const sso = invite?.oidc ?? null;
 
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const passwordOk = validatePassword(password).valid && confirm === password;
@@ -220,12 +223,25 @@ export function SignupForm({ invite, onBack, onSignedUp, onPasskeySignedIn }: Si
           {t('signup.done')}
         </Alert>
       )}
-      {stuck && passkeyProblem && (
+      {stuck && passkeyProblem && !sso && (
         <Alert variant="warning" className="login-alert">
           {t('signup.passkeyOnly')} {passkeyBlockText(t, passkeyProblem)}
         </Alert>
       )}
 
+      {invite && sso && (
+        <div className="login-passkey">
+          <SsoButton
+            info={sso}
+            body={{ inviteToken: invite.token }}
+            returnTo="#login"
+            signup
+            primary={stuck}
+          />
+          {invite.email && <p className="login-passkey-hint">{t('sso.inviteEmail', { email: invite.email })}</p>}
+          {!stuck && <p className="login-passkey-or" aria-hidden="true">{t('login.or')}</p>}
+        </div>
+      )}
       {stuck ? (
         <div className="login-form login-invite-back">
           <Button block type="button" onClick={onBack}>

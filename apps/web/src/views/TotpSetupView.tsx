@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Alert, Button, Modal, OtpInput } from "@fieldstack/controls";
 
-import { PasskeyForm, type IdentityGrant } from "../components/PasskeyForm";
+import { PasskeyForm } from "../components/PasskeyForm";
 import { apiFetch } from "../lib/apiFetch";
 import { originQuery, passkeyBlock, passkeyBlockText, type PasskeyOverview } from "../lib/passkeys";
+import type { SsoNotice } from "../lib/sso";
 
 import "../styles/change-password.css";
 import "../styles/totp-setup.css";
@@ -160,11 +161,18 @@ function TotpSetupInline({ onDone }: TotpSetupProps) {
  * 로그인 뒤 등록이 필요할 때 — 전체 화면. 등록하거나 로그아웃만 할 수 있다.
  * 패스키 로그인이 켜져 있으면 인증 앱(TOTP)과 패스키 가운데 고른다. 꺼져 있으면 바로 TOTP.
  */
-export function TotpSetupRequiredView({ onDone, onLogout }: TotpSetupProps & { onLogout: () => void }) {
+export function TotpSetupRequiredView({
+  onDone,
+  onLogout,
+  ssoNotice,
+}: TotpSetupProps & {
+  onLogout: () => void;
+  /** 패스키를 등록하려고 싱글 사인온으로 본인 확인을 하고 돌아왔으면 그 결과 */
+  ssoNotice: SsoNotice | null;
+}) {
   const { t } = useTranslation();
-  const [choice, setChoice] = useState<"totp" | "passkey" | null>(null);
+  const [choice, setChoice] = useState<"totp" | "passkey" | null>(ssoNotice ? "passkey" : null);
   const [passkeys, setPasskeys] = useState<PasskeyOverview | null>(null);
-  const grant = useRef<IdentityGrant | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,7 +213,14 @@ export function TotpSetupRequiredView({ onDone, onLogout }: TotpSetupProps & { o
         )}
         {choice === "totp" && <TotpSetupInline onDone={onDone} />}
         {choice === "passkey" && passkeys && (
-          <PasskeyForm methods={passkeys.confirmMethods} grant={grant} onDone={onDone} />
+          <>
+            {ssoNotice && (
+              <p className={ssoNotice.ok ? "passkey-done" : "passkey-error"} role={ssoNotice.ok ? "status" : "alert"}>
+                {ssoNotice.text}
+              </p>
+            )}
+            <PasskeyForm methods={passkeys.confirmMethods} onDone={onDone} />
+          </>
         )}
         <div className="totp-footer">
           {choice && passkeys && (
