@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveModulesDir } from '../modules-dir';
 import { findModuleTables } from '../setup/reset-tables';
+import { withoutRandomIds } from '../test-support/leak-check';
 import {
   ADMIN,
   createHarness,
@@ -73,7 +74,7 @@ describe('관리자 PIN 자릿수 (4~6자리)', () => {
 
     expect((await change('24680', '135791')).status).toBe(200);
     expect((await pinVerify('135791')).status).toBe(200);
-  }, 20_000); // bcrypt 비교가 여러 번이라 전체 실행 중에는 5초를 넘길 수 있음
+  });
 
   it('이미 정해 둔 4자리 PIN은 그대로 통하고, 다시 정하라고 하지 않는다', async () => {
     await install('4826');
@@ -196,7 +197,7 @@ describe('PIN 시도 제한', () => {
     vi.spyOn(console, 'error').mockImplementation(capture);
     for (let i = 0; i < 6; i++) await pinVerify('987654');
     await pinVerify('4826');
-    const all = lines.join('\n');
+    const all = withoutRandomIds(lines.join('\n'));
     expect(all).toContain('확인 실패');
     expect(all).toContain('잠금');
     expect(all).not.toContain('987654');

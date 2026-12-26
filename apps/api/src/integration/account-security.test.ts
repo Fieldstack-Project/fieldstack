@@ -4,6 +4,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 
 import { getSettings } from '../config/settings';
 import { defaultRuntimeDeps } from '../runtime';
+import { withoutRandomIds } from '../test-support/leak-check';
 import {
   ADMIN,
   createHarness,
@@ -273,7 +274,7 @@ describe('감사 로그 API (PGlite)', () => {
     expect(actionsRes.body.data).toMatchObject({ retentionDays: 365 });
 
     // 비밀값: 비밀번호·PIN·연동 키·터널 토큰·리프레시/access 토큰이 어느 칸에도 없다
-    const dump = JSON.stringify((await h.pg.query('SELECT * FROM audit_log')).rows);
+    const dump = withoutRandomIds(JSON.stringify((await h.pg.query('SELECT * FROM audit_log')).rows));
     for (const secret of [ADMIN.password, USER.password, ADMIN.pin, '9012', '0000', 'wrong-password', 'fake-integration-key-123', 'fake-tunnel-token-xyz', adminToken, memberToken]) {
       expect(dump.includes(secret), `감사 로그에 비밀값이 있음: ${secret.slice(0, 6)}…`).toBe(false);
     }

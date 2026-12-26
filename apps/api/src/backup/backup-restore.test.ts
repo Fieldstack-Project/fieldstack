@@ -64,6 +64,9 @@ async function startFakeS3(): Promise<FakeS3> {
       req.socket.destroy();
       return;
     }
+    // Node의 fetch는 HEAD 요청에 늘 "Connection: close"를 붙인다. 그대로 따르면 이 서버가 답하자마자 연결을 닫는데,
+    // Windows에서는 답을 다 읽기 전에 RST가 먼저 닿아 ECONNRESET이 난다 (바쁠수록 잦음). 닫는 것은 요청한 쪽에 맡긴다.
+    res.setHeader('Connection', 'keep-alive');
     const key = decodeURIComponent((req.url ?? '/').split('?')[0]!);
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
