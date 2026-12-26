@@ -56,6 +56,15 @@ export class TotpServiceImpl implements TotpService {
     return valid;
   }
 
+  /** 이미 등록한 사용자의 지금 코드가 맞는지 (로그인한 채로 본인 확인을 다시 할 때) */
+  public async verifyUserCode(userId: string, code: string): Promise<boolean> {
+    const [cred] = await this.db.query<{ secret: string }>(
+      'SELECT secret FROM totp_credentials WHERE user_id = $1 AND verified = TRUE',
+      [userId],
+    );
+    return cred ? authenticator.verify({ token: code, secret: cred.secret }) : false;
+  }
+
   public async createLoginChallenge(userId: string): Promise<TotpLoginChallenge> {
     const expiresAt = new Date(Date.now() + CHALLENGE_TTL_SECS * 1000).toISOString();
     type Row = { id: string };

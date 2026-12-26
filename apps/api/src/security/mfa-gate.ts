@@ -5,11 +5,12 @@ import type {
   UserAuthService,
 } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
-import type { AuthPolicyService } from './auth-policy';
+import type { AuthPolicy, AuthPolicyService } from './auth-policy';
+import type { PasskeyService } from './passkeys';
 
 // ── 2단계 인증 요구 (보안 탭, 5부 F5 ①) ─────────────────────────────
 //
-// 관리자가 "2단계 인증 요구"를 켜면, TOTP를 등록하지 않은 사용자는 로그인해도 등록·로그아웃 말고는 쓸 수 없다.
+// 관리자가 "2단계 인증 요구"를 켜면, TOTP도 패스키도 등록하지 않은 사용자는 로그인해도 등록·로그아웃 말고는 쓸 수 없다.
 // 화면이 등록 화면으로 보내는 것만으로는 API를 막지 못하므로 서버가 모든 로그인 요청 앞에서 확인한다.
 // 등록하면(확인 코드까지) 바로 풀린다. 끄면 다음 요청부터 풀린다 (설정은 몇 초 기억 — AuthPolicyService).
 
@@ -17,6 +18,11 @@ import type { AuthPolicyService } from './auth-policy';
 const ALLOWED = new Set([
   'POST /auth/totp/enroll',
   'POST /auth/totp/confirm',
+  'GET /auth/passkey',
+  'POST /auth/passkey/confirm/options',
+  'POST /auth/passkey/confirm',
+  'POST /auth/passkey/register/options',
+  'POST /auth/passkey/register/verify',
   'POST /auth/logout',
   'POST /auth/refresh',
   'GET /auth/me',
@@ -28,12 +34,31 @@ const ALLOWED = new Set([
 ]);
 
 export const MFA_SETUP_REQUIRED_ERROR =
-  '관리자가 2단계 인증을 필수로 정했습니다. 2단계 인증(TOTP)을 등록해야 앱을 쓸 수 있습니다.';
+  '관리자가 2단계 인증을 필수로 정했습니다. 2단계 인증(인증 앱이나 패스키)을 등록해야 앱을 쓸 수 있습니다.';
 
 export interface MfaGateDeps {
   jwtManager: JwtSessionManagerImpl;
   userAuth: UserAuthService;
   authPolicy: AuthPolicyService;
+  passkeys: PasskeyService;
+}
+
+/** 패스키로 2단계 인증을 채우는지: 패스키 로그인이 켜져 있고 쓸 수 있는 패스키가 있을 때만 */
+export async function hasPasskeyFactor(
+  deps: Pick<MfaGateDeps, 'passkeys'>,
+  policy: AuthPolicy,
+  userId: string,
+): Promise<boolean> {
+  return policy.passkeyLogin && (await deps.passkeys.hasUsable(userId));
+}
+
+/** 2단계 인증 요구를 채웠는지 — TOTP나 패스키 가운데 하나 */
+export async function hasSecondFactor(
+  deps: Pick<MfaGateDeps, 'passkeys' | 'userAuth'>,
+  policy: AuthPolicy,
+  userId: string,
+): Promise<boolean> {
+  return (await deps.userAuth.hasVerifiedTotp(userId)) || (await hasPasskeyFactor(deps, policy, userId));
 }
 
 export function createMfaGate(deps: MfaGateDeps): RequestHandler {
@@ -53,7 +78,7 @@ export function createMfaGate(deps: MfaGateDeps): RequestHandler {
       } catch {
         return true; // 끊긴·지난 토큰 — 라우트가 401로 답한다
       }
-      return deps.userAuth.hasVerifiedTotp(userId);
+      return hasSecondFactor(deps, policy, userId);
     })()
       .then((ok) => {
         if (ok) {

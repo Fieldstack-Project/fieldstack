@@ -33,6 +33,7 @@ export const CORE_TABLES = [
   'password_recovery_tokens',
   'totp_challenges',
   'totp_credentials',
+  'passkeys',
   'sessions',
   'whitelist_rules',
   'admin_pin',

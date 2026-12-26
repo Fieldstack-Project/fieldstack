@@ -9,12 +9,11 @@ import { checkAdminPin, findEasyNewPin, NewPinSchema, PinInputSchema } from '../
 import {
   AuthPolicyPatchSchema,
   describePolicyChange,
-  hasUsableLoginMethod,
-  LAST_LOGIN_METHOD_MESSAGE,
-  LAST_LOGIN_METHOD_MESSAGE_EN,
   loginMethods,
   MFA_SELF_REQUIRED_MESSAGE,
 } from '../security/auth-policy';
+import { sendLastLoginMethod } from '../security/login-guard';
+import { hasSecondFactor } from '../security/mfa-gate';
 import { PIN_TOKEN_HEADER, pinStepUp, requirePinStepUp, sendGrantHeaders } from '../security/pin-step-up';
 import { clearConfig, clearInstalled, getInstallState } from '../setup/mode';
 import { dropAllTables, PARTIAL_RESET_TABLES } from '../setup/reset-tables';
@@ -102,7 +101,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   const adminGuard = requireAdmin(services.jwtManager, services.userAuth);
   // 중요한 동작: 관리자 + PIN 확인(5분짜리 증표 또는 본문 pin). 들어갈 때는 PIN을 묻지 않는다 (결정 #2 바뀜 줄)
   const pinGuard = requirePinStepUp(services);
-  const { audit, pinGrants } = services;
+  const { audit, pinGrants, passkeys, loginGuard } = services;
 
   // ── 서버 설정 출처 ─────────────────────────────────────────
 
@@ -227,12 +226,21 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         }
       }
 
+      // 잠김 방지 — 비밀번호 로그인이 꺼져 있으면 패스키를 가진 활성 관리자가 남아 있어야 한다
+      const losesAdmin = isAdmin === false || isActive === false;
+      const change = losesAdmin ? { withoutUserId: targetId } : {};
+      if (losesAdmin && (await loginGuard.locksOut(change))) return sendLastLoginMethod(res);
+
       // 관리자 권한 바꾸기 → PIN 확인 (켜기·끄기만 하는 요청은 PIN 없이). 위 검사에 걸릴 요청에는 PIN을 묻지 않는다
       if (isAdmin !== undefined && !(await pinStepUp(services, req, res))) return;
 
       const target = await audit.userTarget(targetId);
+      const applied = await loginGuard.apply(change, async () => {
+        if (isActive !== undefined) await services.userAuth.setUserActive(targetId, isActive);
+        if (isAdmin !== undefined) await services.userAuth.setUserAdmin(targetId, isAdmin);
+      });
+      if (!applied) return sendLastLoginMethod(res);
       if (isActive !== undefined) {
-        await services.userAuth.setUserActive(targetId, isActive);
         // 비활성으로 바꾸면 그 사용자의 로그인(모든 기기)을 바로 끊는다.
         // 세션 확인·리프레시도 is_active를 보므로, 이 줄이 실패해도 비활성 계정은 통하지 않는다.
         const revoked = isActive ? 0 : await services.jwtManager.revokeUserSessions(targetId);
@@ -251,7 +259,6 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         }
       }
       if (isAdmin !== undefined) {
-        await services.userAuth.setUserAdmin(targetId, isAdmin);
         if (!isAdmin) pinGrants.revokeUser(targetId);
         await audit.recordFor(req, { action: 'admin.user.role', target, detail: isAdmin ? '관리자로' : '일반 사용자로' });
       }
@@ -279,6 +286,44 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       const { adminToken } = await services.userAuth.issueRecoveryToken(idParse.data);
       await audit.recordFor(req, { action: 'admin.user.invite', target: await audit.userTarget(idParse.data), detail: '30분 유효' });
       res.json({ success: true, data: { inviteToken: adminToken, adminToken, expiresInMinutes: 30 } });
+    } catch (err) {
+      res.status(500).json({ success: false, error: (err as Error).message });
+    }
+  });
+
+  /**
+   * DELETE /admin/users/:id/passkeys — 그 사용자의 패스키를 모두 지우고 로그인(모든 기기)도 끊는다 (PIN 확인).
+   * 기기를 잃어버렸거나, 2단계 인증이 패스키뿐인데 쓸 수 없게 된 사용자를 도울 때. 본인 것은 개인 설정에서 (본인 확인).
+   */
+  router.delete('/users/:id/passkeys', adminGuard, async (req, res) => {
+    const idParse = UuidParam.safeParse(req.params['id']);
+    if (!idParse.success) {
+      res.status(400).json({ success: false, error: 'Invalid user id' });
+      return;
+    }
+    const targetId = idParse.data;
+    try {
+      if (targetId === req.auth!.userId) {
+        res.status(400).json({ success: false, error: '본인 패스키는 개인 설정에서 지우세요.' });
+        return;
+      }
+      const change = { withoutUserId: targetId };
+      if (await loginGuard.locksOut(change)) return sendLastLoginMethod(res);
+      if (!(await pinStepUp(services, req, res))) return;
+
+      let removed = 0;
+      const applied = await loginGuard.apply(change, async () => {
+        removed = await passkeys.removeAll(targetId);
+      });
+      if (!applied) return sendLastLoginMethod(res);
+      const revoked = await services.jwtManager.revokeUserSessions(targetId);
+      pinGrants.revokeUser(targetId);
+      await audit.recordFor(req, {
+        action: 'admin.user.passkeys_reset',
+        target: await audit.userTarget(targetId),
+        detail: `패스키 ${removed}개 지움, 로그인 ${revoked}개 끊음`,
+      });
+      res.json({ success: true, data: { removed, revokedSessions: revoked } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }
@@ -319,10 +364,12 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         }
       }
 
+      const change = { withoutUserId: targetId };
+      if (await loginGuard.locksOut(change)) return sendLastLoginMethod(res);
       if (!(await pinStepUp(services, req, res))) return;
 
       const deletedTarget = await audit.userTarget(targetId);
-      await services.userAuth.deleteUser(targetId);
+      if (!(await loginGuard.apply(change, () => services.userAuth.deleteUser(targetId)))) return sendLastLoginMethod(res);
       pinGrants.revokeUser(targetId);
       await audit.recordFor(req, { action: 'admin.user.delete', target: deletedTarget });
       // 알림함·알림 설정도 함께 지운다 (user_id 에 FK 가 없어 저절로 안 지워짐)
@@ -527,12 +574,18 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
 
   const securityOverview = async (userId: string) => {
     const policy = await services.authPolicy.get();
+    const activeUsers = (await services.userAuth.listUsers()).filter((u) => u.isActive).length;
     return {
       policy,
-      methods: loginMethods(policy),
+      methods: loginMethods(policy, { adminsWithPasskey: await passkeys.countHolders({ adminsOnly: true }) }),
+      // 패스키를 쓸 주소를 PUBLIC_URL로 정해 두었으면 그 주소 (아니면 null — 여는 주소마다)
+      passkeyPublicOrigin: passkeys.publicOrigin,
+      selfPasskey: await passkeys.hasUsable(userId),
+      // 비밀번호 로그인을 끄면 들어올 수 없게 되는 활성 사용자 수
+      usersWithoutPasskey: activeUsers - (await passkeys.countHolders({ adminsOnly: false })),
       // 메일 보내기(SMTP)가 아직 없어 스스로 가입하면 메일 확인 없이 바로 만들어진다
       emailVerificationAvailable: false,
-      // 2단계 인증 요구를 켜려면 켜는 관리자 본인이 먼저 TOTP를 등록해야 한다
+      // 2단계 인증 요구를 켜려면 켜는 관리자 본인이 먼저 TOTP나 패스키를 등록해야 한다
       selfTotpEnabled: await services.userAuth.hasVerifiedTotp(userId),
       activeWhitelistRules: (await services.whitelist.listRules()).filter((r) => r.enabled).length,
     };
@@ -550,7 +603,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   /**
    * PUT /admin/security — 보안 탭 저장 (관리자 + PIN 확인)
    * - 마지막 로그인 방법은 끌 수 없다 (LAST_LOGIN_METHOD)
-   * - 2단계 인증 요구는 켜는 관리자 본인이 TOTP를 등록했을 때만 켤 수 있다 (MFA_SELF_REQUIRED)
+   * - 2단계 인증 요구는 켜는 관리자 본인이 TOTP나 패스키를 등록했을 때만 켤 수 있다 (MFA_SELF_REQUIRED).
+   *   요구가 켜진 채로 패스키 로그인을 끌 때도 본다 (패스키뿐인 본인이 막히지 않게)
    */
   router.put('/security', adminGuard, async (req, res) => {
     const parsed = AuthPolicyPatchSchema.safeParse(req.body ?? {});
@@ -562,21 +616,14 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       const before = await services.authPolicy.get();
       const next = await services.authPolicy.preview(parsed.data);
       // 값 검사를 PIN보다 먼저 — 막힐 요청에 PIN을 묻지 않게
-      if (!hasUsableLoginMethod(next)) {
-        res.status(400).json({
-          success: false,
-          code: 'LAST_LOGIN_METHOD',
-          error: LAST_LOGIN_METHOD_MESSAGE,
-          errorEn: LAST_LOGIN_METHOD_MESSAGE_EN,
-        });
-        return;
-      }
-      if (next.requireMfa && !before.requireMfa && !(await services.userAuth.hasVerifiedTotp(req.auth!.userId))) {
+      if (await loginGuard.locksOut({ policy: next })) return sendLastLoginMethod(res);
+      const mfaTighter = next.requireMfa && (!before.requireMfa || (before.passkeyLogin && !next.passkeyLogin));
+      if (mfaTighter && !(await hasSecondFactor(services, next, req.auth!.userId))) {
         res.status(400).json({ success: false, code: 'MFA_SELF_REQUIRED', error: MFA_SELF_REQUIRED_MESSAGE });
         return;
       }
       if (!(await pinStepUp(services, req, res))) return;
-      await services.authPolicy.save(next);
+      if (!(await loginGuard.apply({ policy: next }, () => services.authPolicy.save(next)))) return sendLastLoginMethod(res);
       await audit.recordFor(req, { action: 'admin.security.update', detail: describePolicyChange(before, next) });
       res.json({ success: true, data: await securityOverview(req.auth!.userId) });
     } catch (err) {

@@ -9,7 +9,21 @@ import type { WhitelistServiceImpl } from './whitelist-service.js';
 
 export type LoginResult =
   | { type: 'session'; tokens: SessionToken; isTempPassword: boolean; isAdmin: boolean }
-  | { type: 'totp_required'; challengeId: string; userId: string };
+  | { type: 'totp_required'; challengeId: string; userId: string }
+  /** 비밀번호는 맞았지만 패스키로 로그인해야 하는 계정 (login의 needsPasskey) — 세션을 주지 않는다 */
+  | { type: 'passkey_required'; userId: string };
+
+export interface LoginOptions {
+  /** 비밀번호가 맞고 TOTP가 없을 때 부른다. true면 비밀번호만으로는 들어오지 못하게 한다 */
+  needsPasskey?: (userId: string) => Promise<boolean>;
+}
+
+export interface PasskeyLoginResult {
+  tokens: SessionToken;
+  email: string;
+  isTempPassword: boolean;
+  isAdmin: boolean;
+}
 
 export type PasswordRecoveryResult = {
   adminToken: string;
@@ -26,6 +40,8 @@ export interface AdminUserSummary {
   emailVerified: boolean;
   /** 2단계 인증(TOTP)을 등록했는지 */
   totpEnabled: boolean;
+  /** 등록한 패스키 수 */
+  passkeyCount: number;
   createdAt: string;
 }
 
@@ -39,7 +55,7 @@ export class UserAuthService {
 
   // ── 로그인 ──────────────────────────────────────────────────────
 
-  public async login(email: string, password: string): Promise<LoginResult> {
+  public async login(email: string, password: string, opts: LoginOptions = {}): Promise<LoginResult> {
     const allowed = await this.whitelist.isAllowed(email);
     if (!allowed) throw new Error('Email not allowed');
 
@@ -72,6 +88,8 @@ export class UserAuthService {
       const challenge = await this.totpService.createLoginChallenge(user.id);
       return { type: 'totp_required', challengeId: challenge.challengeId, userId: user.id };
     }
+
+    if (await opts.needsPasskey?.(user.id)) return { type: 'passkey_required', userId: user.id };
 
     const sessionId = crypto.randomUUID();
     const tokens = await this.jwtManager.issueTokens({ userId: user.id, sessionId });
@@ -106,6 +124,25 @@ export class UserAuthService {
       sessionId,
     });
     return { ...tokens, isTempPassword: user?.is_temp_password ?? false, isAdmin: user?.is_admin ?? false };
+  }
+
+  // ── 패스키 확인 뒤 세션 발급 ─────────────────────────────────────
+
+  /**
+   * 패스키 서명을 이미 확인한 사용자에게 세션을 준다 (서명 확인은 부르는 쪽 — apps/api security/passkeys.ts).
+   * 비밀번호 로그인과 같은 문지기를 거친다: 화이트리스트, 꺼진 계정.
+   */
+  public async completePasskeyLogin(userId: string): Promise<PasskeyLoginResult> {
+    type UserRow = { email: string; is_temp_password: boolean; is_admin: boolean; is_active: boolean };
+    const [user] = await this.db.query<UserRow>(
+      'SELECT email, is_temp_password, is_admin, is_active FROM users WHERE id = $1',
+      [userId],
+    );
+    if (!user) throw new Error('Invalid credentials');
+    if (!(await this.whitelist.isAllowed(user.email))) throw new Error('Email not allowed');
+    if (!user.is_active) throw new Error('Account is disabled');
+    const tokens = await this.jwtManager.issueTokens({ userId, sessionId: crypto.randomUUID() });
+    return { tokens, email: user.email, isTempPassword: user.is_temp_password, isAdmin: user.is_admin };
   }
 
   // ── 유저 생성 ────────────────────────────────────────────────────
@@ -236,11 +273,13 @@ export class UserAuthService {
       is_temp_password: boolean;
       email_verified: boolean;
       totp_enabled: boolean | number | null;
+      passkey_count: string | number | null;
       created_at: string;
     };
     const rows = await this.db.query<Row>(
       `SELECT u.id, u.email, u.is_admin, u.is_active, u.is_temp_password, u.email_verified,
               (SELECT COUNT(*) FROM totp_credentials t WHERE t.user_id = u.id AND t.verified = TRUE) AS totp_enabled,
+              (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkey_count,
               u.created_at
        FROM users u
        ORDER BY u.created_at`,
@@ -253,6 +292,7 @@ export class UserAuthService {
       isTempPassword: r.is_temp_password,
       emailVerified: r.email_verified,
       totpEnabled: Number(r.totp_enabled ?? 0) > 0,
+      passkeyCount: Number(r.passkey_count ?? 0),
       createdAt: r.created_at,
     }));
   }
@@ -315,7 +355,7 @@ export class UserAuthService {
 
   public async deleteUser(userId: string): Promise<void> {
     // ON DELETE CASCADE가 sessions / totp_credentials / totp_challenges /
-    // password_recovery_tokens에 설정되어 있으므로 users 한 행 삭제로 정리됨.
+    // password_recovery_tokens / passkeys에 설정되어 있으므로 users 한 행 삭제로 정리됨.
     await this.db.query('DELETE FROM users WHERE id = $1', [userId]);
   }
 

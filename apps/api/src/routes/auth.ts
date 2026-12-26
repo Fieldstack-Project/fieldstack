@@ -18,6 +18,8 @@ import { checkAdminPin, PinInputSchema } from '../security/admin-pin';
 import type { AuthPolicyService } from '../security/auth-policy';
 import { NewPasswordSchema, rejectWeakPassword } from '../security/password-rules';
 import { requestIp, sendLocked, type AttemptLimiter } from '../security/attempt-limiter';
+import { hasPasskeyFactor, hasSecondFactor } from '../security/mfa-gate';
+import type { PasskeyService } from '../security/passkeys';
 import { pinStepUp, sendGrantHeaders, type PinGrantStore } from '../security/pin-step-up';
 import { NO_SIGNUP_MAIL, type SignupMail } from '../security/signup-mail';
 
@@ -80,6 +82,8 @@ export interface AuthRouterDeps {
   audit: AuditLogService;
   pinGrants: PinGrantStore;
   authPolicy: AuthPolicyService;
+  passkeys: PasskeyService;
+  identityGrants: PinGrantStore;
   /** 가입 확인 메일 (SMTP). 아직 없으므로 기본은 꺼짐 — 꺼져 있으면 메일 확인 없이 가입한다 */
   signupMail?: SignupMail;
 }
@@ -99,7 +103,7 @@ const RECOVERY_FAILURES: Record<string, string> = {
 export function createAuthRouter(deps: AuthRouterDeps): Router {
   const router = Router();
   // whitelist는 userAuth 내부에서 사용되므로 여기서 직접 참조 불필요
-  const { userAuth, jwtManager, totpService, attempts, db, audit, pinGrants, authPolicy, whitelist } = deps;
+  const { userAuth, jwtManager, totpService, attempts, db, audit, pinGrants, authPolicy, whitelist, passkeys, identityGrants } = deps;
   const signupMail = deps.signupMail ?? NO_SIGNUP_MAIL;
 
   /** 로그인 실패 기록: 입력한 이메일과, 그 계정이 있으면 사용자 id */
@@ -130,7 +134,9 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       // 시도 제한: 계정(이메일)과 IP 기준. 없는 계정도 똑같이 세서 계정이 있는지 드러나지 않게 한다.
       const outcome = await attempts.run<Awaited<ReturnType<UserAuthService['login']>>>('login', requestIp(req), email, async () => {
         try {
-          return { kind: 'success', value: await userAuth.login(email, password) };
+          // 2단계 인증 요구가 켜져 있으면, 2단계 인증이 패스키뿐인 계정은 비밀번호 하나로 들어올 수 없다
+          const needsPasskey = async (userId: string) => policy.requireMfa && (await hasPasskeyFactor(deps, policy, userId));
+          return { kind: 'success', value: await userAuth.login(email, password, { needsPasskey }) };
         } catch (err) {
           const message = (err as Error).message;
           if (LOGIN_FAILURES.has(message)) return { kind: 'failure' };
@@ -158,7 +164,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       if (result.type === 'session') {
         log.success('auth', `login success`, { email });
         const userId = await userAuth.findUserIdByEmail(email);
-        // 2단계 인증 요구가 켜져 있는데 TOTP가 없으면(그래서 바로 세션이 나옴) 등록 화면으로 보낸다.
+        // 2단계 인증 요구가 켜져 있는데 TOTP도 패스키도 없으면(그래서 바로 세션이 나옴) 등록 화면으로 보낸다.
         // 등록하기 전에는 등록·로그아웃 말고는 막힌다 (security/mfa-gate.ts)
         const mfaSetupRequired = policy.requireMfa;
         await audit.recordFor(req, {
@@ -167,6 +173,21 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
           detail: mfaSetupRequired ? '비밀번호 — 2단계 인증 등록 필요' : '비밀번호',
         });
         res.json({ success: true, data: { ...result, mfaSetupRequired } });
+        return;
+      } else if (result.type === 'passkey_required') {
+        await audit.recordFor(req, {
+          action: 'auth.login',
+          result: 'failure',
+          actor: { userId: result.userId, email },
+          detail: '비밀번호는 맞음 — 2단계 인증 요구로 패스키 로그인 필요',
+        });
+        res.status(403).json({
+          success: false,
+          code: 'PASSKEY_REQUIRED',
+          // 패스키는 등록한 주소에서만 되므로 어디로 열어야 하는지 알려 준다 (비밀번호를 맞힌 사람에게만)
+          hosts: await passkeys.usableHosts(result.userId),
+          error: '이 계정은 2단계 인증이 필요합니다. 패스키로 로그인하세요.',
+        });
         return;
       } else {
         // 비밀번호는 맞았고 2단계 인증을 기다림 — 끝났을 때(/totp/verify) 남긴다
@@ -238,14 +259,18 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     }
   });
 
-  // GET /auth/methods — 로그인 화면이 보는 가입·로그인 방식 (로그인 전, 비밀값 없음)
-  router.get('/methods', async (_req, res) => {
+  // GET /auth/methods?origin=<지금 연 주소> — 로그인 화면이 보는 가입·로그인 방식 (로그인 전, 비밀값 없음)
+  router.get('/methods', async (req, res) => {
     try {
       const policy = await authPolicy.get();
+      const address = await passkeys.originAddress(String(req.query['origin'] ?? ''));
       res.json({
         success: true,
         data: {
           passwordLogin: policy.passwordLogin,
+          passkeyLogin: policy.passkeyLogin,
+          // 이 주소에서 패스키를 쓸 수 없으면 그 이유 (정해 둔 공개 주소 자체는 알리지 않음)
+          passkeyIssue: address.ok ? null : address.issue,
           registration: policy.passwordLogin ? policy.registration : 'off',
           // SMTP가 생기면 true — 그때는 가입하면 확인 메일을 보낸다
           emailVerification: signupMail.enabled(),
@@ -357,8 +382,9 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
           isAdmin: me.isAdmin,
           emailVerified: me.emailVerified,
           totpEnabled: me.totpEnabled,
+          passkeyCount: me.passkeyCount,
           mfaRequired: policy.requireMfa,
-          mfaSetupRequired: policy.requireMfa && !me.totpEnabled,
+          mfaSetupRequired: policy.requireMfa && !(await hasSecondFactor(deps, policy, me.id)),
         },
       });
     } catch (err) {
@@ -551,6 +577,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     try {
       await jwtManager.revokeSession(req.auth!.sessionId);
       pinGrants.revokeSession(req.auth!.sessionId);
+      identityGrants.revokeSession(req.auth!.sessionId);
       log.info('auth', `logout`, { userId: req.auth!.userId });
       await audit.recordFor(req, { action: 'auth.logout' });
       res.json({ success: true, data: { loggedOut: true } });

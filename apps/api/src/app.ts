@@ -41,6 +41,7 @@ import { createAdminRouter, type AdminHooks } from './routes/admin';
 import { createAuthRouter } from './routes/auth';
 import { createCoreRouter } from './routes/core';
 import { createNotificationsRouter } from './routes/notifications';
+import { createPasskeyRouter } from './routes/passkeys';
 import {
   createHealthRouter,
   createSetupStatusHandler,
@@ -51,7 +52,9 @@ import { createSetupRouter, type SetupRouterDeps } from './routes/setup';
 import { createShareRouter } from './routes/share';
 import { AttemptLimiter } from './security/attempt-limiter';
 import { AuthPolicyService } from './security/auth-policy';
+import { LoginGuard } from './security/login-guard';
 import { createMfaGate } from './security/mfa-gate';
+import { PasskeyService } from './security/passkeys';
 import { PinGrantStore } from './security/pin-step-up';
 import { StorageMoveService } from './storage/move';
 import { StorageService } from './storage/service';
@@ -103,6 +106,12 @@ export interface AppServices {
   pinGrants: PinGrantStore;
   // 가입·로그인 방식 (보안 탭, 5부 F5 ①) — system_settings의 auth.* 키
   authPolicy: AuthPolicyService;
+  // 패스키 (5부 F5 ②) — 등록·로그인 확인, 주소(RP ID) 규칙
+  passkeys: PasskeyService;
+  // 패스키 등록·지우기 전 본인 확인 증표 — PIN 증표와 같은 장치 (5분, 사용자·세션에 묶임, 메모리에만)
+  identityGrants: PinGrantStore;
+  // 잠김 방지 — 로그인할 방법이 하나도 없게 되는 변경을 막는다
+  loginGuard: LoginGuard;
 }
 
 export interface InitServicesOptions {
@@ -211,8 +220,9 @@ export function createAppWithPublicRouter(
   const app = createBaseApp(opts.status ?? READY_STATUS);
   mountSetupClosed(app);
 
-  // 2단계 인증 요구가 켜져 있으면 TOTP를 등록하지 않은 사용자는 등록·로그아웃만 (모든 API 앞에서)
+  // 2단계 인증 요구가 켜져 있으면 TOTP도 패스키도 등록하지 않은 사용자는 등록·로그아웃만 (모든 API 앞에서)
   app.use(createMfaGate(services));
+  app.use('/auth/passkey', createPasskeyRouter(services));
   app.use('/auth', createAuthRouter(services));
   app.use('/core/share', createShareRouter(services));
   app.use('/core/notifications', createNotificationsRouter(services));
@@ -311,6 +321,7 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
     UserAuthService,
     SharedLinkService,
     SystemSettingsService,
+    passkeyPublicOrigin,
   } = await import('@fieldstack/core');
 
   const accessSecret = env.JWT_SECRET ?? 'dev-access-secret-change-in-production';
@@ -389,6 +400,12 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
 
   const pinGrants = new PinGrantStore();
   const authPolicy = new AuthPolicyService(settings);
+  const passkeys = new PasskeyService(db, {
+    publicOrigin: passkeyPublicOrigin(env.PUBLIC_URL),
+    rpName: env.TOTP_ISSUER,
+  });
+  const identityGrants = new PinGrantStore();
+  const loginGuard = new LoginGuard(authPolicy, passkeys);
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit, pinGrants, authPolicy };
+  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit, pinGrants, authPolicy, passkeys, identityGrants, loginGuard };
 }

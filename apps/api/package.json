@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@fieldstack/core": "workspace:*",
+    "@simplewebauthn/server": "14.2.1",
     "cloudflared": "^0.7.1",
     "cors": "^2.8.5",
     "csv-parse": "7.0.3",
