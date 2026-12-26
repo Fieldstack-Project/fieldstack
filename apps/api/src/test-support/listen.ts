@@ -12,6 +12,9 @@ const FETCH_BLOCKED = new Set([
 ]);
 
 export async function listenLocal(server: http.Server): Promise<number> {
+  // 시험은 서버와 클라이언트가 한 프로세스라, 기본값(5초)보다 오래 바쁘면(무거운 모듈 읽기 등) 서버가 쉬던 연결을 닫고
+  // fetch가 그 연결을 다시 써서 ECONNRESET으로 실패한다. 넉넉히 늘린다.
+  server.keepAliveTimeout = 60_000;
   for (let attempt = 0; attempt < 20; attempt++) {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = (server.address() as { port: number }).port;
