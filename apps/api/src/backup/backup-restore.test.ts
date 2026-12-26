@@ -212,6 +212,9 @@ async function makeSource(provider: Provider): Promise<Source> {
 
   const userId = crypto.randomUUID();
   await db.query('INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)', [userId, 'owner@example.test', 'fake-hash']);
+  await db.query('INSERT INTO passkeys (user_id, credential_id, public_key, counter, name, rp_id, device_type) VALUES ($1, $2, $3, $4, $5, $6, $7)', [
+    userId, 'fake-credential', 'fake-public-key', 7, '거실 노트북', 'fieldstack.example.test', 'singleDevice',
+  ]);
 
   const files = new Map<string, Buffer>();
   const putOn = async (where: 'local' | 'nas' | 's3', i: number): Promise<string> => {
@@ -318,6 +321,9 @@ async function snapshot(db: DbProvider) {
     'SELECT service_name, current_amount, billing_cycle, billing_day, is_active FROM subscription_services ORDER BY service_name',
   );
   const users = await db.query<{ email: string }>('SELECT email FROM users ORDER BY email');
+  const passkeys = await db.query<{ email: string; name: string; rp_id: string; public_key: string; counter: unknown }>(
+    'SELECT u.email, p.name, p.rp_id, p.public_key, p.counter FROM passkeys p JOIN users u ON u.id = p.user_id ORDER BY p.name',
+  );
   const media = await db.query<{ title_ko: string; label: string; status: string; run_number: unknown; run_status: string | null; last_episode: unknown; finished_on: string | null }>(
     `SELECT w.title_ko, e.label, e.status, r.run_number, r.status AS run_status, r.last_episode, r.finished_on
        FROM media_works w JOIN media_entries e ON e.work_id = w.id LEFT JOIN media_watch_runs r ON r.entry_id = e.id
@@ -331,6 +337,7 @@ async function snapshot(db: DbProvider) {
     total: ledger.reduce((n, r) => n + Math.round(Number(r.amount) * 100), 0),
     subs: subs.map((r) => ({ name: r.service_name, amount: Number(r.current_amount).toFixed(2), cycle: r.billing_cycle, day: Number(r.billing_day), active: Boolean(r.is_active) })),
     users: users.map((u) => u.email),
+    passkeys: passkeys.map((p) => [p.email, p.name, p.rp_id, p.public_key, Number(p.counter)]),
     media: media.map((r) => [r.title_ko, r.label, r.status, Number(r.run_number), r.run_status, Number(r.last_episode), r.finished_on]),
     reviews: reviews.map((r) => [r.body, r.memo]),
     owned: owned.map((r) => [r.item_type, Number(r.quantity), Boolean(r.owned)]),

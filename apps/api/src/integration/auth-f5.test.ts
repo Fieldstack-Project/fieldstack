@@ -246,7 +246,10 @@ describe('보안 탭 — 로그인 방법·회원가입 허용·2단계 인증 �
     const sec = await getJson(s.url, '/admin/security', adminToken);
     expect(sec.body.data).toMatchObject({
       policy: { passwordLogin: true, registration: 'off', requireMfa: false },
-      methods: [{ id: 'password', enabled: true, usable: true }],
+      methods: [
+        { id: 'password', enabled: true, usable: true },
+        { id: 'passkey', enabled: false, usable: false },
+      ],
       emailVerificationAvailable: false,
       selfTotpEnabled: false,
     });
@@ -267,7 +270,7 @@ describe('보안 탭 — 로그인 방법·회원가입 허용·2단계 인증 �
     expect(saved.body['data']).toMatchObject({ policy: { registration: 'whitelist' } });
     // 로그인 화면이 보는 값 (로그인 전)
     const methods = await getJson(s.url, '/auth/methods');
-    expect(methods.body.data).toEqual({ passwordLogin: true, registration: 'whitelist', emailVerification: false });
+    expect(methods.body.data).toMatchObject({ passwordLogin: true, passkeyLogin: false, registration: 'whitelist', emailVerification: false });
 
     const audit = await getJson(s.url, '/admin/audit?action=admin.security.update', adminToken);
     const items = (audit.body.data as { items: { detail: string }[] }).items;
