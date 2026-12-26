@@ -8,9 +8,11 @@ import { ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/
 import "../styles/admin.css";
 
 import { apiFetch } from "../lib/apiFetch";
+import { copyText } from "../lib/copyText";
 import { formatDate } from "../lib/displayPrefs";
 import { AdminAuditPanel } from "./AdminAuditPanel";
 import { AdminBackupPanel } from "./AdminBackupPanel";
+import { AdminInvitesPanel } from "./AdminInvitesPanel";
 import { AdminSecurityPanel } from "./AdminSecurityPanel";
 import { AdminStatusPanel } from "./AdminStatusPanel";
 import { AdminStoragePanel } from "./AdminStoragePanel";
@@ -35,6 +37,8 @@ interface ModuleInfo {
 interface AdminUser {
   id: string;
   email: string;
+  /** 가입할 때 본인이 적은 이름 */
+  displayName?: string | null;
   isAdmin: boolean;
   isActive: boolean;
   isTempPassword: boolean;
@@ -53,14 +57,7 @@ function pinAwareError(t: TFunction, json: { code?: string; error?: unknown }, f
   return typeof json.error === "string" && json.error ? json.error : fallback;
 }
 
-interface WhitelistRule {
-  id: string;
-  type: "email" | "domain";
-  value: string;
-  enabled: boolean;
-}
-
-type UsersSubTab = "list" | "whitelist";
+type UsersSubTab = "list" | "invites";
 
 interface AdminViewProps {
   /** 주소의 하위 경로 (#admin/backup → "backup") — 알림의 "열기"가 바로 그 화면으로 */
@@ -107,27 +104,17 @@ export function AdminView({ section = "" }: AdminViewProps) {
   const [usersError, setUsersError] = useState<string | null>(null);
   const [usersNotice, setUsersNotice] = useState<string | null>(null);
 
-  // Whitelist 상태
-  const [wlRules, setWlRules] = useState<WhitelistRule[]>([]);
-  const [wlLoading, setWlLoading] = useState(false);
-  const [wlError, setWlError] = useState<string | null>(null);
-  const [wlAddType, setWlAddType] = useState<"email" | "domain">("email");
-  const [wlAddValue, setWlAddValue] = useState("");
-  const [wlAddSubmitting, setWlAddSubmitting] = useState(false);
-  const [wlAddError, setWlAddError] = useState<string | null>(null);
-
   // 사용자 추가 모달
   const [createOpen, setCreateOpen] = useState(false);
   const [createEmail, setCreateEmail] = useState("");
   const [createIsAdmin, setCreateIsAdmin] = useState(false);
-  const [createAddToWhitelist, setCreateAddToWhitelist] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  // 초대 토큰 표시 모달
-  const [inviteEmail, setInviteEmail] = useState<string | null>(null);
-  const [inviteToken, setInviteToken] = useState<string | null>(null);
-  const [inviteCopied, setInviteCopied] = useState(false);
+  // 비밀번호 설정 토큰 표시 모달 (사용자 추가·토큰 재발급 뒤 한 번만)
+  const [tokenEmail, setTokenEmail] = useState<string | null>(null);
+  const [passwordToken, setPasswordToken] = useState<string | null>(null);
+  const [tokenCopied, setTokenCopied] = useState(false);
 
   // 사용자 삭제 모달
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
@@ -216,32 +203,10 @@ export function AdminView({ section = "" }: AdminViewProps) {
     }
   }, []);
 
-  // Whitelist 목록 조회
-  const fetchWhitelist = useCallback(async () => {
-    setWlLoading(true);
-    setWlError(null);
-    try {
-      const res = await apiFetch("/admin/whitelist");
-      type Resp = { success: boolean; error?: string; data?: { rules: WhitelistRule[] } };
-      const json = await res.json() as Resp;
-      if (!res.ok || !json.success) {
-        setWlError(json.error ?? t("admin.err.whitelistLoad"));
-        return;
-      }
-      setWlRules(json.data?.rules ?? []);
-    } catch {
-      setWlError(t("admin.err.server"));
-    } finally {
-      setWlLoading(false);
-    }
-  }, []);
-
   // 사용자 섹션 진입 시 + 서브탭 전환 시 데이터 로드
   useEffect(() => {
-    if (activeSection !== "users") return;
-    if (usersSubTab === "list") void fetchUsers();
-    else void fetchWhitelist();
-  }, [activeSection, usersSubTab, fetchUsers, fetchWhitelist]);
+    if (activeSection === "users" && usersSubTab === "list") void fetchUsers();
+  }, [activeSection, usersSubTab, fetchUsers]);
 
   // 터널 섹션 진입 시 상태 로드
   useEffect(() => {
@@ -370,23 +335,22 @@ export function AdminView({ section = "" }: AdminViewProps) {
 
   // ── 사용자 관리 핸들러 ─────────────────────────────────────────
 
-  const showInvite = (email: string, token: string) => {
-    setInviteEmail(email);
-    setInviteToken(token);
-    setInviteCopied(false);
+  const showPasswordToken = (email: string, token: string) => {
+    setTokenEmail(email);
+    setPasswordToken(token);
+    setTokenCopied(false);
   };
 
-  const closeInvite = () => {
-    setInviteEmail(null);
-    setInviteToken(null);
-    setInviteCopied(false);
+  const closePasswordToken = () => {
+    setTokenEmail(null);
+    setPasswordToken(null);
+    setTokenCopied(false);
   };
 
   const closeCreate = () => {
     setCreateOpen(false);
     setCreateEmail("");
     setCreateIsAdmin(false);
-    setCreateAddToWhitelist(false);
     setCreateError(null);
   };
 
@@ -400,13 +364,9 @@ export function AdminView({ section = "" }: AdminViewProps) {
     setDeleteError(null);
   };
 
-  const extractInviteToken = (data: unknown): string | null => {
-    if (!data || typeof data !== "object") return null;
-    const record = data as Record<string, unknown>;
-    const tokenCandidate = record["inviteToken"] ?? record["adminToken"] ?? record["token"];
-    if (typeof tokenCandidate !== "string") return null;
-    const token = tokenCandidate.trim();
-    return token.length > 0 ? token : null;
+  const readPasswordToken = (data: Record<string, unknown>): string | null => {
+    const token = data["passwordToken"];
+    return typeof token === "string" && token.length > 0 ? token : null;
   };
 
   const handleCreateSubmit = async (e: FormEvent) => {
@@ -425,7 +385,6 @@ export function AdminView({ section = "" }: AdminViewProps) {
         body: JSON.stringify({
           email: createEmail.trim(),
           isAdmin: createIsAdmin,
-          addToWhitelist: createAddToWhitelist,
         }),
       });
       type Resp = { success: boolean; code?: string; error?: string; data?: Record<string, unknown> };
@@ -434,7 +393,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
         setCreateError(pinAwareError(t, json, t("admin.err.createFailed")));
         return;
       }
-      const token = extractInviteToken(json.data);
+      const token = readPasswordToken(json.data);
       if (!token) {
         setCreateError(t("admin.err.tokenFormat"));
         return;
@@ -443,7 +402,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
         ? json.data["email"]
         : createEmail.trim();
       closeCreate();
-      showInvite(email, token);
+      showPasswordToken(email, token);
       void fetchUsers();
     } catch {
       setCreateError(t("admin.err.server"));
@@ -498,7 +457,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
     setReissueSubmitting(true);
     setReissueError(null);
     try {
-      const res = await apiFetch(`/admin/users/${user.id}/invite`, {
+      const res = await apiFetch(`/admin/users/${user.id}/password-token`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -509,13 +468,13 @@ export function AdminView({ section = "" }: AdminViewProps) {
         setReissueError(pinAwareError(t, json, t("admin.err.tokenFailed")));
         return;
       }
-      const token = extractInviteToken(json.data);
+      const token = readPasswordToken(json.data);
       if (!token) {
         setReissueError(t("admin.err.tokenFormat"));
         return;
       }
       closeReissue();
-      showInvite(user.email, token);
+      showPasswordToken(user.email, token);
     } catch {
       setReissueError(t("admin.err.server"));
     } finally {
@@ -570,93 +529,8 @@ export function AdminView({ section = "" }: AdminViewProps) {
     }
   };
 
-  const handleCopyInvite = () => {
-    if (!inviteToken) return;
-    const doCopy = async () => {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(inviteToken);
-      } else {
-        const el = document.createElement("textarea");
-        el.value = inviteToken;
-        el.style.position = "fixed";
-        el.style.opacity = "0";
-        document.body.appendChild(el);
-        el.select();
-        document.execCommand("copy");
-        document.body.removeChild(el);
-      }
-      setInviteCopied(true);
-    };
-    void doCopy();
-  };
-
-  // ── Whitelist 핸들러 ────────────────────────────────────────────
-
-  const handleWlAddSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (wlAddSubmitting) return;
-    const value = wlAddValue.trim();
-    if (!value) { setWlAddError(t("admin.err.valueRequired")); return; }
-    if (wlAddType === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-      setWlAddError(t("admin.err.invalidEmail"));
-      return;
-    }
-    if (wlAddType === "domain" && !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)) {
-      setWlAddError(t("admin.err.invalidDomain"));
-      return;
-    }
-    setWlAddSubmitting(true);
-    setWlAddError(null);
-    try {
-      const res = await apiFetch("/admin/whitelist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: wlAddType, value }),
-      });
-      const json = await res.json() as { success: boolean; error?: string };
-      if (!res.ok || !json.success) {
-        setWlAddError(json.error ?? t("admin.err.addFailed"));
-        return;
-      }
-      setWlAddValue("");
-      void fetchWhitelist();
-    } catch {
-      setWlAddError(t("admin.err.server"));
-    } finally {
-      setWlAddSubmitting(false);
-    }
-  };
-
-  const handleWlToggle = async (rule: WhitelistRule) => {
-    try {
-      const res = await apiFetch(`/admin/whitelist/${rule.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: !rule.enabled }),
-      });
-      const json = await res.json() as { success: boolean; error?: string };
-      if (!res.ok || !json.success) {
-        setWlError(json.error ?? t("admin.err.changeFailed"));
-        return;
-      }
-      void fetchWhitelist();
-    } catch {
-      setWlError(t("admin.err.server"));
-    }
-  };
-
-  const handleWlDelete = async (rule: WhitelistRule) => {
-    try {
-      const res = await apiFetch(`/admin/whitelist/${rule.id}`, { method: "DELETE" });
-      const json = await res.json() as { success: boolean; error?: string };
-      if (!res.ok || !json.success) {
-        setWlError(json.error ?? t("admin.err.deleteFailed"));
-        return;
-      }
-      void fetchWhitelist();
-    } catch {
-      setWlError(t("admin.err.server"));
-    }
+  const handleCopyToken = () => {
+    if (passwordToken) void copyText(passwordToken).then(() => setTokenCopied(true));
   };
 
   const handleSectionClick = (id: string) => {
@@ -805,11 +679,11 @@ export function AdminView({ section = "" }: AdminViewProps) {
               <button
                 type="button"
                 role="tab"
-                aria-selected={usersSubTab === "whitelist"}
+                aria-selected={usersSubTab === "invites"}
                 className="admin-subtab"
-                onClick={() => setUsersSubTab("whitelist")}
+                onClick={() => setUsersSubTab("invites")}
               >
-                {t("admin.users.tabWhitelist")}
+                {t("admin.users.tabInvites")}
               </button>
             </div>
 
@@ -847,26 +721,31 @@ export function AdminView({ section = "" }: AdminViewProps) {
                       <tbody>
                         {users.map((u) => (
                           <tr key={u.id}>
-                            <td className="admin-table-email">
-                              {u.email}
-                              {u.isTempPassword && (
-                                <span className="admin-table-pill admin-table-pill-warn">{t("admin.users.temp")}</span>
-                              )}
-                              {u.emailVerified === false && (
-                                <span className="admin-table-pill admin-table-pill-warn" title={t("admin.users.unverifiedTitle")}>
-                                  {t("admin.users.unverified")}
-                                </span>
-                              )}
-                              {u.totpEnabled && (
-                                <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.totpTitle")}>
-                                  {t("admin.users.totp")}
-                                </span>
-                              )}
-                              {(u.passkeyCount ?? 0) > 0 && (
-                                <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.passkeysTitle")}>
-                                  {t("admin.users.passkeys", { n: u.passkeyCount })}
-                                </span>
-                              )}
+                            <td>
+                              <div className="admin-table-email">
+                                <div>
+                                  {u.displayName ?? u.email}
+                                  {u.displayName && <p className="admin-table-sub">{u.email}</p>}
+                                </div>
+                                {u.isTempPassword && (
+                                  <span className="admin-table-pill admin-table-pill-warn">{t("admin.users.temp")}</span>
+                                )}
+                                {u.emailVerified === false && (
+                                  <span className="admin-table-pill admin-table-pill-warn" title={t("admin.users.unverifiedTitle")}>
+                                    {t("admin.users.unverified")}
+                                  </span>
+                                )}
+                                {u.totpEnabled && (
+                                  <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.totpTitle")}>
+                                    {t("admin.users.totp")}
+                                  </span>
+                                )}
+                                {(u.passkeyCount ?? 0) > 0 && (
+                                  <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.passkeysTitle")}>
+                                    {t("admin.users.passkeys", { n: u.passkeyCount })}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td>
                               <span className={`admin-table-pill ${u.isAdmin ? "admin-table-pill-accent" : ""}`}>
@@ -881,101 +760,26 @@ export function AdminView({ section = "" }: AdminViewProps) {
                             <td className="admin-table-time">
                               {formatDate(u.createdAt)}
                             </td>
-                            <td className="admin-table-actions">
-                              <Button size="sm" type="button" onClick={() => void handleToggleActive(u)}>
-                                {u.isActive ? t("admin.deactivate") : t("admin.activate")}
-                              </Button>
-                              <Button size="sm" type="button" onClick={() => void handleToggleAdmin(u)}>
-                                {u.isAdmin ? t("admin.users.removeAdmin") : t("admin.users.makeAdmin")}
-                              </Button>
-                              <Button size="sm" type="button" onClick={() => setReissueTarget(u)}>
-                                {t("admin.users.reissue")}
-                              </Button>
-                              {(u.passkeyCount ?? 0) > 0 && u.email !== sessionStorage.getItem("fs_email") && (
-                                <Button size="sm" type="button" onClick={() => setPasskeyTarget(u)}>
-                                  {t("admin.users.resetPasskeys")}
-                                </Button>
-                              )}
-                              <Button size="sm" variant="danger" type="button" onClick={() => setDeleteTarget(u)}>
-                                {t("admin.delete")}
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* Whitelist */}
-            {usersSubTab === "whitelist" && (
-              <>
-                <p className="admin-help-text">
-                  {t("admin.whitelist.help")}
-                </p>
-
-                <form onSubmit={handleWlAddSubmit} className="admin-wl-add-form" noValidate>
-                  <Select
-                    value={wlAddType}
-                    options={[
-                      { value: "email", label: t("admin.whitelist.typeEmail") },
-                      { value: "domain", label: t("admin.whitelist.typeDomain") },
-                    ]}
-                    onChange={(e: ChangeEvent<HTMLSelectElement>) => { setWlAddType(e.target.value as "email" | "domain"); setWlAddError(null); }}
-                  />
-                  <Input
-                    type="text"
-                    value={wlAddValue}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => { setWlAddValue(e.target.value); setWlAddError(null); }}
-                    placeholder={wlAddType === "email" ? "user@example.com" : "example.com"}
-                  />
-                  <Button size="sm" variant="primary" type="submit" disabled={wlAddSubmitting} loading={wlAddSubmitting}>
-                    {t("admin.whitelist.add")}
-                  </Button>
-                </form>
-                {wlAddError && <p className="admin-pin-error" role="alert">{wlAddError}</p>}
-
-                {wlLoading && (
-                  <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>{t("admin.loadingList")}</p>
-                )}
-                {wlError && <p style={{ fontSize: "13px", color: "var(--err)" }}>{wlError}</p>}
-                {!wlLoading && !wlError && wlRules.length === 0 && (
-                  <div className="admin-panel-placeholder">
-                    <p className="admin-panel-placeholder-icon" aria-hidden="true">📋</p>
-                    <p className="admin-panel-placeholder-title">{t("admin.whitelist.empty")}</p>
-                    <p className="admin-panel-placeholder-desc">{t("admin.whitelist.emptyDesc")}</p>
-                  </div>
-                )}
-                {wlRules.length > 0 && (
-                  <div className="admin-table-wrap">
-                    <table className="admin-table">
-                      <thead>
-                        <tr>
-                          <th>{t("admin.whitelist.colType")}</th>
-                          <th>{t("admin.whitelist.colValue")}</th>
-                          <th>{t("admin.users.colStatus")}</th>
-                          <th aria-label={t("admin.colActions")}></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {wlRules.map((r) => (
-                          <tr key={r.id}>
-                            <td>{r.type === "email" ? t("admin.whitelist.typeEmail") : t("admin.whitelist.typeDomain")}</td>
-                            <td className="admin-table-email">{r.value}</td>
                             <td>
-                              <span className={`admin-table-pill ${r.enabled ? "admin-table-pill-ok" : ""}`}>
-                                {r.enabled ? t("admin.active") : t("admin.inactive")}
-                              </span>
-                            </td>
-                            <td className="admin-table-actions">
-                              <Button size="sm" type="button" onClick={() => void handleWlToggle(r)}>
-                                {r.enabled ? t("admin.deactivate") : t("admin.activate")}
-                              </Button>
-                              <Button size="sm" variant="danger" type="button" onClick={() => void handleWlDelete(r)}>
-                                {t("admin.delete")}
-                              </Button>
+                              <div className="admin-table-actions">
+                                <Button size="sm" type="button" onClick={() => void handleToggleActive(u)}>
+                                  {u.isActive ? t("admin.deactivate") : t("admin.activate")}
+                                </Button>
+                                <Button size="sm" type="button" onClick={() => void handleToggleAdmin(u)}>
+                                  {u.isAdmin ? t("admin.users.removeAdmin") : t("admin.users.makeAdmin")}
+                                </Button>
+                                <Button size="sm" type="button" onClick={() => setReissueTarget(u)}>
+                                  {t("admin.users.reissue")}
+                                </Button>
+                                {(u.passkeyCount ?? 0) > 0 && u.email !== sessionStorage.getItem("fs_email") && (
+                                  <Button size="sm" type="button" onClick={() => setPasskeyTarget(u)}>
+                                    {t("admin.users.resetPasskeys")}
+                                  </Button>
+                                )}
+                                <Button size="sm" variant="danger" type="button" onClick={() => setDeleteTarget(u)}>
+                                  {t("admin.delete")}
+                                </Button>
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -985,6 +789,9 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 )}
               </>
             )}
+
+            {/* 초대 링크 */}
+            {usersSubTab === "invites" && <AdminInvitesPanel />}
 
             {/* ── 사용자 추가 모달 ───────────────────────────── */}
             <Modal open={createOpen} onClose={closeCreate} title={t("admin.users.add")} size="sm">
@@ -1003,11 +810,6 @@ export function AdminView({ section = "" }: AdminViewProps) {
                   checked={createIsAdmin}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setCreateIsAdmin(e.target.checked)}
                 />
-                <Checkbox
-                  label={t("admin.create.addWhitelist")}
-                  checked={createAddToWhitelist}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setCreateAddToWhitelist(e.target.checked)}
-                />
                 <p className="admin-help-text" style={{ margin: 0 }}>
                   {t("admin.create.help")}
                 </p>
@@ -1022,24 +824,24 @@ export function AdminView({ section = "" }: AdminViewProps) {
               </form>
             </Modal>
 
-            {/* ── 초대 토큰 표시 모달 ────────────────────────── */}
-            <Modal open={inviteToken !== null} onClose={closeInvite} title={t("admin.invite.title")} size="md">
+            {/* ── 비밀번호 설정 토큰 표시 모달 ────────────────────────── */}
+            <Modal open={passwordToken !== null} onClose={closePasswordToken} title={t("admin.passwordToken.title")} size="md">
               <div style={{ display: "grid", gap: "12px" }}>
                 <p className="admin-help-text" style={{ margin: 0 }}>
-                  {t("admin.invite.desc", { email: inviteEmail })}
+                  {t("admin.passwordToken.desc", { email: tokenEmail })}
                 </p>
                 <div className="admin-invite-token-box">
-                  <code className="admin-invite-token">{inviteToken}</code>
-                  <Button size="sm" type="button" onClick={handleCopyInvite}>
-                    {inviteCopied ? `${t("admin.copied")} ✓` : t("admin.copy")}
+                  <code className="admin-invite-token">{passwordToken}</code>
+                  <Button size="sm" type="button" onClick={handleCopyToken}>
+                    {tokenCopied ? `${t("admin.copied")} ✓` : t("admin.copy")}
                   </Button>
                 </div>
                 <p className="admin-tunnel-notice" style={{ margin: 0 }}>
-                  {t("admin.invite.validity")}<br />
-                  {t("admin.invite.lost")}
+                  {t("admin.passwordToken.validity")}<br />
+                  {t("admin.passwordToken.lost")}
                 </p>
                 <div className="admin-modal-actions">
-                  <Button size="sm" variant="primary" type="button" onClick={closeInvite}>{t("admin.close")}</Button>
+                  <Button size="sm" variant="primary" type="button" onClick={closePasswordToken}>{t("admin.close")}</Button>
                 </div>
               </div>
             </Modal>

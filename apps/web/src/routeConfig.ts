@@ -5,6 +5,7 @@ import { MODULE_ROUTES } from "./moduleRegistry";
 export const CORE_ROUTES = [
   "login",
   "forgot-password",
+  "invite",
   "home",
   "marketplace",
   "admin",

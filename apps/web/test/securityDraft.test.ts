@@ -4,22 +4,22 @@ import { mergeDraft, passkeysLost, samePolicy, type AuthPolicy } from "../src/li
 
 // 보안 탭: "내 2단계 인증 등록"을 마친 뒤에도 저장하지 않은 바뀐 값이 남는다 (F5 후속)
 
-const SAVED: AuthPolicy = { passwordLogin: true, passkeyLogin: false, registration: "off", requireMfa: false, passkeyRpId: "", passkeyOrigins: [] };
+const SAVED: AuthPolicy = { passwordLogin: true, passkeyLogin: false, registration: false, requireMfa: false, passkeyRpId: "", passkeyOrigins: [] };
 
 describe("보안 탭 초안 유지", () => {
   it("고친 칸은 다시 읽어도 그대로", () => {
-    const draft: AuthPolicy = { ...SAVED, registration: "open", requireMfa: true };
+    const draft: AuthPolicy = { ...SAVED, registration: true, requireMfa: true };
     expect(mergeDraft(SAVED, draft, SAVED)).toEqual(draft);
   });
 
   it("고치지 않은 칸은 새로 읽은 저장값을 따름", () => {
-    const draft: AuthPolicy = { ...SAVED, registration: "whitelist" };
+    const draft: AuthPolicy = { ...SAVED, registration: true };
     const now: AuthPolicy = { ...SAVED, passwordLogin: false };
-    expect(mergeDraft(SAVED, draft, now)).toEqual({ ...SAVED, passwordLogin: false, registration: "whitelist" });
+    expect(mergeDraft(SAVED, draft, now)).toEqual({ ...SAVED, passwordLogin: false, registration: true });
   });
 
   it("고친 것이 없으면 새 저장값 그대로", () => {
-    const now: AuthPolicy = { ...SAVED, passkeyLogin: true, registration: "open", requireMfa: true, passkeyRpId: "home.test", passkeyOrigins: ["https://home.test"] };
+    const now: AuthPolicy = { ...SAVED, passkeyLogin: true, registration: true, requireMfa: true, passkeyRpId: "home.test", passkeyOrigins: ["https://home.test"] };
     expect(mergeDraft(SAVED, SAVED, now)).toEqual(now);
   });
 

@@ -10,6 +10,7 @@ import {
   setSessionExpiredHandler,
 } from "./lib/apiFetch";
 import { clearDisplayPrefsCache, setDisplayPrefs } from "./lib/displayPrefs";
+import type { PasskeySession } from "./lib/passkeys";
 import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
 import { detectLanguage, fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
 
@@ -26,7 +27,7 @@ import "@fieldstack/controls/styles";
 import { AppShell, type RouteKey } from "./components/AppShell";
 import { AdminPinModal } from "./components/AdminPinModal";
 import { HomeView } from "./views/HomeView";
-import { LoginView, type PasskeySession } from "./views/LoginView";
+import { LoginView } from "./views/LoginView";
 import { SettingsView, type SettingsTab } from "./views/SettingsView";
 import { NotificationsView } from "./views/NotificationsView";
 import { AdminView } from "./views/AdminView";
@@ -180,6 +181,7 @@ function App() {
       return email ? { email } : null;
     },
   );
+  const [displayName, setDisplayName] = useState<string | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState(
     () => sessionStorage.getItem(SS.mustChangePw) === "true",
   );
@@ -264,11 +266,12 @@ function App() {
     setMfaSetupRequiredHandler(() => markMfaSetupRequired(true));
     // 새로 고침으로 세션이 이어질 때: 관리자 여부·2단계 인증 요구를 서버 기준으로 맞춘다
     void apiFetch("/auth/me")
-      .then((res) => res.json() as Promise<{ success?: boolean; data?: { isAdmin: boolean; mfaSetupRequired: boolean } }>)
+      .then((res) => res.json() as Promise<{ success?: boolean; data?: { isAdmin: boolean; mfaSetupRequired: boolean; displayName?: string | null } }>)
       .then((json) => {
         if (!json.success || !json.data) return;
         markMfaSetupRequired(json.data.mfaSetupRequired);
         setIsAdmin(json.data.isAdmin);
+        setDisplayName(json.data.displayName ?? null);
         if (json.data.isAdmin) sessionStorage.setItem(SS.admin, "true");
         else sessionStorage.removeItem(SS.admin);
       })
@@ -280,7 +283,9 @@ function App() {
   const effectiveRoute = useMemo<RouteKey>(() => {
     // OTP 대기 중: login 화면 유지 (LoginView 내부에서 step 전환)
     if (pendingOtpEmail) return "login";
-    // 미인증: login / forgot-password만 허용
+    // 초대 링크: 가입이 끝나 첫 화면으로 옮겨 갈 때까지 가입 화면 유지
+    if (route === "invite" && !mfaSetupRequired) return "invite";
+    // 미인증: login / forgot-password / invite만 허용
     if (!isAuthenticated) {
       return route === "forgot-password" ? "forgot-password" : "login";
     }
@@ -294,7 +299,7 @@ function App() {
   useEffect(() => {
     // 인증/비인증 가드로 effectiveRoute가 바뀔 때 해시를 일치시킨다.
     // 모듈 라우트는 subRoute를 보존해 #ledger/import 같은 주소가 사라지지 않게 처리한다.
-    const shouldKeepSubRoute = (getModuleView(effectiveRoute) !== null || effectiveRoute === "admin") && subRoute.length > 0;
+    const shouldKeepSubRoute = (getModuleView(effectiveRoute) !== null || effectiveRoute === "admin" || effectiveRoute === "invite") && subRoute.length > 0;
     const expectedHash = shouldKeepSubRoute ? `#${effectiveRoute}/${subRoute}` : `#${effectiveRoute}`;
     if (window.location.hash !== expectedHash) {
       window.location.hash = expectedHash;
@@ -303,6 +308,12 @@ function App() {
 
   const navigate = (nextRoute: RouteKey) => {
     setRoute(nextRoute);
+    if (window.location.hash.startsWith("#invite")) {
+      // 초대 토큰이 방문 기록에 남지 않게 그 자리를 새 주소로 바꾼다 (hashchange가 오지 않아 하위 경로도 직접 비움)
+      setSubRoute("");
+      window.history.replaceState(null, "", `#${nextRoute}`);
+      return;
+    }
     window.location.hash = nextRoute;
   };
 
@@ -429,8 +440,8 @@ function App() {
     await performLogin(email, password);
   };
 
-  /** 로그인 폼과 회원가입 직후 자동 로그인이 함께 쓴다 */
-  const performLogin = async (email: string, password: string): Promise<void> => {
+  /** 로그인 폼과 회원가입 직후 자동 로그인이 함께 쓴다. 들어갔거나 2단계 인증 코드를 기다리면 true */
+  const performLogin = async (email: string, password: string): Promise<boolean> => {
     try {
       type LoginResponse = {
         success: boolean;
@@ -459,21 +470,21 @@ function App() {
       if (res.status === 429) {
         setLoginLockedUntil(Date.now() + (json.retryAfterSeconds ?? 60) * 1000);
         setLoginError(null);
-        return;
+        return false;
       }
       if (json.code === "PASSWORD_LOGIN_DISABLED") {
         setLoginError(t('login.errors.passwordLoginDisabled'));
-        return;
+        return false;
       }
       if (json.code === "PASSKEY_REQUIRED") {
         // 비밀번호는 맞았지만 2단계 인증이 패스키뿐인 계정 (2단계 인증 요구가 켜져 있음)
         setLoginError(t('login.errors.passkeyRequired', { hosts: (json.hosts ?? []).join(", ") }));
-        return;
+        return false;
       }
       if (!res.ok || !json.success) {
         setLoginAttempts(loginAttempts + 1);
         setLoginError(t('login.errors.invalidCredentials'));
-        return;
+        return false;
       }
 
       const data = json.data!;
@@ -484,15 +495,17 @@ function App() {
         setPendingOtpEmail(email);
         setPendingChallengeId(data.challengeId);
         setOtpApiError(null);
-        return;
+        return true;
       }
 
       // type === "session"
       sessionStorage.setItem(SS.token, data.tokens.accessToken);
       sessionStorage.setItem(SS.refresh, data.tokens.refreshToken);
       handleLoginSuccess(email, data.isAdmin, data.isTempPassword, data.mfaSetupRequired === true);
+      return true;
     } catch {
       setLoginError(t('login.errors.serverError'));
+      return false;
     }
   };
 
@@ -573,6 +586,7 @@ function App() {
     setIsAuthenticated(false);
     setIsAdmin(false);
     setCurrentUser(null);
+    setDisplayName(null);
     clearAdminPinGrant();
     pinPrompt?.resolve(false);
     setPinPrompt(null);
@@ -613,7 +627,7 @@ function App() {
   ) : null;
 
   // Login page (no shell) — OTP step도 이 안에서 처리
-  if (effectiveRoute === "login") {
+  if (effectiveRoute === "login" || effectiveRoute === "invite") {
     return (
       <main className="auth-shell">
         <section className="auth-layout">
@@ -628,6 +642,8 @@ function App() {
             loginAttempts={loginAttempts}
             isLocked={isLocked}
             sessionExpired={sessionExpired}
+            inviteToken={effectiveRoute === "invite" ? subRoute : null}
+            onLeaveInvite={() => navigate("login")}
             onSignedUp={performLogin}
             onPasskeySignedIn={onPasskeySignedIn}
           />
@@ -682,6 +698,7 @@ function App() {
         moduleSubNav={MODULE_SUB_NAV}
         isAdmin={isAdmin}
         currentUser={currentUser}
+        displayName={displayName}
         notice={notice}
         unreadCount={unreadCount}
         updateBanner={updateBanner}

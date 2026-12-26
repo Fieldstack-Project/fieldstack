@@ -3,12 +3,11 @@
 
 import { passkeyRpIdUsable, type PasskeySite } from "@fieldstack/core/browser";
 
-export type Registration = "off" | "whitelist" | "open";
-
 export interface AuthPolicy {
   passwordLogin: boolean;
   passkeyLogin: boolean;
-  registration: Registration;
+  /** 스스로 가입 (꺼져 있어도 초대 링크로는 가입할 수 있음) */
+  registration: boolean;
   requireMfa: boolean;
   /** 패스키 Relying Party ID. 비어 있으면 PUBLIC_URL이나 연 주소를 따른다 */
   passkeyRpId: string;

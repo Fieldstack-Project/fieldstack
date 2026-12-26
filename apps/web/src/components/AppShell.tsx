@@ -6,7 +6,7 @@ import { apiFetch } from "../lib/apiFetch";
 import type { ModuleSubRoute } from "../moduleRegistry";
 
 // 코어 라우트 + 설치된 모듈 이름도 RouteKey에 포함 (가계부: "ledger" 등)
-export type CoreRouteKey = "login" | "forgot-password" | "home" | "marketplace" | "admin" | "change-password" | "notifications";
+export type CoreRouteKey = "login" | "forgot-password" | "invite" | "home" | "marketplace" | "admin" | "change-password" | "notifications";
 export type RouteKey = CoreRouteKey | string;
 
 interface AppShellProps {
@@ -17,6 +17,8 @@ interface AppShellProps {
   moduleSubNav?: Record<string, ModuleSubRoute[]>;
   isAdmin: boolean;
   currentUser: { email: string } | null;
+  /** 가입할 때 적은 이름 (없으면 이메일을 보여 줌) */
+  displayName?: string | null;
   notice: string;
   /** 안 읽은 알림 수 (알림함 메뉴·휴대폰 상단 종 표시) */
   unreadCount?: number;
@@ -57,6 +59,7 @@ export function AppShell({
   moduleSubNav = {},
   isAdmin,
   currentUser,
+  displayName = null,
   notice,
   unreadCount = 0,
   updateBanner,
@@ -66,7 +69,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { t } = useTranslation();
-  const userInitial = currentUser?.email.charAt(0).toUpperCase() ?? "?";
+  const userInitial = (displayName ?? currentUser?.email)?.charAt(0).toUpperCase() ?? "?";
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [sidebarModules, setSidebarModules] = useState<SidebarModule[]>([]);
   const [isCollapsed, setIsCollapsed] = useState(() => {
@@ -247,10 +250,10 @@ export function AppShell({
         {/* Footer */}
         <div className="shell-sidebar-footer">
           {currentUser && (
-            <div className="shell-user" title={isCollapsed ? currentUser.email : undefined}>
+            <div className="shell-user" title={isCollapsed || displayName ? currentUser.email : undefined}>
               <div className="shell-user-avatar" aria-hidden="true">{userInitial}</div>
               <div className="shell-user-info">
-                <p className="shell-user-email">{currentUser.email}</p>
+                <p className="shell-user-email">{displayName ?? currentUser.email}</p>
                 <p className="shell-user-role">{isAdmin ? t('sidebar.role.admin') : t('sidebar.role.user')}</p>
               </div>
             </div>

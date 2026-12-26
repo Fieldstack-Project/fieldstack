@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Alert, Button, FormField, Input, Modal, RadioGroup, Switch, Textarea } from "@fieldstack/controls";
+import { Alert, Button, FormField, Input, Modal, Switch, Textarea } from "@fieldstack/controls";
 import { checkPasskeySite, resolvePasskeySite, type PasskeySiteIssue } from "@fieldstack/core/browser";
 
 import { apiFetch } from "../lib/apiFetch";
@@ -12,7 +12,6 @@ import {
   samePasskeySite,
   samePolicy,
   type AuthPolicy,
-  type Registration,
 } from "../lib/securityDraft";
 import { TotpSetupModal } from "./TotpSetupView";
 
@@ -42,12 +41,9 @@ interface SecurityOverview {
   passkeyPublicOrigin: string | null;
   /** 등록된 패스키 수 (RP ID마다) */
   passkeyCounts: { rpId: string; count: number }[];
-  activeWhitelistRules: number;
 }
 
 const siteOf = (policy: AuthPolicy) => ({ rpId: policy.passkeyRpId, origins: policy.passkeyOrigins });
-
-const REGISTRATION_VALUES: Registration[] = ["off", "whitelist", "open"];
 
 export function AdminSecurityPanel() {
   const { t } = useTranslation();
@@ -291,22 +287,22 @@ export function AdminSecurityPanel() {
       {/* 회원가입 */}
       <p className="admin-panel-sub-title">{t("adminSecurity.registrationTitle")}</p>
       <div className="admin-reset-zone admin-security-card">
-        <RadioGroup
-          name="sec-registration"
-          options={REGISTRATION_VALUES.map((value) => ({ value, label: t(`adminSecurity.registration.${value}`) }))}
-          value={draft.registration}
-          onChange={(value) => update({ registration: value as Registration })}
-        />
-        <p className="admin-help-text">
-          {t("adminSecurity.inviteStillWorks")}
-          {!overview.emailVerificationAvailable && ` ${t("adminSecurity.noSmtp")}`}
-        </p>
-        {draft.registration === "whitelist" && overview.activeWhitelistRules === 0 && (
-          <Alert variant="warning">{t("adminSecurity.whitelistEmpty")}</Alert>
+        <div className="admin-security-row">
+          <div className="admin-reset-zone-info">
+            <p className="admin-reset-zone-title">{t("adminSecurity.registration")}</p>
+            <p className="admin-reset-zone-desc">{t("adminSecurity.registrationDesc")}</p>
+          </div>
+          <Switch
+            id="sec-registration"
+            checked={draft.registration}
+            onChange={(next) => update({ registration: next })}
+            label={draft.registration ? t("adminSecurity.on") : t("adminSecurity.off")}
+          />
+        </div>
+        {draft.registration && !draft.passwordLogin && (
+          <Alert variant="warning">{t("adminSecurity.registrationNeedsPassword")}</Alert>
         )}
-        {draft.registration === "open" && overview.activeWhitelistRules > 0 && (
-          <Alert variant="warning">{t("adminSecurity.whitelistActive", { count: overview.activeWhitelistRules })}</Alert>
-        )}
+        {!overview.emailVerificationAvailable && <p className="admin-help-text">{t("adminSecurity.noSmtp")}</p>}
       </div>
 
       {/* 2단계 인증 요구 */}

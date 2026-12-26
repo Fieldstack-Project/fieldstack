@@ -771,7 +771,8 @@
 .admin-table-wrap {
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  overflow: hidden;
+  /* 좁은 화면에서 오른쪽 버튼이 잘리지 않게 옆으로 밀 수 있다 */
+  overflow-x: auto;
   background: var(--bg-surface);
 }
 
@@ -815,7 +816,8 @@
 .admin-table-email {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-size: 13px;
   color: var(--text);
   word-break: break-all;
@@ -872,11 +874,31 @@
   white-space: nowrap;
 }
 
-.admin-wl-add-form {
+.admin-table-nowrap {
+  white-space: nowrap;
+}
+
+.admin-table-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.admin-invite-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-invite-head > button {
+  flex-shrink: 0;
+}
+
+.admin-invite-form {
   display: grid;
-  grid-template-columns: 140px 1fr auto;
-  gap: 8px;
-  align-items: end;
+  gap: 12px;
 }
 
 .admin-modal-actions {
@@ -905,8 +927,8 @@
 }
 
 @media (max-width: 720px) {
-  .admin-wl-add-form {
-    grid-template-columns: 1fr;
+  .admin-invite-head {
+    flex-direction: column;
   }
   .admin-table-actions {
     justify-content: flex-start;

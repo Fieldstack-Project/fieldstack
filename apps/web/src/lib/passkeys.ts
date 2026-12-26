@@ -44,6 +44,14 @@ export interface PasskeyOverview {
 /** 패스키를 등록하거나 지우면 보안 탭이 다시 읽게 알린다 */
 export const PASSKEYS_CHANGED_EVENT = 'fs-passkeys-changed';
 
+/** 패스키로 로그인하거나 가입하면 서버가 주는 세션 */
+export interface PasskeySession {
+  tokens: { accessToken: string; refreshToken: string };
+  email: string;
+  isAdmin: boolean;
+  isTempPassword: boolean;
+}
+
 export const originQuery = (): string => `?origin=${encodeURIComponent(window.location.origin)}`;
 
 export type PasskeyBlock = AddressIssue | 'unsupported' | null;
@@ -113,8 +121,6 @@ export function passkeyServerError(t: TFunction, status: number, body: ErrorBody
       return t('passkeys.errors.limit');
     case 'ACCOUNT_DISABLED':
       return t('passkeys.errors.accountDisabled');
-    case 'EMAIL_NOT_ALLOWED':
-      return t('passkeys.errors.notAllowed');
     case 'LAST_LOGIN_METHOD':
       return t('adminSecurity.lastLoginMethod');
     case 'CONFIRM_FAILED':
@@ -210,12 +216,32 @@ export async function registerPasskey(
   name: string,
   identity: string,
 ): Promise<Ceremony<unknown>> {
+  return createPasskey(t, send, {
+    optionsUrl: '/auth/passkey/register/options',
+    optionsBody: {},
+    verifyUrl: '/auth/passkey/register/verify',
+    verifyBody: { name },
+    headers: { 'X-Identity-Token': identity },
+  });
+}
+
+/** 서버에서 조건을 받아 기기에 새 패스키를 만들고 확인을 맡긴다 (등록·초대 링크 가입 공용) */
+export async function createPasskey<T>(
+  t: TFunction,
+  send: Fetcher,
+  o: {
+    optionsUrl: string;
+    optionsBody: unknown;
+    verifyUrl: string;
+    verifyBody: Record<string, unknown>;
+    headers?: Record<string, string>;
+  },
+): Promise<Ceremony<T>> {
   type Start = {
     challengeId: string;
     options: Parameters<typeof startRegistration>[0]['optionsJSON'];
   };
-  const headers = { 'X-Identity-Token': identity };
-  const start = await postPasskey<Start>(t, send, '/auth/passkey/register/options', {}, headers);
+  const start = await postPasskey<Start>(t, send, o.optionsUrl, o.optionsBody, o.headers);
   if (!start.ok) return start;
   let response: Awaited<ReturnType<typeof startRegistration>>;
   try {
@@ -223,12 +249,12 @@ export async function registerPasskey(
   } catch (err) {
     return { ok: false, error: passkeyDeviceError(t, err) };
   }
-  return postPasskey(
+  return postPasskey<T>(
     t,
     send,
-    '/auth/passkey/register/verify',
-    { challengeId: start.value.challengeId, response, name },
-    headers,
+    o.verifyUrl,
+    { ...o.verifyBody, challengeId: start.value.challengeId, response },
+    o.headers,
   );
 }
 

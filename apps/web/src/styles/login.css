@@ -100,6 +100,13 @@
   transform: translateX(-50px);
 }
 
+/* 가입 칸은 길어서 카드가 내용만큼 늘어난다 (제목이 왼쪽 위 표시와 겹치지 않게) */
+.login-panel-signup {
+  height: auto;
+  min-height: 580px;
+  padding: 44px 14px 24px;
+}
+
 /* ── Top label ──────────────────────────────────────────────── */
 .login-top-label {
   position: absolute;
@@ -321,4 +328,8 @@
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-faint);
+}
+
+.login-invite-back {
+  margin-top: 14px;
 }
