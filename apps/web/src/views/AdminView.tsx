@@ -41,6 +41,7 @@ interface AdminUser {
   /** 스스로 가입해 이메일을 확인하지 않은 계정이면 false (5부 F5) */
   emailVerified?: boolean;
   totpEnabled?: boolean;
+  passkeyCount?: number;
   createdAt: string;
 }
 
@@ -48,6 +49,7 @@ interface AdminUser {
 
 function pinAwareError(t: TFunction, json: { code?: string; error?: unknown }, fallback: string): string {
   if (json.code === "PIN_REQUIRED") return t("admin.pinCancelled");
+  if (json.code === "LAST_LOGIN_METHOD") return t("adminSecurity.lastLoginMethod");
   return typeof json.error === "string" && json.error ? json.error : fallback;
 }
 
@@ -130,6 +132,10 @@ export function AdminView({ section = "" }: AdminViewProps) {
   // 사용자 삭제 모달
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   // 토큰 재발급 — 있는 계정의 비밀번호를 새로 정하게 되므로 서버가 관리자 PIN을 묻는다 (5분 안에 맞혔으면 안 물음)
+  // 다른 사용자의 패스키 모두 지우기 (기기를 잃어버렸을 때) — 본인 것은 개인 설정에서
+  const [passkeyTarget, setPasskeyTarget] = useState<AdminUser | null>(null);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
+  const [passkeySubmitting, setPasskeySubmitting] = useState(false);
   const [reissueTarget, setReissueTarget] = useState<AdminUser | null>(null);
   const [reissueError, setReissueError] = useState<string | null>(null);
   const [reissueSubmitting, setReissueSubmitting] = useState(false);
@@ -454,9 +460,9 @@ export function AdminView({ section = "" }: AdminViewProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !user.isActive }),
       });
-      const json = await res.json() as { success: boolean; error?: string };
+      const json = await res.json() as { success: boolean; code?: string; error?: string };
       if (!res.ok || !json.success) {
-        setUsersNotice(json.error ?? t("admin.err.changeFailed"));
+        setUsersNotice(pinAwareError(t, json, t("admin.err.changeFailed")));
         return;
       }
       void fetchUsers();
@@ -514,6 +520,32 @@ export function AdminView({ section = "" }: AdminViewProps) {
       setReissueError(t("admin.err.server"));
     } finally {
       setReissueSubmitting(false);
+    }
+  };
+
+  const closePasskeyReset = () => {
+    setPasskeyTarget(null);
+    setPasskeyError(null);
+  };
+
+  const handlePasskeyResetSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!passkeyTarget || passkeySubmitting) return;
+    setPasskeySubmitting(true);
+    setPasskeyError(null);
+    try {
+      const res = await apiFetch(`/admin/users/${passkeyTarget.id}/passkeys`, { method: "DELETE" });
+      const json = await res.json() as { success: boolean; code?: string; error?: string };
+      if (!res.ok || !json.success) {
+        setPasskeyError(pinAwareError(t, json, t("admin.err.changeFailed")));
+        return;
+      }
+      closePasskeyReset();
+      void fetchUsers();
+    } catch {
+      setPasskeyError(t("admin.err.server"));
+    } finally {
+      setPasskeySubmitting(false);
     }
   };
 
@@ -830,6 +862,11 @@ export function AdminView({ section = "" }: AdminViewProps) {
                                   {t("admin.users.totp")}
                                 </span>
                               )}
+                              {(u.passkeyCount ?? 0) > 0 && (
+                                <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.passkeysTitle")}>
+                                  {t("admin.users.passkeys", { n: u.passkeyCount })}
+                                </span>
+                              )}
                             </td>
                             <td>
                               <span className={`admin-table-pill ${u.isAdmin ? "admin-table-pill-accent" : ""}`}>
@@ -854,6 +891,11 @@ export function AdminView({ section = "" }: AdminViewProps) {
                               <Button size="sm" type="button" onClick={() => setReissueTarget(u)}>
                                 {t("admin.users.reissue")}
                               </Button>
+                              {(u.passkeyCount ?? 0) > 0 && u.email !== sessionStorage.getItem("fs_email") && (
+                                <Button size="sm" type="button" onClick={() => setPasskeyTarget(u)}>
+                                  {t("admin.users.resetPasskeys")}
+                                </Button>
+                              )}
                               <Button size="sm" variant="danger" type="button" onClick={() => setDeleteTarget(u)}>
                                 {t("admin.delete")}
                               </Button>
@@ -1015,6 +1057,23 @@ export function AdminView({ section = "" }: AdminViewProps) {
                   <Button size="sm" variant="primary" type="submit"
                     disabled={reissueSubmitting} loading={reissueSubmitting}>
                     {t("admin.reissue.submit")}
+                  </Button>
+                </div>
+              </form>
+            </Modal>
+
+            {/* ── 패스키 모두 지우기 확인 모달 (서버가 관리자 PIN을 물음) ── */}
+            <Modal open={passkeyTarget !== null} onClose={closePasskeyReset} title={t("admin.resetPasskeys.title")} size="sm">
+              <form onSubmit={handlePasskeyResetSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
+                <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
+                  <strong style={{ color: "var(--text)" }}>{passkeyTarget?.email}</strong><br />
+                  {t("admin.resetPasskeys.desc", { n: passkeyTarget?.passkeyCount ?? 0 })}
+                </p>
+                {passkeyError && <p className="admin-pin-error" role="alert">{passkeyError}</p>}
+                <div className="admin-modal-actions">
+                  <Button size="sm" type="button" onClick={closePasskeyReset}>{t("admin.cancel")}</Button>
+                  <Button size="sm" variant="danger" type="submit" disabled={passkeySubmitting} loading={passkeySubmitting}>
+                    {t("admin.resetPasskeys.submit")}
                   </Button>
                 </div>
               </form>

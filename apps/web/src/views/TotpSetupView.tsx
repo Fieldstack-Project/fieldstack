@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Alert, Button, Modal, OtpInput } from "@fieldstack/controls";
 
+import { PasskeyForm, type IdentityGrant } from "../components/PasskeyForm";
 import { apiFetch } from "../lib/apiFetch";
+import { originQuery, passkeyBlock, passkeyBlockText, type PasskeyOverview } from "../lib/passkeys";
 
 import "../styles/change-password.css";
 import "../styles/totp-setup.css";
@@ -149,20 +151,68 @@ function TotpSetupBody({ state }: { state: ReturnType<typeof useTotpEnrollment> 
   );
 }
 
-/** 로그인 뒤 등록이 필요할 때 — 전체 화면. 등록하거나 로그아웃만 할 수 있다. */
+/** 이 부품이 보일 때 TOTP 등록을 시작한다 */
+function TotpSetupInline({ onDone }: TotpSetupProps) {
+  return <TotpSetupBody state={useTotpEnrollment(onDone)} />;
+}
+
+/**
+ * 로그인 뒤 등록이 필요할 때 — 전체 화면. 등록하거나 로그아웃만 할 수 있다.
+ * 패스키 로그인이 켜져 있으면 인증 앱(TOTP)과 패스키 가운데 고른다. 꺼져 있으면 바로 TOTP.
+ */
 export function TotpSetupRequiredView({ onDone, onLogout }: TotpSetupProps & { onLogout: () => void }) {
   const { t } = useTranslation();
-  const state = useTotpEnrollment(onDone);
+  const [choice, setChoice] = useState<"totp" | "passkey" | null>(null);
+  const [passkeys, setPasskeys] = useState<PasskeyOverview | null>(null);
+  const grant = useRef<IdentityGrant | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiFetch(`/auth/passkey${originQuery()}`)
+      .then((res) => res.json() as Promise<{ success?: boolean; data?: PasskeyOverview }>)
+      .then((json) => {
+        if (cancelled) return;
+        if (json.success && json.data?.enabled) setPasskeys(json.data);
+        else setChoice("totp");
+      })
+      .catch(() => { if (!cancelled) setChoice("totp"); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const block = passkeys ? passkeyBlock(passkeys.publicOrigin) : null;
   return (
     <main className="cpw-shell">
       <section className="panel cpw-panel" aria-labelledby="totp-title">
         <div className="cpw-header">
           <span className="cpw-icon" aria-hidden="true">🔐</span>
           <h1 className="cpw-title" id="totp-title">{t("totpSetup.titleRequired")}</h1>
-          <p className="cpw-desc">{t("totpSetup.descRequired")}</p>
+          <p className="cpw-desc">{passkeys ? t("totpSetup.descRequiredChoice") : t("totpSetup.descRequired")}</p>
         </div>
-        <TotpSetupBody state={state} />
+        {!choice && !passkeys && <p className="cpw-desc">{t("totpSetup.loading")}</p>}
+        {!choice && passkeys && (
+          <div className="mfa-choice">
+            <Button variant="primary" block type="button" disabled={block !== null} onClick={() => setChoice("passkey")}>
+              {t("totpSetup.choosePasskey")}
+            </Button>
+            <p className="passkey-note">
+              {block ? passkeyBlockText(t, block, passkeys.publicOrigin) : t("totpSetup.choosePasskeyDesc")}
+            </p>
+            <Button block type="button" onClick={() => setChoice("totp")}>
+              {t("totpSetup.chooseTotp")}
+            </Button>
+            <p className="passkey-note">{t("totpSetup.chooseTotpDesc")}</p>
+          </div>
+        )}
+        {choice === "totp" && <TotpSetupInline onDone={onDone} />}
+        {choice === "passkey" && passkeys && (
+          <PasskeyForm methods={passkeys.confirmMethods} grant={grant} onDone={onDone} />
+        )}
         <div className="totp-footer">
+          {choice && passkeys && (
+            <Button variant="ghost" type="button" onClick={() => setChoice(null)}>
+              {t("totpSetup.chooseAgain")}
+            </Button>
+          )}
           <Button variant="ghost" type="button" onClick={onLogout}>
             {t("totpSetup.logout")}
           </Button>

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Alert, Button, FormField, Modal, Select, Switch } from "@fieldstack/controls";
 
+import { PasskeySection } from "../components/PasskeySection";
 import { apiFetch } from "../lib/apiFetch";
 import {
   CURRENCY_CODES,
@@ -322,6 +323,8 @@ export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, on
           </div>
         </section>
       )}
+
+      {tab === "general" && <PasskeySection />}
 
       {tab === "notifications" && (
         <section className="settings-section" aria-labelledby="settings-notify">

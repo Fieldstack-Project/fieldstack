@@ -5,6 +5,7 @@ export type Registration = "off" | "whitelist" | "open";
 
 export interface AuthPolicy {
   passwordLogin: boolean;
+  passkeyLogin: boolean;
   registration: Registration;
   requireMfa: boolean;
 }
@@ -16,6 +17,7 @@ export interface AuthPolicy {
 export function mergeDraft(savedBefore: AuthPolicy, draft: AuthPolicy, savedNow: AuthPolicy): AuthPolicy {
   return {
     passwordLogin: draft.passwordLogin !== savedBefore.passwordLogin ? draft.passwordLogin : savedNow.passwordLogin,
+    passkeyLogin: draft.passkeyLogin !== savedBefore.passkeyLogin ? draft.passkeyLogin : savedNow.passkeyLogin,
     registration: draft.registration !== savedBefore.registration ? draft.registration : savedNow.registration,
     requireMfa: draft.requireMfa !== savedBefore.requireMfa ? draft.requireMfa : savedNow.requireMfa,
   };

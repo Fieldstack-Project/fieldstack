@@ -4,15 +4,14 @@ import { useTranslation } from "react-i18next";
 import { Alert, Button, Modal, RadioGroup, Switch } from "@fieldstack/controls";
 
 import { apiFetch } from "../lib/apiFetch";
+import { PASSKEYS_CHANGED_EVENT, passkeyBlock, passkeyBlockText } from "../lib/passkeys";
 import { mergeDraft, type AuthPolicy, type Registration } from "../lib/securityDraft";
 import { TotpSetupModal } from "./TotpSetupView";
 
 // 관리 화면 "보안 설정" 위쪽 — 로그인 방법·회원가입·2단계 인증 요구 (5부 F5).
 // 저장할 때 서버가 관리자 PIN을 묻고(5분 안에 맞혔으면 안 물음), 바뀐 내용은 감사 로그에 남는다.
 // 마지막 로그인 방법을 끄는 것은 화면도 막고 서버도 거절한다(LAST_LOGIN_METHOD).
-// 패스키·외부 로그인(OIDC)이 생기면 서버의 methods 목록에 함께 나온다 — 화면은 그 목록으로 센다.
-
-
+// 패스키는 등록한 활성 관리자가 있을 때만 "쓸 수 있는 방법"이다 — 서버의 methods 목록(usable)으로 센다.
 
 interface LoginMethod {
   id: string;
@@ -27,13 +26,24 @@ interface SecurityOverview {
   methods: LoginMethod[];
   emailVerificationAvailable: boolean;
   selfTotpEnabled: boolean;
+  /** 내 계정에 쓸 수 있는 패스키가 있는지 */
+  selfPasskey: boolean;
+  /** 패스키가 없는 활성 사용자 수 */
+  usersWithoutPasskey: number;
+  /** 패스키를 쓸 주소를 PUBLIC_URL로 정해 두었으면 그 주소 */
+  passkeyPublicOrigin: string | null;
   activeWhitelistRules: number;
 }
 
 const REGISTRATION_VALUES: Registration[] = ["off", "whitelist", "open"];
 
 function samePolicy(a: AuthPolicy, b: AuthPolicy): boolean {
-  return a.passwordLogin === b.passwordLogin && a.registration === b.registration && a.requireMfa === b.requireMfa;
+  return (
+    a.passwordLogin === b.passwordLogin &&
+    a.passkeyLogin === b.passkeyLogin &&
+    a.registration === b.registration &&
+    a.requireMfa === b.requireMfa
+  );
 }
 
 export function AdminSecurityPanel() {
@@ -78,14 +88,21 @@ export function AdminSecurityPanel() {
     void load();
   }, [load]);
 
+  // 개인 설정 창에서 패스키를 등록·삭제하면 "쓸 수 있는 방법"이 바뀐다 (고친 칸은 그대로 둠)
+  useEffect(() => {
+    const refresh = () => void load(true);
+    window.addEventListener(PASSKEYS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(PASSKEYS_CHANGED_EVENT, refresh);
+  }, [load]);
+
   if (loadError) return <Alert variant="error">{loadError}</Alert>;
   if (!overview || !draft) return <p className="admin-help-text">{t("adminSecurity.loading")}</p>;
 
-  // 비밀번호 말고 켜져 있고 쓸 수 있는 로그인 방법이 있는지 (지금은 비밀번호뿐 — 패스키·OIDC 자리)
-  const otherUsableMethod = overview.methods.some((m) => m.id !== "password" && m.enabled && m.usable);
-  const otherMethods = overview.methods.filter((m) => m.id !== "password");
+  const adminHasPasskey = overview.methods.some((m) => m.id === "passkey" && m.usable);
+  const passkeyProblem = passkeyBlock(overview.passkeyPublicOrigin);
   const dirty = !samePolicy(draft, overview.policy);
-  const mfaBlocked = !overview.selfTotpEnabled && !overview.policy.requireMfa;
+  const selfHasFactor = overview.selfTotpEnabled || (overview.selfPasskey && draft.passkeyLogin);
+  const mfaBlocked = !selfHasFactor && !overview.policy.requireMfa;
 
   const update = (patch: Partial<AuthPolicy>) => {
     setDraft({ ...draft, ...patch });
@@ -93,12 +110,13 @@ export function AdminSecurityPanel() {
     setSaveError(null);
   };
 
-  const onPasswordLogin = (next: boolean) => {
-    if (!next && !otherUsableMethod) {
+  const onLoginMethod = (patch: Partial<Pick<AuthPolicy, "passwordLogin" | "passkeyLogin">>) => {
+    const next = { ...draft, ...patch };
+    if (!next.passwordLogin && !(next.passkeyLogin && adminHasPasskey)) {
       setLastMethodAlert(true);
       return;
     }
-    update({ passwordLogin: next });
+    update(patch);
   };
 
   const save = async () => {
@@ -126,6 +144,8 @@ export function AdminSecurityPanel() {
         setSaveError(
           json.code === "PIN_REQUIRED"
             ? t("adminSecurity.pinRequired")
+            : json.code === "MFA_SELF_REQUIRED"
+            ? t("adminSecurity.mfaSelfRequired")
             : json.error ?? t("adminSecurity.saveFailed"),
         );
         return;
@@ -153,12 +173,35 @@ export function AdminSecurityPanel() {
           <Switch
             id="sec-password-login"
             checked={draft.passwordLogin}
-            onChange={onPasswordLogin}
+            onChange={(next) => onLoginMethod({ passwordLogin: next })}
             label={draft.passwordLogin ? t("adminSecurity.on") : t("adminSecurity.off")}
           />
         </div>
-        {otherMethods.length === 0 && (
-          <p className="admin-help-text">{t("adminSecurity.noOtherMethods")}</p>
+        {!draft.passwordLogin && overview.usersWithoutPasskey > 0 && (
+          <Alert variant="warning">{t("adminSecurity.usersWithoutPasskey", { count: overview.usersWithoutPasskey })}</Alert>
+        )}
+        <div className="admin-security-row">
+          <div className="admin-reset-zone-info">
+            <p className="admin-reset-zone-title">{t("adminSecurity.passkeyLogin")}</p>
+            <p className="admin-reset-zone-desc">{t("adminSecurity.passkeyLoginDesc")}</p>
+          </div>
+          <Switch
+            id="sec-passkey-login"
+            checked={draft.passkeyLogin}
+            onChange={(next) => onLoginMethod({ passkeyLogin: next })}
+            label={draft.passkeyLogin ? t("adminSecurity.on") : t("adminSecurity.off")}
+          />
+        </div>
+        {passkeyProblem && (
+          <Alert variant="warning">{passkeyBlockText(t, passkeyProblem, overview.passkeyPublicOrigin)}</Alert>
+        )}
+        <p className="admin-help-text">
+          {overview.passkeyPublicOrigin
+            ? t("adminSecurity.passkeyAddressPinned", { address: overview.passkeyPublicOrigin })
+            : t("adminSecurity.passkeyAddressOpen", { host: window.location.hostname })}
+        </p>
+        {draft.passwordLogin && !adminHasPasskey && (
+          <p className="admin-help-text">{t("adminSecurity.passkeyNeedsAdmin")}</p>
         )}
       </div>
 
@@ -199,8 +242,10 @@ export function AdminSecurityPanel() {
             label={draft.requireMfa ? t("adminSecurity.on") : t("adminSecurity.off")}
           />
         </div>
-        {overview.selfTotpEnabled ? (
-          <p className="admin-help-text">{t("adminSecurity.selfTotpDone")}</p>
+        {selfHasFactor ? (
+          <p className="admin-help-text">
+            {overview.selfTotpEnabled ? t("adminSecurity.selfTotpDone") : t("adminSecurity.selfPasskeyDone")}
+          </p>
         ) : (
           <div className="admin-security-row">
             <p className="admin-help-text">{t("adminSecurity.selfTotpNeeded")}</p>

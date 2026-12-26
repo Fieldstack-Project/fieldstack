@@ -6,10 +6,19 @@ import { validatePassword } from '@fieldstack/core/browser';
 
 import { PasswordMatchHint } from '../components/PasswordMatchHint';
 import { passwordProblemText, PasswordRuleList } from '../components/PasswordRuleList';
+import { assertPasskey, originQuery, passkeyBlock, passkeyBlockText, type AddressIssue } from '../lib/passkeys';
 
 const MAX_OTP_ATTEMPTS = 5;
 const RESEND_COOLDOWN_SEC = 30;
 const MAX_LOGIN_ATTEMPTS = 5;
+
+/** 패스키 로그인이 끝나면 서버가 주는 세션 */
+export interface PasskeySession {
+  tokens: { accessToken: string; refreshToken: string };
+  email: string;
+  isAdmin: boolean;
+  isTempPassword: boolean;
+}
 
 interface LoginViewProps {
   onLogin: (event: FormEvent<HTMLFormElement>) => void;
@@ -24,11 +33,15 @@ interface LoginViewProps {
   sessionExpired: boolean;
   /** 가입이 끝나면 같은 이메일·비밀번호로 로그인 */
   onSignedUp: (email: string, password: string) => Promise<void>;
+  onPasskeySignedIn: (session: PasskeySession) => void;
 }
 
 /** GET /auth/methods — 로그인 화면이 보여 줄 것 (로그인 전에도 읽을 수 있음) */
 interface AuthMethods {
   passwordLogin: boolean;
+  /** 예전 서버는 주지 않음 */
+  passkeyLogin?: boolean;
+  passkeyIssue?: AddressIssue | null;
   registration: 'off' | 'whitelist' | 'open';
   emailVerification: boolean;
 }
@@ -45,6 +58,7 @@ export function LoginView({
   isLocked,
   sessionExpired,
   onSignedUp,
+  onPasskeySignedIn,
 }: LoginViewProps) {
   const { t } = useTranslation();
   const [remember, setRemember] = useState(false);
@@ -53,7 +67,7 @@ export function LoginView({
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/auth/methods')
+    fetch(`/auth/methods${originQuery()}`)
       .then((res) => res.json() as Promise<{ success?: boolean; data?: AuthMethods }>)
       .then((json) => {
         if (!cancelled && json.success && json.data) setMethods(json.data);
@@ -63,6 +77,22 @@ export function LoginView({
   }, []);
 
   const canSignUp = methods !== null && methods.passwordLogin && methods.registration !== 'off';
+
+  const passwordLogin = methods?.passwordLogin ?? true;
+  // 이 주소에서 패스키를 쓸 수 없는 이유 — 서버가 본 것이 먼저, 그다음 이 브라우저
+  const passkeyProblem = methods?.passkeyIssue ?? passkeyBlock(null);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState('');
+
+  const signInWithPasskey = async () => {
+    if (passkeyBusy) return;
+    setPasskeyBusy(true);
+    setPasskeyError('');
+    const result = await assertPasskey<PasskeySession>(t, fetch, '/auth/passkey/login/options', '/auth/passkey/login/verify');
+    setPasskeyBusy(false);
+    if (result.ok) onPasskeySignedIn(result.value);
+    else setPasskeyError(result.error);
+  };
 
   const [otpCode, setOtpCode] = useState('');
   const [otpError, setOtpError] = useState('');
@@ -158,57 +188,82 @@ export function LoginView({
               </Alert>
             )}
 
-            <form className="stack login-form" onSubmit={onLogin} noValidate>
-              <FormField label={t('login.emailLabel')} htmlFor="login-email">
-                <Input
-                  id="login-email"
-                  type="email"
-                  name="email"
-                  placeholder="owner@fieldstack.dev"
-                  autoComplete="email"
-                  required
-                  disabled={isLocked}
-                />
-              </FormField>
-              <FormField label={t('login.passwordLabel')} htmlFor="login-password">
-                <Input
-                  id="login-password"
-                  type="password"
-                  name="password"
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  required
-                  disabled={isLocked}
-                />
-              </FormField>
-              <div className="login-row">
-                <Checkbox
-                  checked={remember}
-                  onChange={(e) => setRemember(e.target.checked)}
-                  label={t('login.rememberMe')}
-                  disabled={isLocked}
-                />
-                <Button variant="ghost" type="button" onClick={onForgotPassword}>
-                  {t('login.forgotPassword')}
-                </Button>
+            {passwordLogin ? (
+              <form className="stack login-form" onSubmit={onLogin} noValidate>
+                <FormField label={t('login.emailLabel')} htmlFor="login-email">
+                  <Input
+                    id="login-email"
+                    type="email"
+                    name="email"
+                    placeholder="owner@fieldstack.dev"
+                    autoComplete="email"
+                    required
+                    disabled={isLocked}
+                  />
+                </FormField>
+                <FormField label={t('login.passwordLabel')} htmlFor="login-password">
+                  <Input
+                    id="login-password"
+                    type="password"
+                    name="password"
+                    placeholder="••••••••"
+                    autoComplete="current-password"
+                    required
+                    disabled={isLocked}
+                  />
+                </FormField>
+                <div className="login-row">
+                  <Checkbox
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                    label={t('login.rememberMe')}
+                    disabled={isLocked}
+                  />
+                  <Button variant="ghost" type="button" onClick={onForgotPassword}>
+                    {t('login.forgotPassword')}
+                  </Button>
+                </div>
+                <div className="actions login-actions">
+                  <Button variant="primary" block type="submit" disabled={isLocked}>
+                    {t('login.signInButton')}
+                  </Button>
+                  {sessionExpired && (
+                    <p className="login-inline-warn" role="status">{t('login.errors.sessionExpired')}</p>
+                  )}
+                  {!isLocked && loginError && (
+                    <p className="login-inline-error" role="alert">{loginError}</p>
+                  )}
+                  {showAttemptsWarning && (
+                    <p className="login-inline-warn">
+                      {t('login.errors.attemptsWarning', { n: loginAttempts, max: MAX_LOGIN_ATTEMPTS })}
+                    </p>
+                  )}
+                </div>
+              </form>
+            ) : (
+              sessionExpired && <p className="login-inline-warn" role="status">{t('login.errors.sessionExpired')}</p>
+            )}
+
+            {methods?.passkeyLogin && (
+              <div className="login-passkey">
+                {passwordLogin && <p className="login-passkey-or" aria-hidden="true">{t('login.or')}</p>}
+                {passkeyProblem ? (
+                  <p className="login-passkey-hint">{passkeyBlockText(t, passkeyProblem)}</p>
+                ) : (
+                  <Button
+                    variant={passwordLogin ? undefined : 'primary'}
+                    block
+                    type="button"
+                    loading={passkeyBusy}
+                    disabled={passkeyBusy}
+                    onClick={() => void signInWithPasskey()}
+                  >
+                    {t('login.passkeyButton')}
+                  </Button>
+                )}
+                {passkeyError && <p className="login-inline-error" role="alert">{passkeyError}</p>}
               </div>
-              <div className="actions login-actions">
-                <Button variant="primary" block type="submit" disabled={isLocked}>
-                  {t('login.signInButton')}
-                </Button>
-                {sessionExpired && (
-                  <p className="login-inline-warn" role="status">{t('login.errors.sessionExpired')}</p>
-                )}
-                {!isLocked && loginError && (
-                  <p className="login-inline-error" role="alert">{loginError}</p>
-                )}
-                {showAttemptsWarning && (
-                  <p className="login-inline-warn">
-                    {t('login.errors.attemptsWarning', { n: loginAttempts, max: MAX_LOGIN_ATTEMPTS })}
-                  </p>
-                )}
-              </div>
-            </form>
+            )}
 
             {canSignUp && (
               <p className="login-signup-row">
@@ -219,8 +274,7 @@ export function LoginView({
               </p>
             )}
 
-            {/* OAuth/Passkey: 미설정 시 미노출 — 서버에서 enabled 플래그 수신 시 표시 예정 */}
-            {/* TODO(Phase 1.95+): enabled 설정값 기반으로 OAuth/Passkey 버튼 조건부 렌더링 */}
+            {/* 싱글 사인온(OIDC)이 생기면 패스키 단추 옆에 — /auth/methods가 켜져 있다고 할 때만 */}
           </div>
         ) : (
           <div className="login-panel-body">

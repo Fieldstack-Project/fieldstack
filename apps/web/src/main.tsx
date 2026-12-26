@@ -26,7 +26,7 @@ import "@fieldstack/controls/styles";
 import { AppShell, type RouteKey } from "./components/AppShell";
 import { AdminPinModal } from "./components/AdminPinModal";
 import { HomeView } from "./views/HomeView";
-import { LoginView } from "./views/LoginView";
+import { LoginView, type PasskeySession } from "./views/LoginView";
 import { SettingsView, type SettingsTab } from "./views/SettingsView";
 import { NotificationsView } from "./views/NotificationsView";
 import { AdminView } from "./views/AdminView";
@@ -454,7 +454,7 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const json = await res.json() as LoginResponse & { code?: string };
+      const json = await res.json() as LoginResponse & { code?: string; hosts?: string[] };
 
       if (res.status === 429) {
         setLoginLockedUntil(Date.now() + (json.retryAfterSeconds ?? 60) * 1000);
@@ -463,6 +463,11 @@ function App() {
       }
       if (json.code === "PASSWORD_LOGIN_DISABLED") {
         setLoginError(t('login.errors.passwordLoginDisabled'));
+        return;
+      }
+      if (json.code === "PASSKEY_REQUIRED") {
+        // 비밀번호는 맞았지만 2단계 인증이 패스키뿐인 계정 (2단계 인증 요구가 켜져 있음)
+        setLoginError(t('login.errors.passkeyRequired', { hosts: (json.hosts ?? []).join(", ") }));
         return;
       }
       if (!res.ok || !json.success) {
@@ -489,6 +494,12 @@ function App() {
     } catch {
       setLoginError(t('login.errors.serverError'));
     }
+  };
+
+  const onPasskeySignedIn = (session: PasskeySession) => {
+    sessionStorage.setItem(SS.token, session.tokens.accessToken);
+    sessionStorage.setItem(SS.refresh, session.tokens.refreshToken);
+    handleLoginSuccess(session.email, session.isAdmin, session.isTempPassword);
   };
 
   const onPasswordChanged = (revokedSessions: number) => {
@@ -618,6 +629,7 @@ function App() {
             isLocked={isLocked}
             sessionExpired={sessionExpired}
             onSignedUp={performLogin}
+            onPasskeySignedIn={onPasskeySignedIn}
           />
         </section>
       </main>

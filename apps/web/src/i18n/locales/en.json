@@ -42,6 +42,8 @@
     "rememberMe": "Remember me",
     "forgotPassword": "Forgot password?",
     "signInButton": "Sign in",
+    "or": "or",
+    "passkeyButton": "Sign in with a passkey",
     "otpTitle": "Two-step verification",
     "otpSubtitle": "Enter the 6-digit code from the authenticator app linked to <strong>{{email}}</strong>.",
     "otpVerify": "Verify",
@@ -54,7 +56,8 @@
       "sessionExpired": "Your session has expired. Please sign in again.",
       "attemptsWarning": "Sign-in attempt {{n}}/{{max}} — the account is locked for a while if you go over.",
       "serverError": "Failed to connect to server. Please try again later.",
-      "passwordLoginDisabled": "Password sign-in is turned off. Please contact your administrator."
+      "passwordLoginDisabled": "Password sign-in is turned off. Please contact your administrator.",
+      "passkeyRequired": "This account needs two-step verification, so a password alone isn't enough. Sign in with your passkey (registered at: {{hosts}})."
     },
     "noAccount": "Don't have an account?",
     "signUpLink": "Sign up"
@@ -305,6 +308,12 @@
   "totpSetup": {
     "titleRequired": "Two-step verification is required",
     "descRequired": "Your administrator requires two-step verification for every account. Add this account to an authenticator app (Google Authenticator, 1Password, …) to continue.",
+    "descRequiredChoice": "Your administrator requires two-step verification for every account. Set up either a passkey or an authenticator app to continue.",
+    "choosePasskey": "Set up a passkey",
+    "choosePasskeyDesc": "Uses this device's fingerprint, face or PIN, or a security key. Next time you can sign in without a password.",
+    "chooseTotp": "Set up an authenticator app",
+    "chooseTotpDesc": "Signing in asks for a 6-digit code from the app. Works at any address.",
+    "chooseAgain": "Choose another way",
     "titleOptional": "Set up two-step verification",
     "descOptional": "Once set up, signing in asks for a 6-digit code from your authenticator app.",
     "step1": "1. In your authenticator app, choose \"enter a setup key\" and type the key below. If the app is on this device, you can also tap the link.",
@@ -322,6 +331,76 @@
     "close": "Close",
     "done": "Two-step verification is set up."
   },
+  "passkeys": {
+    "title": "Passkeys",
+    "desc": "Sign in with this device's fingerprint, face or PIN, or a security key, instead of a password. A passkey works only at the address where it was added.",
+    "disabledNote": "Your administrator has turned passkey sign-in off, so these can't be used right now. You can only delete them.",
+    "created": "Added {{date}}",
+    "lastUsed": "Last used {{date}}",
+    "neverUsed": "Not used yet",
+    "address": "Address {{host}}",
+    "synced": "Synced across devices",
+    "defaultName": "My device",
+    "cancel": "Cancel",
+    "add": {
+      "button": "Add passkey",
+      "name": "Device name",
+      "nameHint": "A name you'll recognize in the list",
+      "submit": "Create passkey",
+      "done": "Passkey added."
+    },
+    "rename": {
+      "button": "Rename",
+      "submit": "Save",
+      "done": "Renamed.",
+      "failed": "Could not rename it."
+    },
+    "delete": {
+      "button": "Delete",
+      "desc": "Delete the passkey \"{{name}}\". You won't be able to sign in with it any more. Remove the copy saved on the device in the device's own passkey settings.",
+      "submit": "Delete",
+      "done": "Passkey deleted."
+    },
+    "confirm": {
+      "password": "Confirm with password",
+      "totp": "Confirm with an authenticator code",
+      "passkey": "Confirm with an existing passkey",
+      "passwordLabel": "Confirm it's you — current password",
+      "totpLabel": "Confirm it's you — 6-digit authenticator code",
+      "why": "This keeps someone else at an open screen from changing your passkeys (not asked again for 5 minutes).",
+      "passkeyHint": "You'll first confirm it's you with a passkey you already added.",
+      "failed": "Could not confirm it's you. Please check and try again.",
+      "again": "The confirmation has expired. Please confirm again.",
+      "noMethod": "There's no way to confirm it's you at this address. Open the address where you added your passkey."
+    },
+    "block": {
+      "insecure": "Passkeys don't work here because this address isn't encrypted (http). Open an https address, or localhost on the server itself.",
+      "ipAddress": "Passkeys don't work here because this page was opened by IP address. Open an https address with a name, or localhost on the server itself.",
+      "otherAddress": "Passkeys don't work at this address. Open {{address}} instead.",
+      "otherAddressUnknown": "Passkeys don't work at this address. Open the public address set by your administrator.",
+      "hostMismatch": "The server couldn't verify this address, so passkeys don't work. Ask your administrator to check the public address (PUBLIC_URL) or proxy setting (FIELDSTACK_TRUST_PROXY).",
+      "unsupported": "This browser doesn't support passkeys.",
+      "invalid": "Passkeys don't work at this address."
+    },
+    "errors": {
+      "load": "Could not load your passkeys.",
+      "server": "Could not reach the server. Please try again shortly.",
+      "locked": "Too many failed attempts. Please try again later.",
+      "disabled": "Passkey sign-in is off.",
+      "expired": "That took too long. Please try again.",
+      "unknown": "This passkey isn't registered on this server. It may have been deleted, or added at another address.",
+      "cloned": "Blocked because this passkey may have been copied. Sign in another way, delete it and add a new one.",
+      "invalid": "Could not verify the passkey. Please try again.",
+      "exists": "This passkey is already added.",
+      "limit": "You've reached the maximum number of passkeys. Delete ones you don't use.",
+      "accountDisabled": "This account is turned off. Please contact your administrator.",
+      "notAllowed": "This account can't sign in right now. Please contact your administrator.",
+      "alreadyOnDevice": "This device already has a passkey for this account.",
+      "deviceUnfit": "This device or security key can't be used. Use one with a fingerprint, face or PIN set up.",
+      "cancelled": "Cancelled or timed out. You also see this when there's no matching passkey for this address.",
+      "device": "The device couldn't complete the passkey request. Please try again."
+    }
+  },
   "adminSecurity": {
     "lastLoginMethod": "You cannot disable every sign-in method. At least one sign-in method must stay enabled.",
     "loadFailed": "Could not load security settings.",
@@ -332,9 +411,16 @@
     "methodsTitle": "Sign-in methods",
     "passwordLogin": "Password sign-in",
     "passwordLoginDesc": "Sign in with email and password.",
+    "passkeyLogin": "Passkey sign-in",
+    "passkeyLoginDesc": "Sign in with a device's fingerprint, face or PIN, or a security key, instead of a password. When on, people can add passkeys in their personal settings.",
+    "passkeyAddressPinned": "Passkeys work only at the configured public address ({{address}}) and at localhost on the server itself. If you change that address, existing passkeys stop working and must be added again at the new one.",
+    "passkeyAddressOpen": "Passkeys are tied to the address where they were added (now: {{host}}). If the address changes, existing passkeys stop working and must be added again at the new one.",
+    "passkeyNeedsAdmin": "Password sign-in can be turned off only when at least one admin has a passkey. Turn on passkey sign-in and save, then add a passkey in personal settings.",
+    "usersWithoutPasskey": "{{count}} active user(s) have no passkey. With password sign-in off, they and any newly invited users can't sign in.",
+    "selfPasskeyDone": "Your account has a passkey (counts as two-step verification).",
+    "mfaSelfRequired": "Not saved: your own account has neither two-step verification (authenticator app) nor a usable passkey, so you would lock yourself out.",
     "on": "On",
     "off": "Off",
-    "noOtherMethods": "Passkeys and external sign-in (OIDC) aren't available yet. When they are, they'll appear here and password sign-in can then be turned off.",
     "registrationTitle": "Allow sign-up",
     "registration": {
       "off": "Off — only through invite links made by an admin (default)",
@@ -347,9 +433,9 @@
     "whitelistActive": "{{count}} whitelist rule(s) are on, so even with \"Anyone\" only matching emails can sign up and sign in (setup creates one rule for the admin email). To really accept anyone, turn the rules off in User management → Whitelist.",
     "mfaTitle": "Require two-step verification",
     "requireMfa": "Require two-step verification for every account",
-    "requireMfaDesc": "When on, users without an authenticator app must finish enrolling after sign-in before using the app.",
+    "requireMfaDesc": "When on, users without an authenticator app or a passkey must finish enrolling after sign-in before using the app. Passkeys count only while passkey sign-in is on.",
     "selfTotpDone": "Your account has two-step verification set up.",
-    "selfTotpNeeded": "To turn this on, first set up two-step verification for your own account (so you don't lock yourself out).",
+    "selfTotpNeeded": "To turn this on, first set up two-step verification (authenticator app) or a passkey for your own account (so you don't lock yourself out).",
     "selfTotpSetup": "Set up my two-step verification",
     "saved": "Saved.",
     "revert": "Revert",
@@ -641,6 +727,9 @@
       "unverified": "Email not verified",
       "totpTitle": "Two-step verification (authenticator app) is set up",
       "totp": "Two-step",
+      "passkeys": "Passkeys: {{n}}",
+      "passkeysTitle": "Number of passkeys added",
+      "resetPasskeys": "Remove passkeys",
       "roleAdmin": "Admin",
       "roleUser": "User",
       "removeAdmin": "Remove admin",
@@ -679,8 +768,13 @@
     "deleteUser": {
       "title": "Delete user",
       "descBefore": "The account ",
-      "descAfter": " and its sessions, TOTP and recovery tokens will all be deleted.",
+      "descAfter": " and its sessions, TOTP, passkeys and recovery tokens will all be deleted.",
       "note": "This can't be undone. Deleting asks for the admin PIN."
+    },
+    "resetPasskeys": {
+      "title": "Remove all passkeys",
+      "desc": "Removes all {{n}} passkey(s) of this user and signs them out on every device. Use this when a device is lost. This can't be undone, and it asks for the admin PIN.",
+      "submit": "Remove all"
     },
     "modules": {
       "reloadError": "Error: {{error}}",
