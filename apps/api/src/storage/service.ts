@@ -196,7 +196,7 @@ export function buildDriver(
       const e = new StorageUnavailableError(
         row.secret_ciphertext ? 'STORAGE_KEY_UNREADABLE' : 'STORAGE_KEY_MISSING',
         row.secret_ciphertext
-          ? '저장된 S3 접근 키를 읽지 못합니다 (secret.key 또는 FIELDSTACK_SECRET_KEY가 바뀜) — 저장소 설정에서 키를 다시 넣으세요'
+          ? '저장된 S3 접근 키를 읽지 못합니다 (secret.key 또는 ENCRYPTION_KEY가 바뀜) — 저장소 설정에서 키를 다시 넣으세요'
           : 'S3 접근 키가 없습니다 — 저장소 설정에서 넣으세요',
       );
       throw Object.assign(e, { backendId: id, backendName: row.name });

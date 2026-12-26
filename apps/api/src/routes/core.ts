@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import type { AppServices } from '../app';
+import { getSettings } from '../config/settings';
 import { convertAmount, getLatestRate, getRateForDate } from '../exchange-rate/service';
 import { IntegrationBlockedError } from '../integrations/service';
 import { requireAdmin } from '../middleware/require-admin';
@@ -270,7 +271,7 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
 
   /**
    * POST /core/users/me/settings/detect-language — 첫 로그인 때 화면 언어를 브라우저 언어로 한 번 맞춤
-   * Body: { candidates?: navigator.languages }. 목록 → Accept-Language → 서버 기본값(en) 순서로 지원 언어를 고른다.
+   * Body: { candidates?: navigator.languages }. 목록 → Accept-Language → 서버 기본값(DEFAULT_LANGUAGE) 순서로 지원 언어를 고른다.
    * 언어를 이미 정했으면(본인이 고름·이미 맞춤) 바꾸지 않고 지금 설정을 돌려준다.
    */
   router.post('/users/me/settings/detect-language', auth, async (req, res) => {
@@ -286,7 +287,7 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
         res.json({ success: true, data: current });
         return;
       }
-      const language = pickLanguage(parsed.data.candidates, req.get('accept-language'));
+      const language = pickLanguage(parsed.data.candidates, req.get('accept-language'), getSettings().defaultLanguage.value);
       res.json({ success: true, data: await applyDetectedLanguage(services.db, userId, language) });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });

@@ -9,7 +9,7 @@ export interface TaskDefinition {
   handler: () => Promise<void> | void;
   /** 활성화 여부 (기본: true) */
   enabled?: boolean;
-  /** 타임존 (기본: Asia/Seoul) */
+  /** 타임존 (기본: 서버의 TZ, 없으면 Asia/Seoul) */
   timezone?: string;
   /** 실패 시 최대 재시도 횟수 (기본: 0) */
   retries?: number;

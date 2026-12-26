@@ -28,8 +28,21 @@ const LOG_COLORS = IS_COLOR_ENABLED
 export { LOG_COLORS };
 
 // 모든 API 로그가 동일한 밀리초 타임스탬프를 사용하도록 통일.
-export function logTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').slice(0, 23);
+// 시각은 서버 시간대(TZ, 없으면 이 컴퓨터의 시간대)로 적는다.
+export function logTimestamp(at: Date = new Date()): string {
+  const p = (n: number, len = 2) => String(n).padStart(len, '0');
+  const date = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`;
+  return `${date} ${p(at.getHours())}:${p(at.getMinutes())}:${p(at.getSeconds())}.${p(at.getMilliseconds(), 3)}`;
+}
+
+/**
+ * LOG_LEVEL(error·warn·info·debug)에 따라 남길 로그인지. success는 info와 같다.
+ * settings.ts가 다듬은 값을 process.env에 넣어 둔다 (core의 logging.ts도 같은 값을 봄).
+ */
+export function logEnabled(level: 'debug' | LogLevel): boolean {
+  const order = ['error', 'warn', 'info', 'debug'];
+  const limit = order.indexOf(process.env['LOG_LEVEL']?.trim().toLowerCase() ?? '');
+  return order.indexOf(level === 'success' ? 'info' : level) <= (limit === -1 ? 2 : limit);
 }
 
 function tagColor(level: LogLevel): string {

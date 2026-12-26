@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -36,7 +37,7 @@ import { log } from './middleware/logger';
 import { loadModulesIntoRegistry, ModuleRegistry } from './module-registry';
 import { resolveModulesDir } from './modules-dir';
 import type { DbHealth, RuntimeError, RuntimeMode, SetupStatus, StatusSource } from './routes/health';
-import { openSetupDb } from './routes/setup';
+import { openSetupDb, type FirstSession } from './routes/setup';
 import { classifyDbError, sanitizeErrorMessage } from './setup/db-errors';
 import {
   findFileEvidence,
@@ -48,7 +49,7 @@ import {
 } from './setup/existing-data';
 import { Installer, type DbConfigInput, type InstallStep, type StartAppResult } from './setup/installer';
 import { getInstallState, readSetupState } from './setup/mode';
-import { checkProductionSecrets } from './setup/secret-check';
+import { checkJwtSecrets } from './setup/secret-check';
 import { SetupCode } from './setup/setup-code';
 import type { ListenInfo, RuntimeInfoSource } from './system-status';
 import { tunnelManager } from './tunnel/cloudflare-tunnel';
@@ -290,6 +291,7 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource, Maintenan
       openDb: (cfg) => this.deps.openSetupDb(cfg),
       migrationsDir: this.deps.migrationsDir,
       startApp: () => this.startApp(),
+      env: this.deps.env,
       ...(this.deps.afterInstallStep ? { afterStep: this.deps.afterInstallStep } : {}),
     });
     this.refreshEvidence();
@@ -298,6 +300,7 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource, Maintenan
       installer: this.installer,
       openDb: (cfg) => this.deps.openSetupDb(cfg),
       status: this,
+      firstSession: (req, email) => this.firstSession(req, email),
     });
     finalizeApp(app);
     this.handler = app;
@@ -307,6 +310,29 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource, Maintenan
       for (const e of this.evidence) log.warn('setup', `  ${e.message}${e.path ? ` (${e.path})` : ''}`);
     }
     this.deps.onSetupMode?.({ setupCode: this.setupCode, evidence: this.evidence });
+  }
+
+  /**
+   * 설치를 마친 그 요청에 줄 첫 관리자의 세션 (오너 결정 2026-12-26 — 방금 마법사에서 만든 계정이라 다시 묻지 않음).
+   * 설치 라우터만 부르고, 그 라우터는 앱 모드로 바뀌면서 없어진다. 못 만들면 null — 로그인 화면으로 가면 된다.
+   */
+  private async firstSession(req: express.Request, email: string): Promise<FirstSession | null> {
+    const services = this.services;
+    if (this.mode !== 'ready' || !services) return null;
+    try {
+      const userId = await services.userAuth.findUserIdByEmail(email);
+      if (!userId) return null;
+      const tokens = await services.jwtManager.issueTokens({ userId, sessionId: crypto.randomUUID() });
+      await services.audit.recordFor(req, {
+        action: 'auth.login',
+        actor: { userId, email },
+        detail: '설치 마법사 — 방금 만든 관리자로 바로 로그인',
+      });
+      return { email, isAdmin: true, tokens };
+    } catch (err) {
+      log.warn('setup', `설치 뒤 바로 로그인하지 못했습니다 — 로그인 화면을 씁니다: ${sanitizeErrorMessage((err as Error).message)}`);
+      return null;
+    }
   }
 
   /** 파일 흔적을 다시 본다 (사용자가 파일을 되돌리거나 옮겼을 수 있음) */
@@ -366,9 +392,8 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource, Maintenan
         }
         throw err;
       }
-      let env: ReturnType<typeof parseEnv>;
       try {
-        env = parseEnv(this.deps.env);
+        parseEnv(this.deps.env);
       } catch (err) {
         if (err instanceof EnvError) {
           throw new StartFailure({
@@ -380,11 +405,12 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource, Maintenan
         }
         throw err;
       }
-      if (env.NODE_ENV === 'production' && !env.JWT_SECRET) {
+      const shortSecrets = checkJwtSecrets(this.deps.env)?.warnings ?? [];
+      if (shortSecrets.length > 0) {
         throw new StartFailure({
-          code: 'CONFIG_MISSING_SECRET',
-          message: '운영 모드에 필요한 JWT_SECRET 환경변수가 없습니다.',
-          hint: 'JWT_SECRET(32글자 이상)을 환경변수로 정하고 서버를 다시 시작하세요. 설치 정보와 데이터는 그대로입니다.',
+          code: 'CONFIG_INVALID',
+          message: `${shortSecrets.map((w) => w.name).join('·')} 값이 32글자보다 짧습니다.`,
+          hint: '그 줄을 지우거나(저절로 만듦) 32글자 이상인 무작위 값으로 바꾸고 서버를 다시 시작하세요. 설치 정보와 데이터는 그대로입니다.',
           retryable: false,
         });
       }
@@ -612,7 +638,7 @@ export class ServerRuntime implements StatusSource, RuntimeInfoSource, Maintenan
           recovery: { evidence: this.evidence, guide: recoveryGuide(this.evidence, getSettings().paths) },
         };
       }
-      const secrets = checkProductionSecrets(this.deps.env);
+      const secrets = checkJwtSecrets(this.deps.env);
       return { installed, ready: false, state: 'setup', setupCodeRequired: true, ...(secrets ? { secrets } : {}) };
     }
 

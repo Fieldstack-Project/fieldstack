@@ -56,7 +56,7 @@ describe('fieldstack reset-admin', () => {
     expect(await s.runtime.appServices!.adminPin.hasPin()).toBe(true);
 
     const r = await runLocalAdminReset(db, { clearPin: true });
-    expect(r).toMatchObject({ email: ADMIN.email, isAdmin: true, revokedSessions: 1, pinCleared: true, reactivated: false, auditRecorded: true, expiresInMinutes: 30 });
+    expect(r).toMatchObject({ email: ADMIN.email, isAdmin: true, revokedSessions: 2, pinCleared: true, reactivated: false, auditRecorded: true, expiresInMinutes: 30 });
     expect(r.token).toMatch(/^[0-9a-f]{64}$/);
     // 로그인은 바로 끊김
     expect((await getJson(s.url, '/admin/users', adminToken)).status).toBe(401);

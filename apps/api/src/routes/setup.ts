@@ -1,7 +1,7 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 
-import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+import type { DbProvider, SessionToken } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import { resolveSqlitePath } from '../config/data-paths';
 import { DB_AUTO_SETUP_ENV, getSettings, maskSecret } from '../config/settings';
@@ -120,10 +120,19 @@ const AUTO_SETUP_DISABLED = {
   hint: `DB 연결 주소(URL)를 직접 입력하세요. (${DB_AUTO_SETUP_ENV}=off — 컨테이너 이미지·리눅스 직접 설치 기본값)`,
 } as const;
 
+/** 설치를 마친 요청에만 주는 첫 관리자 세션 */
+export interface FirstSession {
+  email: string;
+  isAdmin: true;
+  tokens: SessionToken;
+}
+
 export interface SetupRouterDeps {
   setupCode: SetupCode;
   installer: Installer;
   openDb: (config: DbConfigInput) => Promise<DbProvider>;
+  /** 설치가 끝난 뒤 방금 만든 관리자의 세션 만들기. 못 만들면 null */
+  firstSession?: (req: Request, email: string) => Promise<FirstSession | null>;
 }
 
 // ── 라우터 팩토리 ──────────────────────────────────────────────
@@ -311,6 +320,8 @@ export function createSetupRouter(deps: SetupRouterDeps): Router {
 
   // POST /setup/complete — 설치 (Server-Sent Events로 단계별 진행 상황)
   //   단계: db_connect → db_check → db_migrate → admin_create → config_save → lock_write → app_start
+  //   모두 끝나면 마지막 이벤트 { step: 'session', session } 으로 방금 만든 관리자의 세션을 준다 — 설치를 실제로 마친
+  //   이 응답에만 한 번. 다시 부르면 앱 모드라 409이고(mountSetupClosed), 토큰은 응답 본문에만 있다(주소·로그에 없음).
   //   시작 전에 막히는 경우(이미 설치됨·진행 중·기존 데이터·필수 설정 없음)는 SSE가 아니라 JSON 오류로 답한다.
   router.post('/complete', async (req, res) => {
     const parsed = SetupCompleteBody.safeParse(req.body);
@@ -335,9 +346,9 @@ export function createSetupRouter(deps: SetupRouterDeps): Router {
       throw err;
     }
 
-    // SSE 헤더 설정
+    // SSE 헤더 설정 (마지막에 토큰이 있으므로 어디에도 저장하지 않게)
     res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
@@ -347,7 +358,12 @@ export function createSetupRouter(deps: SetupRouterDeps): Router {
 
     try {
       // 응답이 끊겨도(브라우저를 닫아도) 설치는 끝까지 진행한다.
-      await installer.run({ admin: parsed.data.admin, db: resolveSetupDb(parsed.data.db) }, emit);
+      const result = await installer.run({ admin: parsed.data.admin, db: resolveSetupDb(parsed.data.db) }, emit);
+      // 화면을 닫아 받을 사람이 없으면 세션을 만들지 않는다
+      if (result === 'done' && !res.destroyed) {
+        const session = await deps.firstSession?.(req, parsed.data.admin.email);
+        if (session) res.write(`data: ${JSON.stringify({ step: 'session', status: 'done', session })}\n\n`);
+      }
     } catch (err) {
       // preflight를 통과한 직후라 거의 없지만, 같은 순간 다른 요청이 먼저 시작한 경우
       if (err instanceof InstallBlockedError) {

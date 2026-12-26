@@ -1,9 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 
-import { LOG_COLORS, formatLogLine } from '../logging/format';
+import { LOG_COLORS, formatLogLine, logEnabled } from '../logging/format';
 
 // ── 스킵 경로 ────────────────────────────────────────────────
-// health 체크는 매 30초마다 호출되어 로그를 오염시키므로 제외
+// health 체크는 매 30초마다 호출되어 로그를 오염시키므로 제외 (LOG_LEVEL=debug면 남김)
 
 const SKIP_PATHS = new Set(['/health', '/health/']);
 
@@ -37,7 +37,7 @@ function methodColor(method: string): string {
 // ── HTTP 요청 로거 미들웨어 ────────────────────────────────────
 
 export function requestLogger(req: Request, res: Response, next: NextFunction): void {
-  if (SKIP_PATHS.has(req.path)) {
+  if (!logEnabled(SKIP_PATHS.has(req.path) ? 'debug' : 'info')) {
     next();
     return;
   }
@@ -87,11 +87,11 @@ function line(msg: string, meta?: Record<string, unknown>): string {
 
 export const log = {
   info(tag: string, msg: string, meta?: Record<string, unknown>): void {
-    console.log(formatLogLine(tag, line(msg, meta), 'info'));
+    if (logEnabled('info')) console.log(formatLogLine(tag, line(msg, meta), 'info'));
   },
 
   warn(tag: string, msg: string, meta?: Record<string, unknown>): void {
-    console.warn(formatLogLine(tag, line(msg, meta), 'warn'));
+    if (logEnabled('warn')) console.warn(formatLogLine(tag, line(msg, meta), 'warn'));
   },
 
   error(tag: string, msg: string, err?: unknown): void {
@@ -104,6 +104,6 @@ export const log = {
   },
 
   success(tag: string, msg: string, meta?: Record<string, unknown>): void {
-    console.log(formatLogLine(tag, line(msg, meta), 'success'));
+    if (logEnabled('success')) console.log(formatLogLine(tag, line(msg, meta), 'success'));
   },
 };

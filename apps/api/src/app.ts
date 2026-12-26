@@ -21,8 +21,10 @@ import { BackupManager } from './backup/manager';
 import { restoreTargetFromSettings } from './backup/target';
 import type { DataPaths } from './config/data-paths';
 import { parseEnv } from './config/env';
+import { resolveJwtSecrets } from './config/jwt-secrets';
 import { getSettings } from './config/settings';
 import { errorHandler } from './middleware/error';
+import { forceHttps } from './middleware/force-https';
 import { requestLogger } from './middleware/logger';
 import { EventBus } from './event-bus';
 import { FRANKFURTER_INTEGRATION } from './exchange-rate/frankfurter';
@@ -92,7 +94,7 @@ export interface AppServices {
   storage: StorageService;
   // 저장소 사이 파일 옮기기 작업 (관리자 화면)
   storageMoves: StorageMoveService;
-  // 외부 API 키·S3 키 암호화 (secret.key / FIELDSTACK_SECRET_KEY)
+  // 외부 API 키·S3 키 암호화 (secret.key / ENCRYPTION_KEY)
   secretBox: SecretBox;
   // 앱 안 백업·예약·복원 (단계 12)
   backups: BackupManager;
@@ -138,13 +140,16 @@ function createBaseApp(status: StatusSource): express.Application {
   const trustProxy = getSettings().trustProxy.value;
   app.set('trust proxy', trustProxy === false ? false : trustProxy);
 
-  if (process.env['NODE_ENV'] !== 'production') {
-    app.use(cors());
-  }
+  app.use(requestLogger);
+  const { forceHttps: https, appUrl, allowedOrigins } = getSettings();
+  if (https.value) app.use(forceHttps(appUrl.value));
+
+  // 다른 주소의 화면에서 API 부르기(CORS): ALLOWED_ORIGINS에 적은 주소만. 적지 않았으면 운영은 닫고 개발은 연다
+  if (allowedOrigins.value.length > 0) app.use(cors({ origin: allowedOrigins.value }));
+  else if (process.env['NODE_ENV'] !== 'production') app.use(cors());
 
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
-  app.use(requestLogger);
 
   app.use('/health', createHealthRouter(status));
   app.get('/setup/status', createSetupStatusHandler(status));
@@ -323,39 +328,37 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
     UserAuthService,
     SharedLinkService,
     SystemSettingsService,
-    passkeyPublicOrigin,
+    passkeyDefaultOrigins,
   } = await import('@fieldstack/core');
 
-  const accessSecret = env.JWT_SECRET ?? 'dev-access-secret-change-in-production';
-  const refreshSecret = env.JWT_REFRESH_SECRET ?? 'dev-refresh-secret-change-in-production';
-
-  if (env.NODE_ENV === 'production' && !env.JWT_SECRET) {
-    throw new Error('JWT_SECRET must be set in production');
-  }
-
-  const jwtManager = new JwtSessionManagerImpl(db, accessSecret, refreshSecret);
+  const appSettings = getSettings();
+  const jwtSecrets = resolveJwtSecrets(appSettings);
+  const jwtManager = new JwtSessionManagerImpl(db, jwtSecrets.access, jwtSecrets.refresh, {
+    normal: appSettings.sessionDuration.value,
+    remember: appSettings.sessionDurationRemember.value,
+  });
+  const appUrl = appSettings.appUrl.value ?? null;
   const adminPin = new AdminPinServiceImpl(db);
   const totpService = new TotpServiceImpl(db, env.TOTP_ISSUER);
   const userAuth = new UserAuthService(db, jwtManager, totpService);
   const settings = new SystemSettingsService(db);
-  const sharedLink = new SharedLinkService(db, settings, env.PUBLIC_URL ?? null);
+  const sharedLink = new SharedLinkService(db, settings, appUrl);
 
   const eventBus = EventBus.getInstance();
   const serviceRegistry = ServiceRegistry.getInstance();
   const scheduler = Scheduler.getInstance();
   scheduler.setDb(db);
 
-  const dataPaths = getSettings().paths;
+  const dataPaths = appSettings.paths;
   const attempts = new AttemptLimiter(db);
-  const secretBox = new SecretBox({ env: process.env, keyFile: dataPaths.secretKeyFile });
+  const secretBox = new SecretBox({ env: opts.env ?? process.env, keyFile: dataPaths.secretKeyFile });
   const integrations = new IntegrationService(db, secretBox);
   integrations.register(FRANKFURTER_INTEGRATION);
-  // 저장소 비밀값(S3 키)도 외부 API 키와 같은 암호화 키(secret.key / FIELDSTACK_SECRET_KEY)를 쓴다
+  // 저장소 비밀값(S3 키)도 외부 API 키와 같은 암호화 키(secret.key / ENCRYPTION_KEY)를 쓴다
   const storage = new StorageService(db, secretBox, { localRoot: dataPaths.uploadsDir });
   await storage.init();
   const storageMoves = new StorageMoveService(db, storage);
 
-  const appSettings = getSettings();
   const dirs = {
     coreDir: opts.coreMigrationsDir ?? path.join(__dirname, 'migrations', 'core'),
     modulesDir: opts.modulesDir ?? resolveModulesDir(),
@@ -402,14 +405,14 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
   const pinGrants = new PinGrantStore();
   const authPolicy = new AuthPolicyService(settings);
   const passkeys = new PasskeyService(db, {
-    publicOrigin: passkeyPublicOrigin(env.PUBLIC_URL),
+    defaultOrigins: passkeyDefaultOrigins([appUrl, ...appSettings.allowedOrigins.value]),
     savedSite: async () => savedPasskeySite(await authPolicy.get()),
     rpName: env.TOTP_ISSUER,
   });
   const identityGrants = new PinGrantStore();
   const loginGuard = new LoginGuard(authPolicy, passkeys);
 
-  const inviteLinks = new InviteLinkService(db, env.PUBLIC_URL ?? null);
+  const inviteLinks = new InviteLinkService(db, appUrl);
 
   return { jwtManager, inviteLinks, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit, pinGrants, authPolicy, passkeys, identityGrants, loginGuard };
 }

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 
 import type { DbProvider } from '../../db/index.js';
 import type { SessionToken } from '../index.js';
-import type { JwtSessionManagerImpl } from './jwt-manager.js';
+import type { IssueOptions, JwtSessionManagerImpl } from './jwt-manager.js';
 import { hashPassword, verifyPassword } from './password.js';
 import type { TotpServiceImpl } from './totp-service.js';
 
@@ -15,6 +15,8 @@ export type LoginResult =
 export interface LoginOptions {
   /** 비밀번호가 맞고 TOTP가 없을 때 부른다. true면 비밀번호만으로는 들어오지 못하게 한다 */
   needsPasskey?: (userId: string) => Promise<boolean>;
+  /** "로그인 상태 유지" */
+  remember?: boolean;
 }
 
 export interface PasskeyLoginResult {
@@ -101,7 +103,7 @@ export class UserAuthService {
     if (await opts.needsPasskey?.(user.id)) return { type: 'passkey_required', userId: user.id };
 
     const sessionId = crypto.randomUUID();
-    const tokens = await this.jwtManager.issueTokens({ userId: user.id, sessionId });
+    const tokens = await this.jwtManager.issueTokens({ userId: user.id, sessionId }, { remember: opts.remember });
     return { type: 'session', tokens, isTempPassword: user.is_temp_password, isAdmin: user.is_admin };
   }
 
@@ -110,6 +112,7 @@ export class UserAuthService {
   public async completeTotpLogin(
     challengeId: string,
     code: string,
+    opts: IssueOptions = {},
   ): Promise<SessionToken & { isTempPassword: boolean; isAdmin: boolean }> {
     type ChallengeRow = { user_id: string };
     const [challenge] = await this.db.query<ChallengeRow>(
@@ -128,10 +131,7 @@ export class UserAuthService {
     );
 
     const sessionId = crypto.randomUUID();
-    const tokens = await this.jwtManager.issueTokens({
-      userId: challenge.user_id,
-      sessionId,
-    });
+    const tokens = await this.jwtManager.issueTokens({ userId: challenge.user_id, sessionId }, opts);
     return { ...tokens, isTempPassword: user?.is_temp_password ?? false, isAdmin: user?.is_admin ?? false };
   }
 
@@ -141,7 +141,7 @@ export class UserAuthService {
    * 패스키 서명을 이미 확인한 사용자에게 세션을 준다 (서명 확인은 부르는 쪽 — apps/api security/passkeys.ts).
    * 비밀번호 로그인처럼 꺼진 계정은 막는다.
    */
-  public async completePasskeyLogin(userId: string): Promise<PasskeyLoginResult> {
+  public async completePasskeyLogin(userId: string, opts: IssueOptions = {}): Promise<PasskeyLoginResult> {
     type UserRow = { email: string; is_temp_password: boolean; is_admin: boolean; is_active: boolean };
     const [user] = await this.db.query<UserRow>(
       'SELECT email, is_temp_password, is_admin, is_active FROM users WHERE id = $1',
@@ -149,7 +149,7 @@ export class UserAuthService {
     );
     if (!user) throw new Error('Invalid credentials');
     if (!user.is_active) throw new Error('Account is disabled');
-    const tokens = await this.jwtManager.issueTokens({ userId, sessionId: crypto.randomUUID() });
+    const tokens = await this.jwtManager.issueTokens({ userId, sessionId: crypto.randomUUID() }, opts);
     return { tokens, email: user.email, isTempPassword: user.is_temp_password, isAdmin: user.is_admin };
   }
 

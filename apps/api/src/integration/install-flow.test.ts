@@ -67,7 +67,7 @@ describe('새 설치 → 재시작 없이 로그인', () => {
     expect(fs.existsSync(lockFile())).toBe(false);
   });
 
-  it('운영 모드에 비밀값이 없으면 설치 상태에 이름만 알려 준다 (값은 없음)', async () => {
+  it('환경변수로 정한 JWT 비밀값이 짧으면 이름만 알려 주고 설치를 막는다 (없는 것은 괜찮음)', async () => {
     const shortValue = 'too-short-refresh-secret';
     h.setEnv('NODE_ENV', 'production');
     h.setEnv('JWT_REFRESH_SECRET', shortValue);
@@ -76,13 +76,16 @@ describe('새 설치 → 재시작 없이 로그인', () => {
     expect(status.body.data).toMatchObject({
       state: 'setup',
       secrets: {
-        warnings: [
-          { name: 'JWT_SECRET', problem: 'missing', blocksInstall: true },
-          { name: 'JWT_REFRESH_SECRET', problem: 'too_short', blocksInstall: true },
-        ],
+        warnings: [{ name: 'JWT_REFRESH_SECRET', problem: 'too_short' }],
       },
     });
     expect(JSON.stringify(status.body)).not.toContain(shortValue);
+    const blocked = await postComplete(s.url);
+    expect(blocked.events).toEqual([]);
+    expect(blocked.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(blocked.json)).toContain('JWT_REFRESH_SECRET');
+    expect(JSON.stringify(blocked.json)).not.toContain(shortValue);
+    expect(await countUsers(h.pg)).toBe(0);
   });
 
   it('설치가 끝나면 같은 프로세스·같은 포트에서 앱 모드가 되고 바로 로그인된다', async () => {
@@ -93,7 +96,7 @@ describe('새 설치 → 재시작 없이 로그인', () => {
     const r = await postComplete(s.url);
     expect(r.status).toBe(200);
     const done = r.events.filter((e) => e.status === 'done').map((e) => e.step);
-    expect(done).toEqual(['db_connect', 'db_check', 'db_migrate', 'admin_create', 'config_save', 'lock_write', 'app_start']);
+    expect(done).toEqual(['db_connect', 'db_check', 'db_migrate', 'admin_create', 'config_save', 'lock_write', 'app_start', 'session']);
     expect(r.events.some((e) => e.status === 'error')).toBe(false);
 
     const status = await getJson(s.url, '/setup/status');
@@ -126,6 +129,78 @@ describe('새 설치 → 재시작 없이 로그인', () => {
       "SELECT value FROM system_settings WHERE key = 'shared_links_enabled'",
     );
     expect(shared.rows[0]?.value).toBe('false');
+  });
+});
+
+describe('설치를 마치면 바로 로그인', () => {
+  const tokensOf = (r: Awaited<ReturnType<typeof postComplete>>) => r.events.filter((e) => e.session !== undefined);
+
+  it('설치를 마친 응답의 마지막에만 세션이 있고, 그 세션으로 관리자 화면을 쓸 수 있다', async () => {
+    const s = await h.start();
+    const r = await postComplete(s.url);
+    const last = r.events.at(-1)!;
+    expect(tokensOf(r)).toEqual([last]);
+    expect(last).toMatchObject({ step: 'session', status: 'done', session: { email: ADMIN.email, isAdmin: true } });
+    const { accessToken, refreshToken } = last.session!.tokens;
+    const me = await getJson(s.url, '/auth/me', accessToken);
+    expect(me).toMatchObject({ status: 200, body: { data: { isAdmin: true } } });
+    expect((await getJson(s.url, '/admin/users', accessToken)).status).toBe(200);
+    expect((await sendJson(s.url, 'POST', '/auth/refresh', { refreshToken })).status).toBe(200);
+    // "로그인 상태 유지"가 아닌 보통 로그인이고, 감사 로그에 남는다
+    const sessions = await h.pg.query<{ remember: boolean }>('SELECT remember FROM sessions');
+    expect(sessions.rows).toEqual([{ remember: false }]);
+    const audit = await h.pg.query<{ detail: string }>("SELECT detail FROM audit_log WHERE action = 'auth.login'");
+    expect(audit.rows[0]?.detail).toContain('설치 마법사');
+  });
+
+  it('응답을 저장하지 않게 하고, 토큰은 주소·헤더에 없다', async () => {
+    const s = await h.start();
+    const res = await fetch(`${s.url}/setup/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-setup-code': SETUP_CODE },
+      body: JSON.stringify({ admin: ADMIN, db: DB_INPUT }),
+    });
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = await res.text();
+    const token = /"accessToken":"([^"]+)"/.exec(body)![1]!;
+    expect(res.url).toBe(`${s.url}/setup/complete`);
+    res.headers.forEach((value) => expect(value).not.toContain(token));
+  });
+
+  it('설치가 끝난 뒤에는 설치 API로 세션을 다시 받을 수 없다 (맞는 설치 코드로도, 서버를 다시 켜도)', async () => {
+    const s = await h.start();
+    await postComplete(s.url);
+    const count = async () => (await h.pg.query('SELECT id FROM sessions')).rows.length;
+    expect(await count()).toBe(1);
+    const again = await postComplete(s.url);
+    expect(again).toMatchObject({ status: 409, events: [], json: { code: 'ALREADY_INSTALLED' } });
+    for (const path of ['/setup/verify-code', '/setup/db/test'])
+      expect((await sendJson(s.url, 'POST', path, DB_INPUT, { setupCode: SETUP_CODE })).status).toBe(409);
+    await s.close();
+    const s2 = await h.start();
+    const restarted = await postComplete(s2.url);
+    expect(restarted).toMatchObject({ status: 409, events: [] });
+    expect(JSON.stringify([again.json, restarted.json])).not.toContain('accessToken');
+    expect(await count()).toBe(1);
+  });
+
+  it('틀린 설치 코드, 실패한 설치, 동시에 온 두 번째 요청에는 세션을 주지 않는다', async () => {
+    let failOnce = true;
+    const s = await h.start({
+      afterInstallStep: (step) => {
+        if (step === 'lock_write' && failOnce) {
+          failOnce = false;
+          throw new Error('simulated failure');
+        }
+      },
+    });
+    expect(await postComplete(s.url, undefined, 'WRONG-CODE-0000')).toMatchObject({ status: 403, events: [] });
+    const failed = await postComplete(s.url);
+    expect(failed.events.some((e) => e.status === 'error')).toBe(true);
+    expect(tokensOf(failed)).toEqual([]);
+    const both = await Promise.all([postComplete(s.url), postComplete(s.url)]);
+    expect(both.flatMap(tokensOf).length).toBeLessThanOrEqual(1);
+    expect((await h.pg.query('SELECT id FROM sessions')).rows.length).toBe(both.flatMap(tokensOf).length);
   });
 });
 

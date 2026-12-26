@@ -80,7 +80,7 @@ function hashToken(token: string): string {
 export class InviteLinkService {
   public constructor(
     private readonly db: DbProvider,
-    /** 서버의 공개 주소 (PUBLIC_URL). 없으면 화면이 지금 연 주소로 링크를 만든다 */
+    /** 서버의 공개 주소 (APP_URL). 없으면 화면이 지금 연 주소로 링크를 만든다 */
     private readonly publicUrl: string | null,
     private readonly now: () => number = () => Date.now(),
   ) {}

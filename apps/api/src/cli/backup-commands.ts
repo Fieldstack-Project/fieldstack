@@ -145,7 +145,7 @@ export async function runBackupCommand(o: BackupCliOptions): Promise<number> {
     console.log(`완료: ${entry.file} (${size(entry.sizeBytes)}, 첨부 ${entry.files ?? 0}개)`);
     for (const w of entry.warnings) console.log(`  주의: ${w}`);
     if (entry.pruned.length > 0) console.log(`  보관 규칙으로 지운 오래된 백업: ${entry.pruned.join(', ')}`);
-    console.log('JWT 키·DB 비밀번호는 백업에 들어가지 않습니다. secret.key는 설정에 따라 — 따로 보관하세요.');
+    console.log('DB 비밀번호는 백업에 들어가지 않습니다. 키 파일(secret.key·jwt.key)은 설정에 따라 — 따로 보관하세요.');
     return 0;
   }
   console.error(`백업 실패 [${entry.error?.code}] ${entry.error?.message}`);
@@ -290,6 +290,7 @@ export async function runRestoreCommand(o: RestoreCliOptions): Promise<number> {
     console.log(`  표 ${result.tables}개 · 행 ${result.rows}개 · 첨부 새로 씀 ${result.files.written}개, 이미 같음 ${result.files.same}개, 로컬로 ${result.files.toLocal}개`);
     if (result.previousDbFile) console.log(`  예전 DB 파일: ${result.previousDbFile}`);
     if (result.previousKeyFile) console.log(`  예전 secret.key: ${result.previousKeyFile}`);
+    if (result.previousJwtKeyFile) console.log(`  예전 jwt.key: ${result.previousJwtKeyFile}`);
     if (result.remappedBackends.length > 0) console.log(`  로컬로 옮긴 저장소: ${result.remappedBackends.join(', ')}`);
     if (preBackup) console.log(`  복원 전 백업: ${preBackup}`);
     for (const w of result.warnings) console.log(`  주의: ${w}`);

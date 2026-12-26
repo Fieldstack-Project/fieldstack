@@ -3,9 +3,11 @@ import type { ScheduledTask } from 'node-cron';
 
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
+import { getSettings } from '../../config/settings';
 import { log } from '../../middleware/logger';
 import type { TaskDefinition, TaskInfo, TaskRecord } from './types';
 
+/** TZ를 정하지 않았을 때 */
 const DEFAULT_TIMEZONE = 'Asia/Seoul';
 
 // ── Scheduler 싱글턴 ──────────────────────────────────────────────
@@ -65,7 +67,7 @@ export class Scheduler {
       cronExpr: def.cronExpr,
       handler: def.handler,
       enabled: def.enabled ?? true,
-      timezone: def.timezone ?? DEFAULT_TIMEZONE,
+      timezone: def.timezone ?? getSettings().timezone.value ?? DEFAULT_TIMEZONE,
       retries: def.retries ?? 0,
       retryDelay: def.retryDelay ?? 5000,
       onError: def.onError,

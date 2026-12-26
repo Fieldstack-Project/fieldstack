@@ -15,6 +15,8 @@ import path from 'node:path';
 //     secret.key              외부 API·S3 키를 DB에 암호화해 넣을 때 쓰는 키 (키를 처음 저장할 때 생김)
 //                             앱 백업 묶음에는 기본으로 넣지 않음(백업 설정 includeSecretKey를 켤 때만, backup/service.ts)
 //                             — 데이터 폴더와 함께 따로 안전하게 보관할 것. 잃으면 저장한 키만 다시 넣으면 됨
+//     jwt.key                 로그인 토큰을 서명하는 키 (JWT_SECRET 환경변수가 없을 때 처음 시작하며 만듦)
+//                             백업 규칙은 secret.key와 같음. 잃으면 모두 다시 로그인하면 됨
 //     db/fieldstack.db        SQLite 기본 위치 (SQLite를 쓸 때만)
 //     uploads/ledger/receipts 가계부 영수증
 //     modules/<모듈 이름>/     모듈 데이터
@@ -51,8 +53,10 @@ export interface DataPaths {
   setupStateFile: string;
   configFile: string;
   tunnelConfigFile: string;
-  /** 외부 API 키 암호화 키 (FIELDSTACK_SECRET_KEY가 없을 때) */
+  /** 외부 API 키 암호화 키 (ENCRYPTION_KEY가 없을 때) */
   secretKeyFile: string;
+  /** 로그인 토큰 서명 키 (JWT_SECRET·JWT_REFRESH_SECRET이 없을 때) */
+  jwtKeyFile: string;
   dbDir: string;
   defaultSqliteFile: string;
   uploadsDir: string;
@@ -96,6 +100,7 @@ export function resolveDataPaths(opts: ResolveDataPathsOptions): DataPaths {
     configFile: path.join(root, 'fieldstack.config.json'),
     tunnelConfigFile: path.join(root, 'tunnel.config.json'),
     secretKeyFile: path.join(root, 'secret.key'),
+    jwtKeyFile: path.join(root, 'jwt.key'),
     dbDir: path.join(root, 'db'),
     defaultSqliteFile: path.join(root, 'db', 'fieldstack.db'),
     uploadsDir: path.join(root, 'uploads'),

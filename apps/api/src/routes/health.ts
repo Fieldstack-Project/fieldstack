@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 
+import { getSettings } from '../config/settings';
 import type { SecretCheck } from '../setup/secret-check';
 
 // ── 상태 확인 API (모든 모드에서 같은 곳이 답함) ────────────────
@@ -37,7 +38,7 @@ export interface SetupStatus {
   state: RuntimeMode;
   /** 설치 API에 설치 코드가 필요한지 (설치 마법사 화면에서만) */
   setupCodeRequired?: boolean;
-  /** 운영 모드에 필요한 비밀값 문제 (설치 마법사 화면에서만, 이름·문제 종류만 — 값은 없음) */
+  /** 환경변수로 정한 JWT 비밀값이 너무 짧을 때 (설치 마법사 화면에서만, 이름·문제 종류만 — 값은 없음) */
   secrets?: SecretCheck;
   /** 설치 중이면 지금 단계 */
   setupStep?: string;
@@ -92,6 +93,7 @@ export function createHealthRouter(source: StatusSource): Router {
 
 export function createSetupStatusHandler(source: StatusSource): RequestHandler {
   return (_req, res) => {
-    res.json({ success: true, data: source.status() });
+    // defaultLanguage: 저장된 언어도, 맞는 브라우저 언어도 없을 때 화면이 쓰는 서버 기본 언어 (DEFAULT_LANGUAGE)
+    res.json({ success: true, data: { ...source.status(), defaultLanguage: getSettings().defaultLanguage.value } });
   };
 }

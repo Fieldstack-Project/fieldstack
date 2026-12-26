@@ -19,7 +19,7 @@ import { log } from '../middleware/logger';
 //
 // 서명 확인은 @simplewebauthn/server가 한다. 여기서는 주소(RP ID)·챌린지·저장만 맡는다.
 //
-//   - 주소: 규칙은 core의 passkey-address.ts 한 곳. 보안 탭에 적은 값, 없으면 PUBLIC_URL이 먼저이고 (둘 다 localhost는 됨),
+//   - 주소: 규칙은 core의 passkey-address.ts 한 곳. 보안 탭에 적은 값, 없으면 서버 설정(APP_URL·ALLOWED_ORIGINS)이 먼저이고 (둘 다 localhost는 됨),
 //     아무것도 없으면 지금 연 주소(브라우저가 보낸 Origin)를 쓰되 요청 Host와 이름이 같아야 한다.
 //     RP ID는 관리자가 따로 적지 않으면 호스트 이름 전체다 (상위 도메인으로 넓히지 않음 — 옆 하위 도메인이 끼어들지 못하게).
 //     상위 도메인을 적었을 때도 허용된 오리진에 적은 주소에서만 된다.
@@ -215,8 +215,8 @@ function userHandleOf(userId: string): string {
 }
 
 export interface PasskeyServiceOptions {
-  /** PUBLIC_URL이 패스키에 쓸 수 있는 주소면 그 origin (core passkeyPublicOrigin) */
-  publicOrigin: string | null;
+  /** 보안 탭의 오리진을 비웠을 때 쓸 주소: APP_URL·ALLOWED_ORIGINS (core passkeyDefaultOrigins) */
+  defaultOrigins: string[];
   /** 보안 탭에 저장한 주소 */
   savedSite: () => Promise<PasskeySite>;
   /** 기기의 패스키 창에 보이는 이름 */
@@ -234,16 +234,16 @@ export class PasskeyService {
     this.challenges = new PasskeyChallengeStore(opts.now);
   }
 
-  public get publicOrigin(): string | null {
-    return this.opts.publicOrigin;
+  public get defaultOrigins(): string[] {
+    return this.opts.defaultOrigins;
   }
 
   // ── 주소 ───────────────────────────────────────────────────
 
-  /** 지금 규칙: 보안 탭 값, 비어 있으면 PUBLIC_URL. saved를 주면 그 값으로 저장했을 때의 규칙 */
+  /** 지금 규칙: 보안 탭 값, 비어 있으면 서버 설정의 주소. saved를 주면 그 값으로 저장했을 때의 규칙 */
   public async site(saved?: PasskeySite): Promise<PasskeySite> {
     const { resolvePasskeySite } = await import('@fieldstack/core');
-    return resolvePasskeySite(saved ?? (await this.opts.savedSite()), this.opts.publicOrigin);
+    return resolvePasskeySite(saved ?? (await this.opts.savedSite()), this.opts.defaultOrigins);
   }
 
   public forgetChallenges(): void {

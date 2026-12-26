@@ -15,6 +15,9 @@ export const MANIFEST_ENTRY = 'manifest.json';
 export const SQLITE_ENTRY = 'db/fieldstack.db';
 export const PG_ENTRY_PREFIX = 'db/postgres/';
 export const CONFIG_ENTRY = 'config/fieldstack.config.json';
+/** 키 파일 (기본은 넣지 않음 — "키도 넣기"를 켰을 때만) */
+export const SECRET_KEY_ENTRY = 'keys/secret.key';
+export const JWT_KEY_ENTRY = 'keys/jwt.key';
 export const FILES_PREFIX = 'files/';
 
 export type BackupTrigger = 'manual' | 'scheduled' | 'cli' | 'pre-restore';

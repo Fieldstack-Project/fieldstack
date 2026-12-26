@@ -482,8 +482,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     return {
       policy,
       methods: loginMethods(policy, { adminsWithPasskey: await passkeys.countHolders({ adminsOnly: true }) }),
-      // PUBLIC_URL이 패스키에 쓸 수 있는 주소면 그 주소 (보안 탭의 주소 칸을 비웠을 때 쓰는 값)
-      passkeyPublicOrigin: passkeys.publicOrigin,
+      // 보안 탭의 주소 칸을 비웠을 때 쓰는 값 (APP_URL·ALLOWED_ORIGINS 가운데 패스키에 쓸 수 있는 주소)
+      passkeyDefaultOrigins: passkeys.defaultOrigins,
       passkeyCounts: await passkeys.countByRpId(),
       selfPasskey: await passkeys.hasUsable(userId),
       // 비밀번호 로그인을 끄면 들어올 수 없게 되는 활성 사용자 수

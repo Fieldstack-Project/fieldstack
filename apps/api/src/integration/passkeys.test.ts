@@ -577,13 +577,13 @@ describe('패스키 주소', () => {
     expect(methods.body.data).toMatchObject({ passkeyLogin: true, passkeyIssue: 'ip_address' });
   }, 60_000);
 
-  it('PUBLIC_URL을 정하면 그 주소와 localhost만, 다른 주소로 등록한 패스키는 잠김 방지에 세지 않는다', async () => {
+  it('APP_URL을 정하면 그 주소와 localhost만, 다른 주소로 등록한 패스키는 잠김 방지에 세지 않는다', async () => {
     const admin = await install();
     await policy(admin, { passkeyLogin: true });
     await registerPasskey(admin, adminPw);
     await h.pg.query("UPDATE passkeys SET rp_id = 'old.example.test'");
     await s.close();
-    vi.stubEnv('PUBLIC_URL', 'https://fieldstack.example.test');
+    h.setEnv('APP_URL', 'https://fieldstack.example.test');
     s = await h.start();
     origin = s.url.replace('127.0.0.1', 'localhost');
 
@@ -600,7 +600,7 @@ describe('패스키 주소', () => {
       body: { code: 'LAST_LOGIN_METHOD' },
     });
     expect((await call('GET', '/admin/security', { token })).body.data).toMatchObject({
-      passkeyPublicOrigin: 'https://fieldstack.example.test',
+      passkeyDefaultOrigins: ['https://fieldstack.example.test'],
       selfPasskey: false,
     });
   }, 60_000);
@@ -633,9 +633,9 @@ describe('패스키 주소', () => {
     return call('POST', '/auth/passkey/login/verify', { headers, body: { challengeId, response } });
   }
 
-  it('보안 탭에 적은 RP ID·오리진이 PUBLIC_URL보다 먼저이고, 비우면 원래 규칙으로 돌아간다', async () => {
+  it('보안 탭에 적은 RP ID·오리진이 APP_URL보다 먼저이고, 비우면 원래 규칙으로 돌아간다', async () => {
     await s.close();
-    vi.stubEnv('PUBLIC_URL', 'https://fieldstack.example.test');
+    h.setEnv('APP_URL', 'https://fieldstack.example.test');
     s = await h.start();
     origin = s.url.replace('127.0.0.1', 'localhost');
     const admin = await install();
@@ -646,7 +646,7 @@ describe('패스키 주소', () => {
     });
     expect(saved.body.data).toMatchObject({
       policy: { passkeyRpId: 'example.test', passkeyOrigins: [HOME, 'https://b.example.test:8443'] },
-      passkeyPublicOrigin: 'https://fieldstack.example.test',
+      passkeyDefaultOrigins: ['https://fieldstack.example.test'],
     });
 
     // 적은 오리진에서 적은 RP ID로 등록하고, 허용된 다른 오리진에서 로그인
@@ -664,7 +664,7 @@ describe('패스키 주소', () => {
       selfPasskey: true,
     });
 
-    // 비우면 PUBLIC_URL
+    // 비우면 서버 설정의 주소(APP_URL)
     await policy(admin, { passkeyRpId: '', passkeyOrigins: [] });
     expect(await issueOf('https://fieldstack.example.test')).toBeUndefined();
     expect(await issueOf(HOME)).toBe('other_address');

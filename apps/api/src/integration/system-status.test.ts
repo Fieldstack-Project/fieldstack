@@ -109,14 +109,14 @@ describe('관리 상태 화면', () => {
   beforeEach(async () => {
     logs = [];
     restoreLogs = captureLogs();
-    for (const k of ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'FIELDSTACK_SECRET_KEY']) savedEnv[k] = process.env[k];
+    for (const k of ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'ENCRYPTION_KEY']) savedEnv[k] = process.env[k];
     process.env['JWT_SECRET'] = FAKE_JWT;
     process.env['JWT_REFRESH_SECRET'] = FAKE_REFRESH;
-    process.env['FIELDSTACK_SECRET_KEY'] = FAKE_SECRET_KEY;
+    process.env['ENCRYPTION_KEY'] = FAKE_SECRET_KEY;
     h = await createHarness();
     h.setEnv('JWT_SECRET', FAKE_JWT);
     h.setEnv('JWT_REFRESH_SECRET', FAKE_REFRESH);
-    h.setEnv('FIELDSTACK_SECRET_KEY', FAKE_SECRET_KEY);
+    h.setEnv('ENCRYPTION_KEY', FAKE_SECRET_KEY);
     modulesDir = path.join(h.tmp, 'modules');
     makeModules(modulesDir);
     useRequireImporterIfNeeded(modulesDir);
@@ -222,7 +222,7 @@ describe('관리 상태 화면', () => {
     expect(d.integrations.items.find((i) => i.id === 'frankfurter')).toMatchObject({ state: 'unused' });
     expect(d.tunnel.hasToken).toBe(true);
     expect(d.settings.find((r) => r.key === 'JWT_SECRET')?.value).toBe('(설정됨)');
-    expect(d.settings.find((r) => r.key === 'FIELDSTACK_SECRET_KEY')?.value).toBe('(설정됨)');
+    expect(d.settings.find((r) => r.key === 'ENCRYPTION_KEY')?.value).toBe('(설정됨)');
 
     // 깨진 모듈이 있어도 앱은 돌고, 정상 모듈은 응답한다
     expect(s.runtime.currentMode).toBe('ready');

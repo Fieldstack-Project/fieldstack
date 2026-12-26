@@ -7,7 +7,7 @@ import type { PasskeySite, SystemSettingsService } from '@fieldstack/core' with 
 // 값은 Core 설정 표(system_settings)에 키 하나씩 넣는다 (새 표 없음 — 백업·복원에 저절로 들어감).
 //   auth.password_login  'true' | 'false'            비밀번호 로그인 (기본 켬)
 //   auth.passkey_login   'true' | 'false'            패스키 로그인 (기본 꺼짐)
-//   auth.passkey_rp_id   도메인 이름 | ''             패스키 Relying Party ID (비어 있으면 PUBLIC_URL·연 주소)
+//   auth.passkey_rp_id   도메인 이름 | ''             패스키 Relying Party ID (비어 있으면 APP_URL·ALLOWED_ORIGINS·연 주소)
 //   auth.passkey_origins JSON 배열                   패스키를 쓸 수 있는 오리진 (비어 있으면 위와 같음)
 //   auth.registration    'true' | 'false'            스스로 가입 (기본 꺼짐 — 꺼져 있어도 초대 링크로는 가입할 수 있음)
 //   auth.require_mfa     'true' | 'false'            2단계 인증 요구 (기본 꺼짐 — 결정 #23 "권장"이 기본)

@@ -28,11 +28,14 @@ import { DisplayNameSchema, sendEmailTaken, SignupEmailSchema } from './invites'
 const LoginBody = z.object({
   email: z.string().email(),
   password: z.string().min(1),
+  // "로그인 상태 유지" — 켜면 SESSION_DURATION_REMEMBER만큼 이어진다
+  remember: z.boolean().optional(),
 });
 
 const TotpVerifyBody = z.object({
   challengeId: z.string().uuid(),
   code: z.string().regex(/^\d{6}$/, 'OTP must be 6 digits'),
+  remember: z.boolean().optional(),
 });
 
 const PinVerifyBody = z.object({
@@ -94,6 +97,7 @@ type RegisterResult = { kind: 'created'; userId: string } | { kind: 'taken' } | 
 // 로그인 실패로 세는 오류 (그 밖의 오류 — DB 장애 등 — 는 세지 않음)
 const LOGIN_FAILURES = new Set(['Invalid credentials']);
 const TOTP_FAILURES = new Set(['Invalid or expired challenge', 'Invalid OTP code']);
+const REFRESH_FAILURES = new Set(['Invalid refresh token', 'Refresh token expired', 'Account is disabled']);
 const RECOVERY_FAILURES: Record<string, string> = {
   'Invalid or expired recovery token': '없는 토큰',
   'Recovery token already used': '이미 쓴 토큰',
@@ -123,7 +127,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       return;
     }
 
-    const { email, password } = parsed.data;
+    const { email, password, remember } = parsed.data;
     try {
       const policy = await authPolicy.get();
       if (!policy.passwordLogin) {
@@ -135,7 +139,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         try {
           // 2단계 인증 요구가 켜져 있으면, 2단계 인증이 패스키뿐인 계정은 비밀번호 하나로 들어올 수 없다
           const needsPasskey = async (userId: string) => policy.requireMfa && (await hasPasskeyFactor(deps, policy, userId));
-          return { kind: 'success', value: await userAuth.login(email, password, { needsPasskey }) };
+          return { kind: 'success', value: await userAuth.login(email, password, { needsPasskey, remember }) };
         } catch (err) {
           const message = (err as Error).message;
           if (LOGIN_FAILURES.has(message)) return { kind: 'failure' };
@@ -209,7 +213,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       return;
     }
 
-    const { challengeId, code } = parsed.data;
+    const { challengeId, code, remember } = parsed.data;
     try {
       // 시도 제한: 챌린지의 사용자와 IP 기준 (로그인을 다시 해서 새 챌린지를 받아도 같은 사용자로 센다)
       type ChallengeRow = { user_id: string };
@@ -223,7 +227,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         : null;
       const outcome = await attempts.run<Awaited<ReturnType<UserAuthService['completeTotpLogin']>>>('totp', requestIp(req), target, async () => {
         try {
-          return { kind: 'success', value: await userAuth.completeTotpLogin(challengeId, code) };
+          return { kind: 'success', value: await userAuth.completeTotpLogin(challengeId, code, { remember }) };
         } catch (err) {
           if (TOTP_FAILURES.has((err as Error).message)) return { kind: 'failure' };
           throw err;
@@ -553,8 +557,10 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       log.info('auth', `token refreshed`);
       res.json({ success: true, data: tokens });
     } catch (err) {
-      log.warn('auth', `token refresh failed`, { reason: (err as Error).message });
-      res.status(401).json({ success: false, error: (err as Error).message });
+      const message = (err as Error).message;
+      log.warn('auth', `token refresh failed`, { reason: message });
+      // 로그인이 끝난 것(401)과 서버 문제(500)를 가른다 — 화면은 401일 때만 로그아웃시킨다
+      res.status(REFRESH_FAILURES.has(message) ? 401 : 500).json({ success: false, error: message });
     }
   });
 

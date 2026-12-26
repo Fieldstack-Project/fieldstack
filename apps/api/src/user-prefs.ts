@@ -11,7 +11,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 // 시간대·통화는 예전에 저장한 곳이 없어 옮길 값이 없다 (시간대는 NULL = 기기 시간대 그대로).
 
 export const LANGUAGES = ['ko', 'en'] as const;
-/** 서버 기본 언어 — users.language 열의 기본값과 같다 (브라우저 언어가 지원 언어가 아닐 때) */
+/** DEFAULT_LANGUAGE 환경변수가 없을 때의 서버 기본 언어 — users.language 열의 기본값과 같다 (브라우저 언어가 지원 언어가 아닐 때) */
 export const DEFAULT_LANGUAGE: (typeof LANGUAGES)[number] = 'en';
 /** 언어를 누가 정했는지: null=아직, auto=첫 로그인 때 브라우저 언어로, user=본인이 고름 */
 export const LANGUAGE_SOURCES = ['auto', 'user'] as const;

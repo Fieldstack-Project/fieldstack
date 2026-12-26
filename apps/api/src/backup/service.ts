@@ -5,6 +5,8 @@ import path from 'node:path';
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import { PRIVATE_FILE_MODE, writeFileAtomic, type DataPaths } from '../config/data-paths';
+import { envValue } from '../config/env-names';
+import { readJwtKeyFile } from '../config/jwt-secrets';
 import type { SecretBox } from '../integrations/secret-box';
 import { StorageNotFoundError, StorageUnavailableError } from '../storage/drivers';
 import type { StorageService } from '../storage/service';
@@ -26,8 +28,10 @@ import {
   CONFIG_ENTRY,
   filesEntry,
   HEADER_ENTRY,
+  JWT_KEY_ENTRY,
   MANIFEST_ENTRY,
   PG_ENTRY_PREFIX,
+  SECRET_KEY_ENTRY,
   SQLITE_ENTRY,
   type BackupHeader,
   type BackupManifest,
@@ -43,7 +47,7 @@ import { TarGzWriter } from './tar';
 //
 // 백업 하나에 들어가는 것 (manifest.ts): 앱·모듈 버전, DB 유형과 DB 전체(SQLite 일관된 사본 / PostgreSQL 표 전체),
 // 설정 파일(DB 비밀번호는 지움), storage_* 표(DB 안), 모든 저장소(로컬·NAS·S3)의 첨부 파일 내용과 목록·SHA-256.
-// 들어가지 않는 것: JWT 키(환경변수), DB 비밀번호, 터널 토큰, secret.key(기본 — 설정에서 넣도록 바꿀 수 있음).
+// 들어가지 않는 것: DB 비밀번호, 터널 토큰, 환경변수로 정한 키, 키 파일 secret.key·jwt.key(기본 — 설정에서 둘 다 넣도록 바꿀 수 있음).
 //   → 매니페스트의 keys에 "따로 보관할 키"와 지문(같은 키인지 확인용)을 적는다.
 // NAS·S3에 닿지 않으면 그 백업은 실패한다 (첨부를 빼먹은 백업을 "성공"으로 남기지 않음). 직전 정상 백업은 그대로 둔다.
 // 보관 정리는 백업이 성공한 뒤에만, 성공한 백업만 센다 — 실패가 이어져도 마지막 정상 백업은 지우지 않는다.
@@ -541,12 +545,25 @@ export async function createBackup(ctx: BackupContext, trigger: BackupTrigger): 
     let keyIncluded = false;
     if (ctx.includeSecretKey) {
       if (keySource === 'file') {
-        await add('keys/secret.key', await fs.promises.readFile(ctx.secretBox.keyFile));
+        await add(SECRET_KEY_ENTRY, await fs.promises.readFile(ctx.secretBox.keyFile));
         keyIncluded = true;
       } else if (keySource === 'env') {
-        warnings.push('암호화 키를 FIELDSTACK_SECRET_KEY 환경변수로 정해서 백업에 넣지 못했습니다 — 그 값을 따로 보관하세요.');
+        warnings.push('암호화 키를 ENCRYPTION_KEY 환경변수로 정해서 백업에 넣지 못했습니다 — 그 값을 따로 보관하세요.');
       }
     }
+
+    // 로그인 키 (jwt.key) — secret.key와 같은 규칙. 둘 다 환경변수로 정했으면 파일을 쓰지 않으니 넣지 않는다
+    const jwtFromEnv = { access: envValue(ctx.env, 'JWT_SECRET'), refresh: envValue(ctx.env, 'JWT_REFRESH_SECRET') };
+    const jwtFileUsed = jwtFromEnv.access === undefined || jwtFromEnv.refresh === undefined;
+    const jwtStored = jwtFileUsed ? readJwtKeyFile(ctx.paths.jwtKeyFile) : null;
+    if (ctx.includeSecretKey && jwtStored) await add(JWT_KEY_ENTRY, await fs.promises.readFile(ctx.paths.jwtKeyFile));
+    const jwtNote = (name: string, fromEnv: string | undefined, fromFile: string | undefined, ifMissing: string): ManifestKeyNote => ({
+      name: `${name} (또는 jwt.key)`,
+      included: ctx.includeSecretKey && fromEnv === undefined && fromFile !== undefined,
+      source: fromEnv !== undefined ? 'env' : fromFile !== undefined ? 'file' : 'none',
+      fingerprint: envFingerprint(fromEnv ?? fromFile),
+      ifMissing,
+    });
 
     // 4. 첨부 파일 — 로컬 폴더 전체 + 표에 기록된 NAS·S3 파일
     await ctx.onStep?.('files');
@@ -624,26 +641,14 @@ export async function createBackup(ctx: BackupContext, trigger: BackupTrigger): 
     await ctx.onStep?.('manifest');
     const keys: ManifestKeyNote[] = [
       {
-        name: 'secret.key (또는 FIELDSTACK_SECRET_KEY)',
+        name: 'secret.key (또는 ENCRYPTION_KEY)',
         included: keyIncluded,
         source: keySource,
         fingerprint: ctx.secretBox.fingerprint(),
         ifMissing: '저장소(S3) 접근 키와 외부 API 키를 풀지 못합니다 — 복원 뒤 관리자 화면에서 다시 넣으면 됩니다. 첨부 파일·거래 등 다른 데이터에는 영향 없음.',
       },
-      {
-        name: 'JWT_SECRET',
-        included: false,
-        source: ctx.env['JWT_SECRET']?.trim() ? 'env' : 'none',
-        fingerprint: envFingerprint(ctx.env['JWT_SECRET']),
-        ifMissing: '운영 모드는 JWT_SECRET 없이 시작하지 않습니다. 다른 값이면 로그인만 다시 하면 됩니다 (비밀번호·데이터는 그대로).',
-      },
-      {
-        name: 'JWT_REFRESH_SECRET',
-        included: false,
-        source: ctx.env['JWT_REFRESH_SECRET']?.trim() ? 'env' : 'none',
-        fingerprint: envFingerprint(ctx.env['JWT_REFRESH_SECRET']),
-        ifMissing: '다른 값이면 로그인 유지(리프레시 토큰)만 끊깁니다.',
-      },
+      jwtNote('JWT_SECRET', jwtFromEnv.access, jwtStored?.access, '저절로 새로 만듭니다. 다시 로그인만 하면 됩니다 (비밀번호·데이터는 그대로).'),
+      jwtNote('JWT_REFRESH_SECRET', jwtFromEnv.refresh, jwtStored?.refresh, '저절로 새로 만듭니다. 다시 로그인만 하면 됩니다.'),
       {
         name: 'DB 비밀번호 (DATABASE_URL·설정 파일)',
         included: false,

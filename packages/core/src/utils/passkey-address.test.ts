@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   checkPasskeyAddress,
   checkPasskeySite,
-  passkeyPublicOrigin,
+  passkeyDefaultOrigins,
   passkeyRpIdUsable,
   resolvePasskeySite,
 } from './passkey-address.js';
@@ -46,10 +46,10 @@ describe('패스키를 쓸 수 있는 주소', () => {
     });
   });
 
-  it('PUBLIC_URL이 있으면 그 주소와 localhost만', () => {
-    const origin = passkeyPublicOrigin('https://fs.example.com/');
+  it('서버 설정의 주소이 있으면 그 주소와 localhost만', () => {
+    const [origin] = passkeyDefaultOrigins(['https://fs.example.com/']);
     expect(origin).toBe('https://fs.example.com');
-    const pub = resolvePasskeySite(EMPTY, origin);
+    const pub = resolvePasskeySite(EMPTY, [origin!]);
     expect(checkPasskeyAddress('https://fs.example.com', pub).ok).toBe(true);
     expect(checkPasskeyAddress('http://localhost:3000', pub).ok).toBe(true);
     // 다른 이름·다른 포트·http·IP
@@ -63,27 +63,27 @@ describe('패스키를 쓸 수 있는 주소', () => {
     }
   });
 
-  it('패스키에 쓸 수 없는 PUBLIC_URL(http·IP)은 정해 두지 않은 것으로 본다', () => {
-    expect(passkeyPublicOrigin('http://192.168.0.5:3000')).toBeNull();
-    expect(passkeyPublicOrigin('http://nas.local')).toBeNull();
-    expect(passkeyPublicOrigin(undefined)).toBeNull();
+  it('패스키에 쓸 수 없는 서버 설정의 주소(http·IP)은 정해 두지 않은 것으로 본다', () => {
+    expect(passkeyDefaultOrigins(['http://192.168.0.5:3000'])).toEqual([]);
+    expect(passkeyDefaultOrigins(['http://nas.local'])).toEqual([]);
+    expect(passkeyDefaultOrigins([undefined])).toEqual([]);
   });
 });
 
 describe('보안 탭에 적은 RP ID·허용된 오리진', () => {
   const PUBLIC = 'https://fs.example.com';
 
-  it('적은 값이 PUBLIC_URL보다 먼저이고, 비어 있으면 PUBLIC_URL이나 연 주소를 쓴다', () => {
-    expect(resolvePasskeySite(EMPTY, null)).toEqual(EMPTY);
-    expect(resolvePasskeySite(EMPTY, PUBLIC)).toEqual({ rpId: '', origins: [PUBLIC] });
+  it('적은 값이 서버 설정의 주소보다 먼저이고, 비어 있으면 서버 설정의 주소이나 연 주소를 쓴다', () => {
+    expect(resolvePasskeySite(EMPTY, [])).toEqual(EMPTY);
+    expect(resolvePasskeySite(EMPTY, [PUBLIC])).toEqual({ rpId: '', origins: [PUBLIC] });
     const saved = { rpId: 'home.test', origins: ['https://a.home.test'] };
-    expect(resolvePasskeySite(saved, PUBLIC)).toEqual(saved);
-    // RP ID만: PUBLIC_URL이 그 도메인이면 그 주소로, 아니면 RP ID와 같은 이름의 주소로
-    expect(resolvePasskeySite({ rpId: 'example.com', origins: [] }, PUBLIC)).toEqual({
+    expect(resolvePasskeySite(saved, [PUBLIC])).toEqual(saved);
+    // RP ID만: 서버 설정의 주소이 그 도메인이면 그 주소로, 아니면 RP ID와 같은 이름의 주소로
+    expect(resolvePasskeySite({ rpId: 'example.com', origins: [] }, [PUBLIC])).toEqual({
       rpId: 'example.com',
       origins: [PUBLIC],
     });
-    expect(resolvePasskeySite({ rpId: 'home.test', origins: [] }, PUBLIC)).toEqual({
+    expect(resolvePasskeySite({ rpId: 'home.test', origins: [] }, [PUBLIC])).toEqual({
       rpId: 'home.test',
       origins: [],
     });

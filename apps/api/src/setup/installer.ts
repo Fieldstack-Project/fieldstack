@@ -3,7 +3,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 import { getSettings } from '../config/settings';
 import { log } from '../middleware/logger';
 import { classifyDbError, type DbErrorInfo } from './db-errors';
-import { checkProductionSecrets } from './secret-check';
+import { checkJwtSecrets } from './secret-check';
 import {
   assessDatabase,
   findFileEvidence,
@@ -92,6 +92,8 @@ export interface InstallerDeps {
   migrationsDir: string;
   /** 설치 표시를 쓴 뒤 같은 프로세스에서 앱 모드로 전환 */
   startApp(): Promise<StartAppResult>;
+  /** 환경변수 (기본: process.env) */
+  env?: NodeJS.ProcessEnv;
   /** 테스트용: 단계가 끝날 때마다 불림 (여기서 던지면 그 단계 직후 끊긴 것처럼 된다) */
   afterStep?(step: InstallStep): void | Promise<void>;
 }
@@ -148,7 +150,7 @@ const STEP_MESSAGES: Record<InstallStep, { running: string; done: string }> = {
   admin_create: { running: '관리자 계정을 만드는 중...', done: '관리자 계정 생성 완료' },
   config_save: { running: '설정을 저장하는 중...', done: '설정 저장 완료' },
   lock_write: { running: '설치 상태를 저장하는 중...', done: '설치 상태 저장 완료' },
-  app_start: { running: '앱을 시작하는 중...', done: '앱 시작 완료 — 로그인 화면으로 이동합니다.' },
+  app_start: { running: '앱을 시작하는 중...', done: '앱 시작 완료' },
 };
 
 // 설치용 트랜잭션 잠금 번호 (아무 값이나 고정)
@@ -219,23 +221,14 @@ export class Installer {
         recoveryGuide(evidence, paths),
       );
     }
-    const env = process.env;
-    if (env['NODE_ENV'] === 'production' && !env['JWT_SECRET']?.trim()) {
-      throw new InstallBlockedError(
-        400,
-        'CONFIG_MISSING_SECRET',
-        '운영 모드에 필요한 JWT_SECRET 환경변수가 없습니다.',
-        'JWT_SECRET(32글자 이상)을 환경변수로 정하고 서버를 다시 시작한 뒤 설치하세요. 설치 전이라 아무것도 저장하지 않았습니다.',
-      );
-    }
-    // 32글자보다 짧으면 설치 뒤 앱 시작(환경변수 검사)에서 멈추므로 설치 전에 막는다
-    const short = (checkProductionSecrets(env)?.warnings ?? []).filter((w) => w.problem === 'too_short');
+    // 짧은 JWT 비밀값이면 설치 뒤 앱이 시작되지 않으므로 설치 전에 막는다 (비어 있으면 저절로 만듦)
+    const short = checkJwtSecrets(this.deps.env)?.warnings ?? [];
     if (short.length > 0) {
       throw new InstallBlockedError(
         400,
         'CONFIG_INVALID',
         `${short.map((w) => w.name).join('·')} 값이 32글자보다 짧습니다.`,
-        '32글자 이상인 무작위 값으로 바꾸고 서버를 다시 시작한 뒤 설치하세요. 설치 전이라 아무것도 저장하지 않았습니다.',
+        '그 줄을 지우거나(저절로 만듦) 32글자 이상인 무작위 값으로 바꾸고 서버를 다시 시작한 뒤 설치하세요. 설치 전이라 아무것도 저장하지 않았습니다.',
       );
     }
   }

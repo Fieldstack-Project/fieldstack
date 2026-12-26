@@ -60,7 +60,7 @@ describe('trust proxy (리버스 프록시 뒤의 실제 접속 주소)', () => 
   });
 
   it('켜면(on) 믿는 프록시(같은 컴퓨터)가 알려 준 실제 클라이언트 주소로 센다', async () => {
-    h.setEnv('FIELDSTACK_TRUST_PROXY', 'on');
+    h.setEnv('TRUST_PROXY', 'on');
     const s = await h.start();
     await postComplete(s.url);
     await failFiveFrom(s.url, '203.0.113.10');

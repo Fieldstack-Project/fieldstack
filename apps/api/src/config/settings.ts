@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { z } from 'zod';
 
+import { DEFAULT_LANGUAGE, isValidTimezone, LANGUAGES } from '../user-prefs';
 import {
   DATA_DIR_ENV,
   pickReadable,
@@ -11,6 +12,14 @@ import {
   resolveSqlitePath,
   type DataPaths,
 } from './data-paths';
+import {
+  APP_URL_ENV,
+  ENCRYPTION_KEY_ENV,
+  envValue,
+  legacyEnvNotices,
+  renamedEnvValue,
+  TRUST_PROXY_ENV,
+} from './env-names';
 
 // ── 설정 모듈 ────────────────────────────────────────────────
 //
@@ -34,11 +43,22 @@ export interface Setting<T> {
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 3000;
 export const HOST_ENV = 'FIELDSTACK_HOST';
-export const TRUST_PROXY_ENV = 'FIELDSTACK_TRUST_PROXY';
 export const DB_AUTO_SETUP_ENV = 'FIELDSTACK_DB_AUTO_SETUP';
 export const BACKUP_DIR_ENV = 'FIELDSTACK_BACKUP_DIR';
 
-/** FIELDSTACK_TRUST_PROXY=on 일 때 믿는 프록시 주소: 같은 컴퓨터·사설망 (Tailscale Serve·Docker 게시 포트·LAN 리버스 프록시) */
+export const LOG_LEVELS = ['error', 'warn', 'info', 'debug'] as const;
+export type LogLevelSetting = (typeof LOG_LEVELS)[number];
+export type ServerLanguage = (typeof LANGUAGES)[number];
+
+/** 로그인이 이어지는 시간 기본값 (마지막으로 쓴 때부터) */
+export const DEFAULT_SESSION_DURATION = '24h';
+export const DEFAULT_SESSION_DURATION_REMEMBER = '30d';
+const MIN_SESSION_SECONDS = 5 * 60;
+const MAX_SESSION_SECONDS = 365 * 24 * 3600;
+/** JWT 비밀값의 가장 짧은 길이 */
+export const MIN_JWT_SECRET_LENGTH = 32;
+
+/** TRUST_PROXY=on 일 때 믿는 프록시 주소: 같은 컴퓨터·사설망 (Tailscale Serve·Docker 게시 포트·LAN 리버스 프록시) */
 export const TRUST_PROXY_ON_PRESET = ['loopback', 'linklocal', 'uniquelocal'] as const;
 const TRUST_PROXY_NAMES = new Set(['loopback', 'linklocal', 'uniquelocal']);
 
@@ -104,6 +124,26 @@ export interface Settings {
   dbAutoSetup: Setting<boolean>;
   /** 앱 안 백업(단계 12)을 둘 폴더 (기본: <데이터 루트>/backups/app). 다른 디스크를 가리키는 것이 좋다. */
   backupDir: Setting<string>;
+  /** 서버 시간대 (TZ). 로그 시각과, 시간대를 정하지 않은 예약 작업의 기준. undefined면 이 컴퓨터의 시간대 */
+  timezone: Setting<string | undefined>;
+  /** 서버 기본 언어 — 브라우저 언어가 지원 언어와 맞지 않을 때 */
+  defaultLanguage: Setting<ServerLanguage>;
+  logLevel: Setting<LogLevelSetting>;
+  /** 밖에서 여는 주소 (공유 링크·초대 링크·패스키) */
+  appUrl: Setting<string | undefined>;
+  /** 다른 주소의 화면에서 API를 부르게 허용할 오리진(CORS). 보안 탭의 패스키 오리진이 비었을 때도 씀 */
+  allowedOrigins: Setting<string[]>;
+  /** http로 온 요청을 https로 돌려보내고 HSTS를 붙일지 */
+  forceHttps: Setting<boolean>;
+  /** 로그인이 이어지는 시간(초) — 마지막으로 쓴 때부터 */
+  sessionDuration: Setting<number>;
+  /** "로그인 상태 유지"를 켠 로그인이 이어지는 시간(초) */
+  sessionDurationRemember: Setting<number>;
+  /** 환경변수로 정한 JWT 비밀값 (없으면 데이터 폴더의 jwt.key — config/jwt-secrets.ts) */
+  jwtSecret: Setting<string | undefined>;
+  jwtRefreshSecret: Setting<string | undefined>;
+  /** 시작 로그에 한 번 보일 안내 (예전 이름·무시한 값). 비밀값은 넣지 않는다 */
+  notices: string[];
 }
 
 export class SettingsError extends Error {
@@ -119,11 +159,6 @@ export interface LoadSettingsOptions {
   projectRoot?: string;
   legacyWorkDir?: string;
   home?: string;
-}
-
-function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
-  const v = env[name];
-  return v !== undefined && v.trim() !== '' ? v : undefined;
 }
 
 /** 설정 파일 하나를 읽고 형식을 검사한다. */
@@ -189,8 +224,43 @@ export function parseTrustProxy(raw: string | boolean): { value: false | string[
   return { value: items.map((x) => (TRUST_PROXY_NAMES.has(x.toLowerCase()) ? x.toLowerCase() : x)) };
 }
 
+/** "30m"·"24h"·"30d" → 초. 형식이나 범위가 맞지 않으면 null */
+export function parseDuration(raw: string): number | null {
+  const m = /^(\d{1,6})\s*(m|h|d)$/i.exec(raw.trim());
+  if (!m) return null;
+  const unit = { m: 60, h: 3600, d: 86_400 }[m[2]!.toLowerCase() as 'm' | 'h' | 'd'];
+  const seconds = Number(m[1]) * unit;
+  return seconds >= MIN_SESSION_SECONDS && seconds <= MAX_SESSION_SECONDS ? seconds : null;
+}
+
+/** 초 → 사람이 읽는 짧은 표기 (parseDuration의 반대) */
+export function formatDuration(seconds: number): string {
+  if (seconds % 86_400 === 0) return `${seconds / 86_400}d`;
+  if (seconds % 3600 === 0) return `${seconds / 3600}h`;
+  return `${Math.round(seconds / 60)}m`;
+}
+
+/** 쉼표로 적은 오리진 목록. 경로·`*`·http(s)가 아닌 값은 bad로 돌려준다 */
+export function parseOrigins(raw: string): { origins: string[]; bad: string[] } {
+  const origins = new Set<string>();
+  const bad: string[] = [];
+  for (const item of raw.split(',').map((x) => x.trim()).filter((x) => x !== '')) {
+    let url: URL | null = null;
+    try {
+      url = new URL(item);
+    } catch {
+      url = null;
+    }
+    const plain = url !== null && url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
+    if (url && plain && (url.protocol === 'https:' || url.protocol === 'http:')) origins.add(url.origin);
+    else bad.push(item);
+  }
+  return { origins: [...origins], bad };
+}
+
 export function loadSettings(opts: LoadSettingsOptions): Settings {
   const { env } = opts;
+  const notices = legacyEnvNotices(env);
   const paths = resolveDataPaths(opts);
   const { info: configFile, config } = readConfigFile(paths);
   const issues: string[] = [];
@@ -270,15 +340,15 @@ export function loadSettings(opts: LoadSettingsOptions): Settings {
 
   // trust proxy
   let trustProxy: Setting<false | string[]>;
-  const trustEnv = envValue(env, TRUST_PROXY_ENV);
+  const { value: trustEnv, name: trustName } = renamedEnvValue(env, TRUST_PROXY_ENV);
   const trustRaw: string | boolean | undefined = trustEnv ?? config?.server?.trustProxy;
   if (trustRaw !== undefined) {
     const parsed = parseTrustProxy(trustRaw);
-    if (parsed.error) issues.push(`${TRUST_PROXY_ENV}: ${parsed.error}`);
+    if (parsed.error) issues.push(`${trustEnv !== undefined ? trustName : 'server.trustProxy'}: ${parsed.error}`);
     trustProxy = {
       value: parsed.value,
       source: trustEnv !== undefined ? 'env' : 'file',
-      envName: TRUST_PROXY_ENV,
+      envName: trustName,
       fileKey: 'server.trustProxy',
     };
   } else {
@@ -315,9 +385,100 @@ export function loadSettings(opts: LoadSettingsOptions): Settings {
     backupDir = { value: path.join(paths.root, 'backups', 'app'), source: 'default', envName: BACKUP_DIR_ENV, fileKey: 'backup.dir' };
   }
 
+  // ── 켜기 전 기본값 (환경변수만) ──
+  const fromEnv = <T>(envName: string, value: T, set: boolean, secret = false): Setting<T> => ({
+    value,
+    source: set ? 'env' : 'default',
+    envName,
+    fileKey: null,
+    ...(secret ? { secret } : {}),
+  });
+
+  // TZ·DEFAULT_LANGUAGE·LOG_LEVEL은 다른 프로그램도 쓰는 흔한 이름이라, 모르는 값이면 멈추지 않고 기본값으로 켠다
+  const tzEnv = envValue(env, 'TZ')?.trim();
+  if (tzEnv !== undefined && !isValidTimezone(tzEnv)) {
+    notices.push(`TZ="${tzEnv}"는 알 수 없는 시간대입니다. Asia/Seoul 같은 이름으로 적어 주세요 (로그 시각이 UTC로 나올 수 있음).`);
+  }
+  const timezone = fromEnv<string | undefined>('TZ', tzEnv !== undefined && isValidTimezone(tzEnv) ? tzEnv : undefined, tzEnv !== undefined);
+
+  const langEnv = envValue(env, 'DEFAULT_LANGUAGE')?.trim();
+  const lang = LANGUAGES.find((l) => l === langEnv?.toLowerCase().split(/[-_]/)[0]);
+  if (langEnv !== undefined && !lang) {
+    notices.push(`DEFAULT_LANGUAGE="${langEnv}"는 지원하지 않는 언어라 ${DEFAULT_LANGUAGE}를 씁니다 (${LANGUAGES.join(', ')} 중 하나).`);
+  }
+  const defaultLanguage = fromEnv<ServerLanguage>('DEFAULT_LANGUAGE', lang ?? DEFAULT_LANGUAGE, lang !== undefined);
+
+  const levelEnv = envValue(env, 'LOG_LEVEL')?.trim();
+  const level = LOG_LEVELS.find((l) => l === levelEnv?.toLowerCase());
+  if (levelEnv !== undefined && !level) {
+    notices.push(`LOG_LEVEL="${levelEnv}"는 알 수 없는 값이라 info를 씁니다 (${LOG_LEVELS.join(', ')} 중 하나).`);
+  }
+  const logLevel = fromEnv<LogLevelSetting>('LOG_LEVEL', level ?? 'info', level !== undefined);
+
+  const { value: appUrlRaw, name: appUrlName } = renamedEnvValue(env, APP_URL_ENV);
+  let appUrlValue: string | undefined;
+  if (appUrlRaw !== undefined) {
+    try {
+      const url = new URL(appUrlRaw.trim());
+      appUrlValue = appUrlRaw.trim();
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+        notices.push(`${appUrlName}: http:// 나 https:// 로 시작하는 주소가 아닙니다. 공유 링크와 패스키가 되지 않을 수 있습니다.`);
+      }
+    } catch {
+      issues.push(`${appUrlName}: 주소 형식이 아닙니다 — https://fieldstack.example.com 처럼 적어 주세요`);
+    }
+  }
+  const appUrl = fromEnv<string | undefined>(appUrlName, appUrlValue, appUrlRaw !== undefined);
+
+  const originsEnv = envValue(env, 'ALLOWED_ORIGINS');
+  const parsedOrigins = parseOrigins(originsEnv ?? '');
+  if (parsedOrigins.bad.length > 0) {
+    issues.push(
+      `ALLOWED_ORIGINS: ${parsedOrigins.bad.map((x) => `"${x}"`).join(', ')} — https://app.example.com 처럼 경로 없는 주소를 쉼표로 적어 주세요 (*는 받지 않음)`,
+    );
+  }
+  const allowedOrigins = fromEnv('ALLOWED_ORIGINS', parsedOrigins.origins, originsEnv !== undefined);
+
+  const httpsEnv = envValue(env, 'FORCE_HTTPS');
+  const httpsValue = httpsEnv?.trim().toLowerCase() ?? '';
+  if (httpsEnv !== undefined && !OFF_VALUES.has(httpsValue) && !ON_VALUES.has(httpsValue)) {
+    issues.push(`FORCE_HTTPS: "${httpsEnv}" — on 또는 off여야 합니다`);
+  }
+  const forceHttps = fromEnv('FORCE_HTTPS', ON_VALUES.has(httpsValue), httpsEnv !== undefined);
+  if (forceHttps.value && trustProxy.value === false) {
+    // 이 서버는 http만 받으므로, https로 왔는지는 앞의 프록시가 알려 줘야 안다. 믿지 않으면 끝없이 돌려보내게 된다
+    issues.push('FORCE_HTTPS=on이면 TRUST_PROXY도 정해야 합니다 (https로 왔는지는 앞의 프록시만 알려 줄 수 있음)');
+  }
+
+  const duration = (name: string, fallback: string): Setting<number> => {
+    const raw = envValue(env, name);
+    const seconds = parseDuration(raw ?? fallback);
+    if (seconds === null) issues.push(`${name}: "${raw}" — 30m, 24h, 30d처럼 적어 주세요 (5m~365d)`);
+    return fromEnv(name, seconds ?? parseDuration(fallback)!, raw !== undefined);
+  };
+  const sessionDuration = duration('SESSION_DURATION', DEFAULT_SESSION_DURATION);
+  const sessionDurationRemember = duration('SESSION_DURATION_REMEMBER', DEFAULT_SESSION_DURATION_REMEMBER);
+
+  // 짧은 JWT 비밀값은 여기서 멈추지 않는다 — 설치 화면·서버 상태 화면이 이유를 보여 준다 (setup/secret-check.ts)
+  const jwt = (name: string) => {
+    const value = envValue(env, name);
+    return fromEnv<string | undefined>(name, value, value !== undefined, true);
+  };
+
   if (issues.length > 0) throw new SettingsError(issues);
 
   return {
+    timezone,
+    defaultLanguage,
+    logLevel,
+    appUrl,
+    allowedOrigins,
+    forceHttps,
+    sessionDuration,
+    sessionDurationRemember,
+    jwtSecret: jwt('JWT_SECRET'),
+    jwtRefreshSecret: jwt('JWT_REFRESH_SECRET'),
+    notices,
     paths,
     configFile,
     dataDir: { value: paths.root, source: paths.rootSource, envName: DATA_DIR_ENV, fileKey: null },
@@ -344,6 +505,7 @@ export function applySettingsToEnv(settings: Settings, env: NodeJS.ProcessEnv = 
   env['DB_PROVIDER'] = settings.dbProvider.value;
   if (settings.databaseUrl.value !== undefined) env['DATABASE_URL'] = settings.databaseUrl.value;
   env['SQLITE_PATH'] = settings.sqlitePath.value;
+  env['LOG_LEVEL'] = settings.logLevel.value;
 }
 
 // ── 출처 보기 (시작 로그·관리자 API) ─────────────────────────
@@ -378,6 +540,10 @@ function envOnly(env: NodeJS.ProcessEnv, name: string, fallback: string, secret 
   };
 }
 
+function systemTimezone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+
 /**
  * 웹에서 바꿀 수 없는 서버 설정과 그 출처. 비밀값은 가린다.
  * `env`는 설정 파일 값이 들어가기 전의 환경변수여야 출처가 정확하다.
@@ -407,12 +573,24 @@ export function describeSettings(settings: Settings, originalEnv: NodeJS.Process
     row('dbAutoSetup', settings.dbAutoSetup, settings.dbAutoSetup.value ? 'on' : 'off'),
     row('backupDir', settings.backupDir, settings.backupDir.value),
   );
+  const encryptionKey = renamedEnvValue(originalEnv, ENCRYPTION_KEY_ENV);
+  const jwtShown = (s: Setting<string | undefined>) => (s.value === undefined ? '(없음 — 데이터 폴더의 jwt.key 사용)' : '(설정됨)');
   rows.push(
     envOnly(originalEnv, 'NODE_ENV', 'development'),
-    envOnly(originalEnv, 'JWT_SECRET', '(없음 — 개발용 기본값 사용)', true),
-    envOnly(originalEnv, 'JWT_REFRESH_SECRET', '(없음 — 개발용 기본값 사용)', true),
-    envOnly(originalEnv, 'FIELDSTACK_SECRET_KEY', '(없음 — 데이터 폴더의 secret.key 사용)', true),
-    envOnly(originalEnv, 'PUBLIC_URL', '(없음)'),
+    row('TZ', settings.timezone, settings.timezone.value ?? `${systemTimezone()} (이 컴퓨터의 시간대)`),
+    row('DEFAULT_LANGUAGE', settings.defaultLanguage, settings.defaultLanguage.value),
+    row('LOG_LEVEL', settings.logLevel, settings.logLevel.value),
+    row('APP_URL', settings.appUrl, settings.appUrl.value ?? '(없음)'),
+    row('ALLOWED_ORIGINS', settings.allowedOrigins, settings.allowedOrigins.value.join(', ') || '(없음)'),
+    row('FORCE_HTTPS', settings.forceHttps, settings.forceHttps.value ? 'on' : 'off'),
+    row('SESSION_DURATION', settings.sessionDuration, formatDuration(settings.sessionDuration.value)),
+    row('SESSION_DURATION_REMEMBER', settings.sessionDurationRemember, formatDuration(settings.sessionDurationRemember.value)),
+    {
+      ...envOnly(originalEnv, encryptionKey.name, '(없음 — 데이터 폴더의 secret.key 사용)', true),
+      key: ENCRYPTION_KEY_ENV,
+    },
+    row('JWT_SECRET', settings.jwtSecret, jwtShown(settings.jwtSecret)),
+    row('JWT_REFRESH_SECRET', settings.jwtRefreshSecret, jwtShown(settings.jwtRefreshSecret)),
     envOnly(originalEnv, 'TOTP_ISSUER', 'Fieldstack'),
   );
   return rows;
@@ -427,7 +605,7 @@ let current: {
 } | null = null;
 
 /** applySettingsToEnv가 process.env에 써 넣는 이름들 (다시 읽을 때 원래 값으로 되돌림) */
-const APPLIED_ENV_KEYS = [DATA_DIR_ENV, HOST_ENV, 'PORT', 'DB_PROVIDER', 'DATABASE_URL', 'SQLITE_PATH'];
+const APPLIED_ENV_KEYS = [DATA_DIR_ENV, HOST_ENV, 'PORT', 'DB_PROVIDER', 'DATABASE_URL', 'SQLITE_PATH', 'LOG_LEVEL'];
 
 /** 시작할 때 한 번 호출한다. 설정을 읽고 process.env에 반영한다. */
 export function initSettings(

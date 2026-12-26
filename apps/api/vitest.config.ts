@@ -9,6 +9,8 @@ export default defineConfig({
     globalSetup: ["src/test-support/global-setup.ts"],
     // 통합 시험의 준비(beforeEach)는 실제 설치를 한다 — 전체를 병렬로 돌리면 10초(기본)를 넘을 때가 있다
     hookTimeout: 30_000,
+    // 시험도 마찬가지다 — DB를 새로 만들고 마이그레이션하는 시험은 PC가 바쁘면 5초(기본)를 넘는다
+    testTimeout: 30_000,
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary"],

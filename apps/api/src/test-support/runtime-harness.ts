@@ -125,6 +125,8 @@ export interface SseEvent {
   hint?: string;
   error?: string;
   evidence?: { kind: string }[];
+  /** 마지막 이벤트(step: 'session')에만 */
+  session?: { email: string; isAdmin: boolean; tokens: { accessToken: string; refreshToken: string } };
 }
 
 /** POST /setup/complete — SSE면 이벤트 목록, 아니면 JSON 오류 */
@@ -161,7 +163,7 @@ export async function sendJson(
   method: string,
   pathname: string,
   body: unknown,
-  opts: { token?: string; setupCode?: string; headers?: Record<string, string> } = {},
+  opts: { token?: string | undefined; setupCode?: string; headers?: Record<string, string> } = {},
 ) {
   const res = await fetch(`${url}${pathname}`, {
     method,

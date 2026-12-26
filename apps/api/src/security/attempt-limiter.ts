@@ -204,7 +204,7 @@ function hashTarget(target: string): string {
 
 /**
  * 요청 IP. 기본은 연결한 쪽 주소(프록시 헤더를 믿지 않음).
- * FIELDSTACK_TRUST_PROXY를 켜면 믿는 프록시에서 온 연결에 한해 X-Forwarded-For의 실제 접속 주소(Express req.ip).
+ * TRUST_PROXY를 켜면 믿는 프록시에서 온 연결에 한해 X-Forwarded-For의 실제 접속 주소(Express req.ip).
  */
 export function requestIp(req: Request): string {
   const raw = req.ip ?? req.socket.remoteAddress ?? 'unknown';

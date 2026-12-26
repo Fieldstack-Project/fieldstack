@@ -285,7 +285,8 @@ describe('감사 로그 API (PGlite)', () => {
     for (let i = 0; i < 100 && s.runtime.currentMode !== 'setup'; i++) await new Promise((r) => setTimeout(r, 20));
     const adminToken2 = await install();
     const after = await auditList(adminToken2);
-    expect(after.items.map((i) => i.action)).toEqual(['auth.login']);
+    // 새 설치의 두 로그인만: 설치를 마치며 한 번, install()이 비밀번호로 한 번
+    expect(after.items.map((i) => i.action)).toEqual(['auth.login', 'auth.login']);
   }, 60_000);
 });
 

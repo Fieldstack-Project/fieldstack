@@ -26,6 +26,8 @@ try {
 // ── 환경변수 검증 (누락·오류 시 즉시 종료) ────────────────────
 const env = validateEnv(process.env);
 
+for (const notice of settings.notices) log.warn('config', notice);
+
 log.info('api', `bootstrap initialized — env: ${env.NODE_ENV}`);
 
 // ── 설정 출처 표시 (웹에서 못 바꾸는 값) ──────────────────────

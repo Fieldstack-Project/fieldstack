@@ -59,8 +59,9 @@ describe('SQLite 설치', () => {
     const r = await postComplete(s.url, { admin: ADMIN, db: SQLITE_INPUT });
     expect(r.events.filter((e) => e.status === 'error')).toEqual([]);
     expect(r.events.filter((e) => e.status === 'done').map((e) => e.step)).toEqual([
-      'db_connect', 'db_check', 'db_migrate', 'admin_create', 'config_save', 'lock_write', 'app_start',
+      'db_connect', 'db_check', 'db_migrate', 'admin_create', 'config_save', 'lock_write', 'app_start', 'session',
     ]);
+    expect((await getJson(s.url, '/auth/me', r.events.at(-1)!.session!.tokens.accessToken)).status).toBe(200);
     expect(fs.existsSync(path.join(h.dataDir, 'db', 'fieldstack.db'))).toBe(true);
     expect((await getJson(s.url, '/health/ready')).status).toBe(200);
 

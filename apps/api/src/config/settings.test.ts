@@ -174,6 +174,7 @@ describe('출처 보기', () => {
     const env = {
       FIELDSTACK_DATA_DIR: dataDir,
       DATABASE_URL: 'postgres://user:fake-password@db-host:5432/fs',
+      FIELDSTACK_SECRET_KEY: 'fake-encryption-key',
       JWT_SECRET: 'fake-secret-fake-secret-fake-secret-000',
     };
     const s = loadSettings({ env, cwd, projectRoot, home });
@@ -184,7 +185,99 @@ describe('출처 보기', () => {
     expect(byKey['databaseUrl']?.value).not.toContain('fake-password');
     expect(byKey['databaseUrl']?.source).toBe('env');
     expect(byKey['JWT_SECRET']).toMatchObject({ value: '(설정됨)', source: 'env' });
+    // 예전 이름으로 준 값은 실제로 쓴 이름을 보여 준다
+    expect(byKey['ENCRYPTION_KEY']).toMatchObject({ value: '(설정됨)', source: 'env', envName: 'FIELDSTACK_SECRET_KEY' });
     expect(JSON.stringify(rows)).not.toContain('fake-secret');
+    expect(JSON.stringify(rows)).not.toContain('fake-encryption-key');
+  });
+});
+
+describe('켜기 전 기본값 (.env 목록)', () => {
+  it('아무것도 정하지 않았을 때', () => {
+    const s = load();
+    expect(s.timezone.value).toBeUndefined();
+    expect(s.defaultLanguage).toMatchObject({ value: 'en', source: 'default' });
+    expect(s.logLevel).toMatchObject({ value: 'info', source: 'default' });
+    expect(s.appUrl.value).toBeUndefined();
+    expect(s.allowedOrigins.value).toEqual([]);
+    expect(s.forceHttps.value).toBe(false);
+    expect(s.sessionDuration.value).toBe(24 * 3600);
+    expect(s.sessionDurationRemember.value).toBe(30 * 24 * 3600);
+    expect(s.jwtSecret.value).toBeUndefined();
+    expect(s.notices).toEqual([]);
+  });
+
+  it('정한 값을 읽는다', () => {
+    const s = load({
+      TZ: 'Asia/Seoul',
+      DEFAULT_LANGUAGE: 'ko',
+      LOG_LEVEL: 'WARN',
+      APP_URL: 'https://fieldstack.example.test',
+      ALLOWED_ORIGINS: 'https://a.example.test, https://b.example.test:8443/',
+      FORCE_HTTPS: 'on',
+      TRUST_PROXY: 'on',
+      SESSION_DURATION: '90m',
+      SESSION_DURATION_REMEMBER: '7d',
+    });
+    expect(s.timezone).toMatchObject({ value: 'Asia/Seoul', source: 'env' });
+    expect(s.defaultLanguage.value).toBe('ko');
+    expect(s.logLevel.value).toBe('warn');
+    expect(s.appUrl).toMatchObject({ value: 'https://fieldstack.example.test', envName: 'APP_URL' });
+    expect(s.allowedOrigins.value).toEqual(['https://a.example.test', 'https://b.example.test:8443']);
+    expect(s.forceHttps.value).toBe(true);
+    expect(s.sessionDuration.value).toBe(90 * 60);
+    expect(s.sessionDurationRemember.value).toBe(7 * 24 * 3600);
+    expect(s.notices).toEqual([]);
+  });
+
+  it('다른 프로그램도 쓰는 이름(TZ·DEFAULT_LANGUAGE·LOG_LEVEL)은 모르는 값이어도 켜고 안내한다', () => {
+    const s = load({ TZ: 'Nowhere/City', DEFAULT_LANGUAGE: 'fr', LOG_LEVEL: 'loud' });
+    expect(s.timezone.value).toBeUndefined();
+    expect(s.defaultLanguage.value).toBe('en');
+    expect(s.logLevel.value).toBe('info');
+    expect(s.notices).toHaveLength(3);
+  });
+
+  it('잘못 적으면 위험하거나 뜻이 달라지는 값은 시작하지 않는다', () => {
+    for (const env of [
+      { APP_URL: 'not a url' },
+      { ALLOWED_ORIGINS: '*' },
+      { ALLOWED_ORIGINS: 'https://a.example.test/path' },
+      { FORCE_HTTPS: 'maybe', TRUST_PROXY: 'on' },
+      { FORCE_HTTPS: 'on' }, // 프록시를 믿지 않으면 끝없이 돌려보내게 됨
+      { SESSION_DURATION: '1m' },
+      { SESSION_DURATION: 'forever' },
+      { SESSION_DURATION_REMEMBER: '400d' },
+    ]) {
+      expect(() => load(env), JSON.stringify(env)).toThrow(SettingsError);
+    }
+  });
+});
+
+describe('예전 환경변수 이름', () => {
+  it('그대로 읽고, 안내를 하나씩 남긴다 (비밀값은 안내에 없음)', () => {
+    const s = load({
+      PUBLIC_URL: 'https://old.example.test',
+      FIELDSTACK_TRUST_PROXY: 'on',
+      FIELDSTACK_SECRET_KEY: 'fake-old-encryption-key',
+    });
+    expect(s.appUrl).toMatchObject({ value: 'https://old.example.test', source: 'env', envName: 'PUBLIC_URL' });
+    expect(s.trustProxy.source).toBe('env');
+    expect(s.notices).toHaveLength(3);
+    for (const name of ['APP_URL', 'TRUST_PROXY', 'ENCRYPTION_KEY']) expect(s.notices.join('\n')).toContain(name);
+    expect(s.notices.join('\n')).not.toContain('fake-old-encryption-key');
+  });
+
+  it('둘 다 있으면 새 이름이 먼저, 새 이름이 비어 있으면 예전 이름', () => {
+    const both = load({ APP_URL: 'https://new.example.test', PUBLIC_URL: 'https://old.example.test' });
+    expect(both.appUrl.value).toBe('https://new.example.test');
+    expect(both.notices).toHaveLength(1);
+    expect(load({ APP_URL: '', PUBLIC_URL: 'https://old.example.test' }).appUrl.value).toBe('https://old.example.test');
+    expect(load({ TRUST_PROXY: 'off', FIELDSTACK_TRUST_PROXY: 'on' }).trustProxy.value).toBe(false);
+  });
+
+  it('HOST는 읽지 않는다 (셸이 컴퓨터 이름을 넣어 두는 이름이라)', () => {
+    expect(load({ HOST: '0.0.0.0' }).host).toMatchObject({ value: '127.0.0.1', source: 'default' });
   });
 });
 

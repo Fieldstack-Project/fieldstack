@@ -420,7 +420,7 @@ export async function buildSystemStatus(services: AppServices, info: RuntimeInfo
   }
   const nodeEnv = env['NODE_ENV'] ?? 'development';
   if (nodeEnv !== 'production') {
-    problems.push({ level: 'info', area: 'app', message: `개발 모드(NODE_ENV=${nodeEnv})로 실행 중입니다.`, hint: '운영에서는 NODE_ENV=production과 JWT_SECRET·JWT_REFRESH_SECRET을 정하세요.' });
+    problems.push({ level: 'info', area: 'app', message: `개발 모드(NODE_ENV=${nodeEnv})로 실행 중입니다.`, hint: '운영에서는 NODE_ENV=production으로 실행하세요.' });
   }
 
   // DB
@@ -551,7 +551,7 @@ export async function buildSystemStatus(services: AppServices, info: RuntimeInfo
         hint: `이 저장소의 파일 열기·새 파일 저장만 실패합니다 (다른 저장소와 앱의 나머지는 그대로). ${b.kind === 'nas' ? 'NAS 마운트·네트워크를 확인한 뒤' : b.kind === 's3' ? '엔드포인트·키·버킷을 확인한 뒤' : '데이터 폴더 권한·공간을 확인한 뒤'} 관리자 → 저장소에서 "시험"을 누르거나 작업을 다시 시도하세요.`,
       });
     } else if (b.kind === 's3' && b.credentials && !b.credentials.readable && b.credentials.set) {
-      problems.push({ level: 'warn', area: 'storage', message: `저장소 "${b.name}"의 저장된 접근 키를 읽지 못합니다.`, hint: 'secret.key 또는 FIELDSTACK_SECRET_KEY가 바뀌었을 수 있습니다. 관리자 → 저장소에서 키를 다시 넣으세요.' });
+      problems.push({ level: 'warn', area: 'storage', message: `저장소 "${b.name}"의 저장된 접근 키를 읽지 못합니다.`, hint: 'secret.key 또는 ENCRYPTION_KEY가 바뀌었을 수 있습니다. 관리자 → 저장소에서 키를 다시 넣으세요.' });
     }
   }
 
@@ -636,7 +636,7 @@ export async function buildSystemStatus(services: AppServices, info: RuntimeInfo
       lastFailure,
       recent,
       otherFolder: path.join(settings.paths.root, 'backups'),
-      note: '백업에는 DB 전체와 모든 저장소(로컬·NAS·S3)의 첨부 내용이 들어갑니다. JWT 키·DB 비밀번호·secret.key(기본)는 들어가지 않으니 따로 보관하세요. 관리는 관리자 → 백업.',
+      note: '백업에는 DB 전체와 모든 저장소(로컬·NAS·S3)의 첨부 내용이 들어갑니다. DB 비밀번호와 키 파일(secret.key·jwt.key, 기본)은 들어가지 않으니 따로 보관하세요. 관리는 관리자 → 백업.',
     },
     modules,
     moduleNote:

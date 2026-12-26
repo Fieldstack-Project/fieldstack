@@ -1,7 +1,17 @@
 // core 패키지(DB/마이그레이션) 공통 로그 포맷터.
 // API 레이어와 동일하게 "timestamp [tag] message" 형태를 사용한다.
-export function logTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').slice(0, 23);
+// 시각은 서버 시간대(TZ, 없으면 이 컴퓨터의 시간대)로 적는다.
+export function logTimestamp(at: Date = new Date()): string {
+  const p = (n: number, len = 2) => String(n).padStart(len, '0');
+  const date = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`;
+  return `${date} ${p(at.getHours())}:${p(at.getMinutes())}:${p(at.getSeconds())}.${p(at.getMilliseconds(), 3)}`;
+}
+
+/** LOG_LEVEL(error·warn·info·debug)에 따라 남길 로그인지. success는 info와 같다 */
+export function logEnabled(level: 'debug' | LogLevel): boolean {
+  const order = ['error', 'warn', 'info', 'debug'];
+  const limit = order.indexOf(process.env['LOG_LEVEL']?.trim().toLowerCase() ?? '');
+  return order.indexOf(level === 'success' ? 'info' : level) <= (limit === -1 ? 2 : limit);
 }
 
 // 운영에서는 무색, 개발에서는 ANSI 색상으로 가독성 향상.
@@ -54,15 +64,15 @@ export function formatLogLine(tag: string, message: string, level: LogLevel = 'i
 // 공통 진입점(coreLog)만 사용하도록 래핑한다.
 export const coreLog = {
   info(tag: string, message: string): void {
-    console.log(formatLogLine(tag, message, 'info'));
+    if (logEnabled('info')) console.log(formatLogLine(tag, message, 'info'));
   },
   warn(tag: string, message: string): void {
-    console.warn(formatLogLine(tag, message, 'warn'));
+    if (logEnabled('warn')) console.warn(formatLogLine(tag, message, 'warn'));
   },
   error(tag: string, message: string): void {
     console.error(formatLogLine(tag, message, 'error'));
   },
   success(tag: string, message: string): void {
-    console.log(formatLogLine(tag, message, 'success'));
+    if (logEnabled('success')) console.log(formatLogLine(tag, message, 'success'));
   },
 };

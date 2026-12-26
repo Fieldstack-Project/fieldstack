@@ -5,11 +5,24 @@ import jwt from 'jsonwebtoken';
 import type { DbProvider } from '../../db/index.js';
 import type { JwtSessionManager, JwtSessionPayload, SessionToken } from '../index.js';
 
-// 만료 시간은 현재 하드코딩 — 환경변수로 외부 설정 지원은 Phase 2 이후 필요 시 추가.
 // 액세스 토큰(15분): 짧게 유지해 탈취 피해 최소화. 리프레시로 자동 갱신.
-// 리프레시 토큰(7일): rotateRefreshToken() 호출 시 같은 세션 줄의 해시를 새것으로 바꿈(토큰 회전).
-const ACCESS_TTL_SECS = 15 * 60;         // 15분
-const REFRESH_TTL_SECS = 7 * 24 * 3600; // 7일
+// 리프레시 토큰: 로그인이 이어지는 시간. rotateRefreshToken() 호출 시 같은 세션 줄의 해시를 새것으로 바꾸고(토큰 회전)
+// 그때부터 다시 센다 — 그래서 "마지막으로 쓴 때부터"의 시간이다. "로그인 상태 유지"를 켠 세션은 더 길다.
+const ACCESS_TTL_SECS = 15 * 60; // 15분
+
+export interface SessionDurations {
+  /** 보통 로그인 (초) */
+  normal: number;
+  /** "로그인 상태 유지"를 켠 로그인 (초) */
+  remember: number;
+}
+
+export const DEFAULT_SESSION_DURATIONS: SessionDurations = { normal: 24 * 3600, remember: 30 * 24 * 3600 };
+
+export interface IssueOptions {
+  /** 로그인 화면의 "로그인 상태 유지" */
+  remember?: boolean;
+}
 
 function sha256(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex');
@@ -30,29 +43,38 @@ export class JwtSessionManagerImpl implements JwtSessionManager {
     private readonly db: DbProvider,
     private readonly accessSecret: string,
     private readonly refreshSecret: string,
+    private readonly durations: SessionDurations = DEFAULT_SESSION_DURATIONS,
   ) {}
 
-  private signAccess(payload: JwtSessionPayload): string {
+  private ttl(remember: boolean): number {
+    return remember ? this.durations.remember : this.durations.normal;
+  }
+
+  private expiresAt(remember: boolean): string {
+    return new Date(Date.now() + this.ttl(remember) * 1000).toISOString();
+  }
+
+  private signAccess(payload: JwtSessionPayload, remember: boolean): string {
     return jwt.sign(
       { userId: payload.userId, sessionId: payload.sessionId },
       this.accessSecret,
-      { expiresIn: ACCESS_TTL_SECS },
+      { expiresIn: Math.min(ACCESS_TTL_SECS, this.ttl(remember)) },
     );
   }
 
-  public async issueTokens(payload: JwtSessionPayload): Promise<SessionToken> {
+  public async issueTokens(payload: JwtSessionPayload, opts: IssueOptions = {}): Promise<SessionToken> {
+    const remember = opts.remember === true;
     // 48바이트 = 384비트 난수 → base64url 인코딩 후 64자 문자열.
     // DB에는 SHA-256 해시만 저장해 원본 토큰 노출 위험을 줄인다.
     const refreshToken = crypto.randomBytes(48).toString('base64url');
-    const expiresAt = new Date(Date.now() + REFRESH_TTL_SECS * 1000).toISOString();
 
     // sessions 테이블에 저장 (sessionId가 PK)
     await this.db.query(
-      'INSERT INTO sessions (id, user_id, refresh_token_hash, expires_at) VALUES ($1, $2, $3, $4)',
-      [payload.sessionId, payload.userId, sha256(refreshToken), expiresAt],
+      'INSERT INTO sessions (id, user_id, refresh_token_hash, expires_at, remember) VALUES ($1, $2, $3, $4, $5)',
+      [payload.sessionId, payload.userId, sha256(refreshToken), this.expiresAt(remember), remember],
     );
 
-    return { accessToken: this.signAccess(payload), refreshToken };
+    return { accessToken: this.signAccess(payload, remember), refreshToken };
   }
 
   /**
@@ -80,9 +102,9 @@ export class JwtSessionManagerImpl implements JwtSessionManager {
   public async rotateRefreshToken(refreshToken: string): Promise<SessionToken> {
     const oldHash = sha256(refreshToken);
 
-    type Row = { id: string; user_id: string; expires_at: string; is_active: boolean };
+    type Row = { id: string; user_id: string; expires_at: string; remember: boolean; is_active: boolean };
     const [session] = await this.db.query<Row>(
-      'SELECT s.id, s.user_id, s.expires_at, u.is_active FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.refresh_token_hash = $1',
+      'SELECT s.id, s.user_id, s.expires_at, s.remember, u.is_active FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.refresh_token_hash = $1',
       [oldHash],
     );
     if (!session) throw new Error('Invalid refresh token');
@@ -96,10 +118,10 @@ export class JwtSessionManagerImpl implements JwtSessionManager {
     // 같은 세션 줄의 해시만 바꾼다. 예전 해시일 때만 바꾸므로 같은 리프레시 토큰을 동시에 두 번 써도 한 번만 통한다.
     const nextToken = crypto.randomBytes(48).toString('base64url');
     const nextHash = sha256(nextToken);
-    const expiresAt = new Date(Date.now() + REFRESH_TTL_SECS * 1000).toISOString();
+    const remember = Boolean(session.remember);
     await this.db.query(
       'UPDATE sessions SET refresh_token_hash = $1, expires_at = $2 WHERE id = $3 AND refresh_token_hash = $4',
-      [nextHash, expiresAt, session.id, oldHash],
+      [nextHash, this.expiresAt(remember), session.id, oldHash],
     );
     const [updated] = await this.db.query<{ id: string }>(
       'SELECT id FROM sessions WHERE id = $1 AND refresh_token_hash = $2',
@@ -108,7 +130,7 @@ export class JwtSessionManagerImpl implements JwtSessionManager {
     if (!updated) throw new Error('Invalid refresh token');
 
     const payload = { userId: session.user_id, sessionId: session.id };
-    return { accessToken: this.signAccess(payload), refreshToken: nextToken };
+    return { accessToken: this.signAccess(payload, remember), refreshToken: nextToken };
   }
 
   public async revokeSession(sessionId: string): Promise<void> {

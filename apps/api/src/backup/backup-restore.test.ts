@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import { resolveDataPaths, type DataPaths } from '../config/data-paths';
+import { resolveJwtSecrets } from '../config/jwt-secrets';
+import { loadSettings } from '../config/settings';
 import { SecretBox } from '../integrations/secret-box';
 import { Scheduler } from '../plugins/scheduler/index';
 import { MARKER_FILE } from '../storage/drivers';
@@ -408,7 +410,7 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
     }
     // 키는 기본으로 넣지 않고, 따로 보관할 키 목록과 지문만 남긴다
     expect(m.keys.find((k) => k.name.startsWith('secret.key'))).toMatchObject({ included: false, source: 'file' });
-    expect(m.keys.find((k) => k.name === 'JWT_SECRET')).toMatchObject({ included: false, source: 'env' });
+    expect(m.keys.find((k) => k.name.startsWith('JWT_SECRET'))).toMatchObject({ included: false, source: 'env' });
     expect([...inspected.kept.keys()].some((k) => k.startsWith('keys/'))).toBe(false);
     const all = Buffer.concat([...inspected.kept.values()]).toString('latin1');
     for (const secret of [FAKE_SECRET, 'fake-db-password', 'fake-jwt-secret-not-in-backup', fs.readFileSync(src.env.paths.secretKeyFile, 'utf8').trim()]) {
@@ -718,6 +720,38 @@ describe('백업 실패와 보관 규칙 (SQLite)', () => {
     expect(ok).toEqual([made[2], made[1]]); // keepLast 2
     expect(fs.existsSync(stray)).toBe(true);
     expect(readHistory(src.env.paths)[0]!.pruned.length).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('jwt.key는 secret.key와 같은 규칙: 기본은 빼고 지문만, 켜면 넣고, 복원 때 되살린다', async () => {
+    const jwtFile = src.env.paths.jwtKeyFile;
+    const settings = loadSettings({ env: { FIELDSTACK_DATA_DIR: src.env.paths.root }, cwd: tmp, projectRoot: tmp, home: tmp });
+    const secrets = resolveJwtSecrets(settings);
+    const text = fs.readFileSync(jwtFile, 'utf8');
+    const backupDir = path.join(tmp, 'jwt-backups');
+    const note = (m: { keys: { name: string }[] }) => m.keys.find((k) => k.name.startsWith('JWT_SECRET'));
+
+    const plain = await inspectArchive((await createBackup(ctxOf(src, { env: {}, backupDir }), 'manual')).file, { keep: () => true });
+    expect(note(plain.manifest!)).toMatchObject({ included: false, source: 'file', fingerprint: expect.stringMatching(/^[0-9a-f]{16}$/) });
+    expect(Buffer.concat([...plain.kept.values()]).includes(secrets.access)).toBe(false);
+
+    const { file } = await createBackup(ctxOf(src, { env: {}, backupDir, includeSecretKey: true }), 'manual');
+    const kept = await inspectArchive(file, { keep: (e) => e.startsWith('keys/') });
+    expect([...kept.kept.keys()].sort()).toEqual(['keys/jwt.key', 'keys/secret.key']);
+    expect(note(kept.manifest!)).toMatchObject({ included: true, source: 'file' });
+
+    // 다른 키를 쓰던 환경에 복원: 백업의 키로 바꾸고 예전 파일은 옆에 남긴다
+    const dst = await makeEnv('sqlite');
+    fs.writeFileSync(dst.paths.jwtKeyFile, 'old-key-file');
+    const result = await applyRestore(await planRestore(file, dst.target(), { attachments: 'local' }), dst.target());
+    expect(fs.readFileSync(dst.paths.jwtKeyFile, 'utf8')).toBe(text);
+    expect(fs.readFileSync(result.previousJwtKeyFile!, 'utf8')).toBe('old-key-file');
+    if (process.platform !== 'win32') expect(fs.statSync(dst.paths.jwtKeyFile).mode & 0o777).toBe(0o600);
+
+    // 환경변수로 정한 환경에서는 파일을 쓰지 않는다
+    const envDst = await makeEnv('sqlite');
+    const target = { ...envDst.target(), env: { JWT_SECRET: 'x'.repeat(40), JWT_REFRESH_SECRET: 'y'.repeat(40) } };
+    await applyRestore(await planRestore(file, target, { attachments: 'local' }), target);
+    expect(fs.existsSync(envDst.paths.jwtKeyFile)).toBe(false);
   }, 60_000);
 
   it('백업 폴더 경로를 만들 수 없으면 실패로 기록한다', async () => {

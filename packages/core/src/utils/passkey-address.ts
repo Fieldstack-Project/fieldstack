@@ -3,7 +3,7 @@
 // 패스키는 등록한 주소의 이름(RP ID)에 묶인다. 셀프호스트라 주소가 여러 가지여서 규칙을 한 곳에 둔다.
 // 먼저 보는 것부터:
 //   1. 관리자가 보안 탭에 적은 값 (RP ID·허용된 오리진)
-//   2. PUBLIC_URL이 패스키에 쓸 수 있는 주소(https + 이름, 또는 localhost)면 그 주소
+//   2. ALLOWED_ORIGINS·APP_URL 가운데 패스키에 쓸 수 있는 주소(https + 이름, 또는 localhost)
 //   3. 둘 다 없으면 지금 연 주소 (서버가 요청 Host와 같은지 한 번 더 확인)
 // 1·2로 주소를 정했어도 서버 컴퓨터의 localhost는 늘 된다. http(localhost 말고)·IP 주소에서는 브라우저가 패스키를 막는다.
 
@@ -42,14 +42,17 @@ function checkAlone(value: string): PasskeyAddress {
   return { ok: true, rpId: url.hostname, origin: url.origin };
 }
 
-/** PUBLIC_URL이 패스키에 쓸 수 있는 주소면 그 origin, 아니면 null (정해 두지 않은 것으로 봄) */
-export function passkeyPublicOrigin(publicUrl: string | null | undefined): string | null {
-  if (!publicUrl) return null;
-  const checked = checkAlone(publicUrl);
-  return checked.ok ? checked.origin : null;
+/** 서버 설정(ALLOWED_ORIGINS·APP_URL)에 적은 주소 가운데 패스키에 쓸 수 있는 것만 (나머지는 정해 두지 않은 것으로 봄) */
+export function passkeyDefaultOrigins(urls: readonly (string | null | undefined)[]): string[] {
+  const origins = new Set<string>();
+  for (const url of urls) {
+    const checked = url ? checkAlone(url) : null;
+    if (checked?.ok) origins.add(checked.origin);
+  }
+  return [...origins];
 }
 
-/** 패스키를 쓸 주소. 보안 탭에 저장한 값과, 거기에 PUBLIC_URL까지 따진 규칙이 같은 모양이다 */
+/** 패스키를 쓸 주소. 보안 탭에 저장한 값과, 거기에 서버 설정까지 따진 규칙이 같은 모양이다 */
 export interface PasskeySite {
   /** 도메인 이름. 비어 있으면 연 주소의 호스트 이름 전체 */
   rpId: string;
@@ -62,12 +65,11 @@ function hostWithin(hostname: string, rpId: string): boolean {
   return hostname === rpId || (rpId.includes('.') && hostname.endsWith(`.${rpId}`));
 }
 
-/** 보안 탭 값이 먼저, 비어 있으면 PUBLIC_URL. RP ID만 적었으면 PUBLIC_URL이 그 도메인일 때 그 주소로 정한다 */
-export function resolvePasskeySite(saved: PasskeySite, publicOrigin: string | null): PasskeySite {
+/** 보안 탭 값이 먼저, 비어 있으면 서버 설정의 주소. RP ID만 적었으면 그 도메인에 드는 주소만 쓴다 */
+export function resolvePasskeySite(saved: PasskeySite, defaultOrigins: readonly string[]): PasskeySite {
   if (saved.origins.length > 0) return saved;
-  const publicFits =
-    publicOrigin !== null && (!saved.rpId || hostWithin(new URL(publicOrigin).hostname, saved.rpId));
-  return { rpId: saved.rpId, origins: publicFits ? [publicOrigin] : [] };
+  const fits = (origin: string) => !saved.rpId || hostWithin(new URL(origin).hostname, saved.rpId);
+  return { rpId: saved.rpId, origins: defaultOrigins.filter(fits) };
 }
 
 /**

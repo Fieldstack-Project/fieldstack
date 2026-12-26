@@ -2,15 +2,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 
 import { PRIVATE_FILE_MODE, writeFileAtomic } from '../config/data-paths';
+import { ENCRYPTION_KEY_ENV, renamedEnvValue } from '../config/env-names';
 
 // ── 외부 API 키 암호화 ─────────────────────────────────────────
 //
 // 키는 DB에 AES-256-GCM 암호문으로만 넣는다 (DB 덤프·백업에서 키가 그대로 보이지 않게).
-// 암호화 키: 환경변수 FIELDSTACK_SECRET_KEY(아무 문자열 — SHA-256으로 32바이트로 만듦)
+// 암호화 키: 환경변수 ENCRYPTION_KEY(예전 이름 FIELDSTACK_SECRET_KEY, 아무 문자열 — SHA-256으로 32바이트로 만듦)
 //            > <데이터 루트>/secret.key (처음 키를 저장할 때 무작위로 만들고 0600으로 저장).
 // 이 암호화 키를 잃으면 저장한 API 키를 못 읽는다 — 그때는 화면에서 키를 다시 넣으면 된다.
 
-export const SECRET_KEY_ENV = 'FIELDSTACK_SECRET_KEY';
 const FORMAT = 'v1';
 
 export type SecretKeySource = 'env' | 'file' | 'none';
@@ -24,7 +24,7 @@ export class SecretBox {
   }
 
   private envKey(): Buffer | null {
-    const raw = this.opts.env[SECRET_KEY_ENV]?.trim();
+    const raw = renamedEnvValue(this.opts.env, ENCRYPTION_KEY_ENV).value?.trim();
     return raw ? crypto.createHash('sha256').update(raw, 'utf8').digest() : null;
   }
 

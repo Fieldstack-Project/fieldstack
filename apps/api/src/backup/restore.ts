@@ -5,6 +5,8 @@ import path from 'node:path';
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import { PRIVATE_FILE_MODE, writeFileAtomic, type DataPaths } from '../config/data-paths';
+import { envValue } from '../config/env-names';
+import { parseJwtKeyFile } from '../config/jwt-secrets';
 import { SecretBox } from '../integrations/secret-box';
 import { StorageNotFoundError, StorageUnavailableError, type StorageDriver } from '../storage/drivers';
 import { buildDriver, type BackendRowLike } from '../storage/service';
@@ -25,8 +27,10 @@ import {
   BACKUP_FORMAT_VERSION,
   CONFIG_ENTRY,
   HEADER_ENTRY,
+  JWT_KEY_ENTRY,
   MANIFEST_ENTRY,
   PG_ENTRY_PREFIX,
+  SECRET_KEY_ENTRY,
   SQLITE_ENTRY,
   type BackupHeader,
   type BackupManifest,
@@ -304,7 +308,7 @@ export async function planRestore(file: string, target: RestoreTarget, options: 
   const sqliteCopy = path.join(tmpDir, 'fieldstack.db');
   try {
     const inspection = await inspectArchive(file, {
-      keep: (e) => e === `${PG_ENTRY_PREFIX}storage_backends.jsonl` || e === 'keys/secret.key' || e === CONFIG_ENTRY,
+      keep: (e) => e === `${PG_ENTRY_PREFIX}storage_backends.jsonl` || e === SECRET_KEY_ENTRY || e === CONFIG_ENTRY,
       extractSqliteTo: sqliteCopy,
     });
     const archiveSha256 = await fileHash(file);
@@ -395,7 +399,7 @@ export async function planRestore(file: string, target: RestoreTarget, options: 
     }
 
     // 키
-    const keyData = inspection.kept.get('keys/secret.key') ?? null;
+    const keyData = inspection.kept.get(SECRET_KEY_ENTRY) ?? null;
     const box = boxFor(target, keyData, tmpDir);
     const ownBox = new SecretBox({ env: target.env, keyFile: target.paths.secretKeyFile });
     const backupFp = manifest.keys.find((k) => k.name.startsWith('secret.key'))?.fingerprint ?? null;
@@ -403,7 +407,7 @@ export async function planRestore(file: string, target: RestoreTarget, options: 
     let keyMatches: boolean | null = null;
     if (backupFp) {
       keyMatches = ownFp === backupFp;
-      if (keyMatches) ok('암호화 키', '이 환경의 secret.key(또는 FIELDSTACK_SECRET_KEY)가 백업 때와 같습니다 — 저장한 S3·API 키를 그대로 씁니다.');
+      if (keyMatches) ok('암호화 키', '이 환경의 secret.key(또는 ENCRYPTION_KEY)가 백업 때와 같습니다 — 저장한 S3·API 키를 그대로 씁니다.');
       else if (keyData && ownBox.source !== 'env') info('암호화 키', `백업에 든 secret.key로 바꿉니다${ownBox.source === 'file' ? ' (지금 키 파일은 secret.key.before-restore-<시각>으로 남김)' : ''}.`);
       else warn('암호화 키가 다름', '저장소(S3) 접근 키와 외부 API 키를 풀지 못합니다. 첨부는 백업에 들어 있어 그대로 되살리고(S3에 닿지 않으면 로컬로), 키는 복원 뒤 관리자 화면에서 다시 넣으면 됩니다.');
     } else {
@@ -593,12 +597,37 @@ export interface RestoreResult {
   rows: number;
   previousDbFile: string | null;
   previousKeyFile: string | null;
+  previousJwtKeyFile: string | null;
   remappedBackends: string[];
   warnings: string[];
 }
 
 function stamp(): string {
   return new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-');
+}
+
+/**
+ * 백업에 든 로그인 키(jwt.key) 되살리기. 환경변수로 둘 다 정한 환경에서는 파일을 쓰지 않으므로 그대로 둔다.
+ * 지금 파일과 다르면 지금 것을 옆에 남기고 바꾼다. 반환: 옆에 남긴 예전 파일
+ */
+function restoreJwtKeyFile(target: RestoreTarget, data: Buffer | null, warnings: string[]): string | null {
+  if (!data) return null;
+  if (envValue(target.env, 'JWT_SECRET') !== undefined && envValue(target.env, 'JWT_REFRESH_SECRET') !== undefined) return null;
+  const text = data.toString('utf8');
+  const incoming = parseJwtKeyFile(text);
+  if (!incoming) {
+    warnings.push('백업의 jwt.key 모양이 맞지 않아 쓰지 않았습니다 — 다시 로그인하면 됩니다.');
+    return null;
+  }
+  const file = target.paths.jwtKeyFile;
+  let previous: string | null = null;
+  if (fs.existsSync(file)) {
+    if (fs.readFileSync(file).equals(data)) return null;
+    previous = `${file}.before-restore-${stamp()}`;
+    fs.renameSync(file, previous);
+  }
+  writeFileAtomic(file, text, { mode: PRIVATE_FILE_MODE });
+  return previous;
 }
 
 async function runPendingMigrations(db: DbProvider, manifest: BackupManifest, dirs: MigrationDirs): Promise<void> {
@@ -639,6 +668,7 @@ export async function applyRestore(plan: RestorePlan, target: RestoreTarget, hoo
   const pgTables: PgTableDump[] = [];
   let configData: Buffer | null = null;
   let keyData: Buffer | null = null;
+  let jwtKeyData: Buffer | null = null;
   let sawManifest = false;
   const seen = new Set<string>();
   const warnings: string[] = [];
@@ -706,8 +736,12 @@ export async function applyRestore(plan: RestorePlan, target: RestoreTarget, hoo
         configData = data;
         return;
       }
-      if (entry === 'keys/secret.key') {
+      if (entry === SECRET_KEY_ENTRY) {
         keyData = data;
+        return;
+      }
+      if (entry === JWT_KEY_ENTRY) {
+        jwtKeyData = data;
         return;
       }
       const f = fileByEntry.get(entry);
@@ -823,7 +857,7 @@ export async function applyRestore(plan: RestorePlan, target: RestoreTarget, hoo
     if (kd) {
       const own = new SecretBox({ env: target.env, keyFile: target.paths.secretKeyFile });
       if (own.source === 'env') {
-        if (!plan.keyMatches) warnings.push('FIELDSTACK_SECRET_KEY 환경변수가 백업의 키와 달라 백업의 secret.key를 쓰지 않았습니다 — S3·API 키를 다시 넣으세요.');
+        if (!plan.keyMatches) warnings.push('ENCRYPTION_KEY 환경변수가 백업의 키와 달라 백업의 secret.key를 쓰지 않았습니다 — S3·API 키를 다시 넣으세요.');
       } else if (!plan.keyMatches) {
         if (fs.existsSync(target.paths.secretKeyFile)) {
           previousKeyFile = `${target.paths.secretKeyFile}.before-restore-${stamp()}`;
@@ -832,6 +866,7 @@ export async function applyRestore(plan: RestorePlan, target: RestoreTarget, hoo
         writeFileAtomic(target.paths.secretKeyFile, kd.toString('utf8'), { mode: PRIVATE_FILE_MODE });
       }
     }
+    const previousJwtKeyFile = restoreJwtKeyFile(target, jwtKeyData as Buffer | null, warnings);
     const configCopy = writeInstallFiles(target, plan, manifest, configData);
     if (configCopy) warnings.push(`백업의 설정 파일은 덮어쓰지 않고 참고용으로 남겼습니다: ${configCopy}`);
     await hooks.onStep?.('done');
@@ -845,6 +880,7 @@ export async function applyRestore(plan: RestorePlan, target: RestoreTarget, hoo
       rows,
       previousDbFile,
       previousKeyFile,
+      previousJwtKeyFile,
       remappedBackends: remap,
       warnings,
     };

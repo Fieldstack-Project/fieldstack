@@ -1,17 +1,17 @@
 import { detectRuntimeKind, type RuntimeKind } from '../config/data-dir-check';
+import { MIN_JWT_SECRET_LENGTH } from '../config/settings';
 
-// 운영 모드(NODE_ENV=production)에 필요한 비밀값 확인 (5부 F5 후속).
-// 설치 마법사 첫 화면이 "무엇을 어디에 넣어야 하는지" 미리 알려 주려고 쓴다.
+// 환경변수로 정한 JWT 비밀값이 너무 짧은지 확인 (5부 F5 후속).
+// 비워 두면 데이터 폴더에 저절로 만들므로(config/jwt-secrets.ts) 없는 것은 문제가 아니다.
+// 설치 마법사 첫 화면이 "무엇을 어디에서 고쳐야 하는지" 미리 알려 주려고 쓴다.
 // 이름과 문제 종류만 돌려준다 — 값·길이·일부 글자는 절대 넣지 않는다.
 
 export type SecretName = 'JWT_SECRET' | 'JWT_REFRESH_SECRET';
 
 export interface SecretWarning {
   name: SecretName;
-  /** missing = 없음, too_short = 32글자보다 짧음 */
-  problem: 'missing' | 'too_short';
-  /** true 면 설치를 시작할 수 없거나 설치 뒤 앱이 시작되지 않는다 */
-  blocksInstall: boolean;
+  /** too_short = 32글자보다 짧음 (고치기 전에는 설치도 앱 시작도 하지 않는다) */
+  problem: 'too_short';
 }
 
 export interface SecretCheck {
@@ -21,22 +21,15 @@ export interface SecretCheck {
   warnings: SecretWarning[];
 }
 
-const MIN_LENGTH = 32;
-
-/** 운영 모드가 아니거나 문제가 없으면 null */
-export function checkProductionSecrets(env: NodeJS.ProcessEnv = process.env): SecretCheck | null {
-  if (env['NODE_ENV'] !== 'production') return null;
-  const warnings: SecretWarning[] = [];
-  for (const name of ['JWT_SECRET', 'JWT_REFRESH_SECRET'] as const) {
-    const value = env[name]?.trim() ?? '';
-    if (value.length === 0) {
-      // JWT_SECRET이 없으면 설치를 막는다. JWT_REFRESH_SECRET이 없으면 개발용 기본값을 써서 위험하다.
-      warnings.push({ name, problem: 'missing', blocksInstall: name === 'JWT_SECRET' });
-    } else if (value.length < MIN_LENGTH) {
-      // 짧으면 앱 시작 때 환경변수 검사(CONFIG_INVALID)에서 멈춘다
-      warnings.push({ name, problem: 'too_short', blocksInstall: true });
-    }
-  }
+/** 문제가 없으면 null */
+export function checkJwtSecrets(env: NodeJS.ProcessEnv = process.env): SecretCheck | null {
+  const names: SecretName[] = ['JWT_SECRET', 'JWT_REFRESH_SECRET'];
+  const warnings = names
+    .filter((name) => {
+      const length = env[name]?.trim().length ?? 0;
+      return length > 0 && length < MIN_JWT_SECRET_LENGTH;
+    })
+    .map((name): SecretWarning => ({ name, problem: 'too_short' }));
   if (warnings.length === 0) return null;
   const runtime = detectRuntimeKind(env);
   return { runtime: runtime.kind, platform: runtime.platform, warnings };

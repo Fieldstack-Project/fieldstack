@@ -55,6 +55,8 @@ export interface PasskeyRouterDeps {
 const LoginVerifyBody = z.object({
   challengeId: z.string().uuid(),
   response: AuthenticationResponseSchema,
+  // "로그인 상태 유지"
+  remember: z.boolean().optional(),
 });
 const RegisterVerifyBody = z.object({
   challengeId: z.string().uuid(),
@@ -245,7 +247,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
               : { kind: 'failure', value };
           }
           try {
-            const login = await userAuth.completePasskeyLogin(result.userId);
+            const login = await userAuth.completePasskeyLogin(result.userId, { remember: parsed.data.remember });
             return {
               kind: 'success',
               value: { kind: 'session', userId: result.userId, passkeyName: result.name, login },
