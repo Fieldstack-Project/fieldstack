@@ -51,7 +51,7 @@ import { createPublicRouter } from './routes/public';
 import { createSetupRouter, type SetupRouterDeps } from './routes/setup';
 import { createShareRouter } from './routes/share';
 import { AttemptLimiter } from './security/attempt-limiter';
-import { AuthPolicyService } from './security/auth-policy';
+import { AuthPolicyService, savedPasskeySite } from './security/auth-policy';
 import { LoginGuard } from './security/login-guard';
 import { createMfaGate } from './security/mfa-gate';
 import { PasskeyService } from './security/passkeys';
@@ -402,6 +402,7 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
   const authPolicy = new AuthPolicyService(settings);
   const passkeys = new PasskeyService(db, {
     publicOrigin: passkeyPublicOrigin(env.PUBLIC_URL),
+    savedSite: async () => savedPasskeySite(await authPolicy.get()),
     rpName: env.TOTP_ISSUER,
   });
   const identityGrants = new PinGrantStore();

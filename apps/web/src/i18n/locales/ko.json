@@ -377,8 +377,8 @@
       "insecure": "암호화되지 않은 주소(http)라 패스키를 쓸 수 없습니다. https 주소나 서버 컴퓨터의 localhost로 여세요.",
       "ipAddress": "IP 주소로 열어서 패스키를 쓸 수 없습니다. 이름으로 된 https 주소나 서버 컴퓨터의 localhost로 여세요.",
       "otherAddress": "이 주소에서는 패스키를 쓸 수 없습니다. {{address}} 로 여세요.",
-      "otherAddressUnknown": "이 주소에서는 패스키를 쓸 수 없습니다. 관리자가 정한 공개 주소로 여세요.",
-      "hostMismatch": "서버가 지금 주소를 확인하지 못해 패스키를 쓸 수 없습니다. 관리자에게 공개 주소(PUBLIC_URL)나 프록시 설정(FIELDSTACK_TRUST_PROXY)을 확인해 달라고 하세요.",
+      "otherAddressUnknown": "이 주소에서는 패스키를 쓸 수 없습니다. 관리자가 정한 주소로 여세요.",
+      "hostMismatch": "서버가 지금 주소를 확인하지 못해 패스키를 쓸 수 없습니다. 관리자에게 보안 설정의 허용된 오리진에 이 주소를 넣어 달라고 하세요.",
       "unsupported": "이 브라우저는 패스키를 지원하지 않습니다.",
       "invalid": "이 주소에서는 패스키를 쓸 수 없습니다."
     },
@@ -413,8 +413,36 @@
     "passwordLoginDesc": "이메일과 비밀번호로 로그인합니다.",
     "passkeyLogin": "패스키 로그인",
     "passkeyLoginDesc": "비밀번호 대신 기기의 지문·얼굴·PIN이나 보안 키로 로그인합니다. 켜면 각자 개인 설정에서 패스키를 등록할 수 있습니다.",
-    "passkeyAddressPinned": "패스키는 정해 둔 공개 주소({{address}})와 서버 컴퓨터의 localhost에서만 됩니다. 이 주소를 바꾸면 이미 등록한 패스키는 쓸 수 없어 새 주소에서 다시 등록해야 합니다.",
+    "passkeyAddressPinned": "패스키는 정해 둔 주소({{address}})와 서버 컴퓨터의 localhost에서만 됩니다. 이 주소를 바꾸면 이미 등록한 패스키는 쓸 수 없어 새 주소에서 다시 등록해야 합니다.",
     "passkeyAddressOpen": "패스키는 등록한 주소에 묶입니다 (지금 주소: {{host}}). 주소가 바뀌면 이미 등록한 패스키는 쓸 수 없어 새 주소에서 다시 등록해야 합니다.",
+    "passkeySite": {
+      "rpId": "Relying Party ID (도메인)",
+      "rpIdHelp": "패스키가 묶이는 도메인 이름입니다 (예: example.com). 비워 두면 PUBLIC_URL, 그것도 없으면 지금 연 주소의 이름을 씁니다.",
+      "origins": "허용된 오리진",
+      "originsHelp": "패스키를 쓸 수 있는 주소를 한 줄에 하나씩 적습니다 (예: https://fieldstack.example.com). 비워 두면 위 도메인과 같은 이름의 주소에서만 됩니다. 서버 컴퓨터의 localhost는 적지 않아도 됩니다.",
+      "rpIdWarning": "Relying Party ID가 바뀌면 이미 등록한 패스키는 쓸 수 없어, 새 주소에서 다시 등록해야 합니다. 원래 값으로 되돌리면 다시 쓸 수 있습니다.",
+      "lost": "지금 쓸 수 있는 패스키 {{count}}개를 쓸 수 없게 됩니다.",
+      "thisAddress": "저장하면 지금 연 주소({{address}})에서는 패스키를 쓸 수 없습니다. 이 주소에서도 쓰려면 허용된 오리진에 넣으세요.",
+      "lockout": "저장하지 않았습니다. 비밀번호 로그인이 꺼져 있어, 이 주소로 바꾸면 로그인할 수 있는 관리자가 한 명도 없게 됩니다. 비밀번호 로그인을 먼저 켜고, 새 주소에서 패스키를 등록한 뒤 다시 끄세요.",
+      "confirmTitle": "패스키 주소 바꾸기",
+      "confirmDesc": "새 주소에서 다시 등록해야 합니다. 저장할까요?",
+      "cancel": "취소",
+      "confirm": "저장",
+      "rpIdIssue": {
+        "scheme": "https:// 없이 도메인 이름만 적으세요 (예: example.com).",
+        "port": "포트 번호 없이 도메인 이름만 적으세요.",
+        "ip_address": "IP 주소는 쓸 수 없습니다. 도메인 이름을 적으세요.",
+        "invalid": "도메인 이름이 아닙니다. example.com처럼 적으세요."
+      },
+      "originsIssue": {
+        "invalid": "{{value}} — 주소가 아닙니다. https://fieldstack.example.com처럼 적으세요.",
+        "insecure": "{{value}} — https 주소여야 합니다 (http는 localhost만 됩니다).",
+        "ip_address": "{{value}} — IP 주소에서는 패스키를 쓸 수 없습니다. 이름으로 된 주소를 적으세요.",
+        "path": "{{value}} — 뒤의 경로를 빼고 주소만 적으세요.",
+        "outside_rp_id": "{{value}} — Relying Party ID({{rpId}})와 같거나 그 하위 도메인이어야 합니다.",
+        "too_many": "오리진은 20개까지 적을 수 있습니다 (지금 {{value}}개)."
+      }
+    },
     "passkeyNeedsAdmin": "패스키를 등록한 관리자가 한 명 이상 있어야 비밀번호 로그인을 끌 수 있습니다. 패스키 로그인을 켜고 저장한 뒤, 개인 설정에서 패스키를 등록하세요.",
     "usersWithoutPasskey": "패스키가 없는 활성 사용자가 {{count}}명 있습니다. 비밀번호 로그인을 끄면 이 사용자들과 새로 초대한 사용자는 로그인할 수 없습니다.",
     "selfPasskeyDone": "내 계정은 패스키를 등록했습니다 (2단계 인증으로 인정).",

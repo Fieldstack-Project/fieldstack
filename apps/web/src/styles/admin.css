@@ -1268,6 +1268,11 @@ details.admin-status-card > summary {
   flex-wrap: wrap;
 }
 
+.admin-security #sec-passkey-origins-error {
+  /* 틀린 오리진마다 한 줄 */
+  white-space: pre-line;
+}
+
 .admin-security-actions {
   display: flex;
   align-items: center;

@@ -4,6 +4,7 @@ import {
   hasUsableLoginMethod,
   LAST_LOGIN_METHOD_MESSAGE,
   LAST_LOGIN_METHOD_MESSAGE_EN,
+  savedPasskeySite,
   type AuthPolicy,
   type AuthPolicyService,
 } from './auth-policy';
@@ -38,6 +39,8 @@ export class LoginGuard {
     const policy = change.policy ?? current;
     const after = await this.passkeys.countHolders({
       adminsOnly: true,
+      // 새 설정이 패스키 주소(RP ID)를 바꾸면, 바뀐 주소에서 쓸 수 있는 패스키만 센다
+      ...(change.policy ? { savedSite: savedPasskeySite(change.policy) } : {}),
       ...(change.withoutUserId ? { exceptUserId: change.withoutUserId } : {}),
       ...(change.withoutPasskeyId ? { exceptPasskeyId: change.withoutPasskeyId } : {}),
     });

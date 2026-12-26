@@ -604,6 +604,129 @@ describe('패스키 주소', () => {
       selfPasskey: false,
     });
   }, 60_000);
+
+  const HOME = 'https://home.example.test';
+  const homeHeaders = { headers: { Origin: HOME } };
+  /** 지금 연 주소를 바꿔 등록·로그인 (서버는 같은 127.0.0.1, 브라우저의 Origin만 다름) */
+  async function registerAt(token: string, from: string) {
+    const device = new SoftAuthenticator();
+    const grant = await identity(token, adminPw);
+    const headers = { Origin: from };
+    const start = await call('POST', '/auth/passkey/register/options', { token, identity: grant, headers });
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    const { challengeId, options } = start.body.data as unknown as Options;
+    const response = device.create(options, { origin: from });
+    const verify = () =>
+      call('POST', '/auth/passkey/register/verify', {
+        token,
+        identity: grant,
+        headers,
+        body: { challengeId, response, name: '새 주소' },
+      });
+    return { device, rpId: options.rp.id, verify };
+  }
+  async function loginAt(device: SoftAuthenticator, from: string) {
+    const headers = { Origin: from };
+    const start = await call('POST', '/auth/passkey/login/options', { headers });
+    const { challengeId, options } = start.body.data as unknown as Options;
+    const response = device.get(options, { origin: from });
+    return call('POST', '/auth/passkey/login/verify', { headers, body: { challengeId, response } });
+  }
+
+  it('보안 탭에 적은 RP ID·오리진이 PUBLIC_URL보다 먼저이고, 비우면 원래 규칙으로 돌아간다', async () => {
+    await s.close();
+    vi.stubEnv('PUBLIC_URL', 'https://fieldstack.example.test');
+    s = await h.start();
+    origin = s.url.replace('127.0.0.1', 'localhost');
+    const admin = await install();
+    const saved = await policy(admin, {
+      passkeyLogin: true,
+      passkeyRpId: ' Example.test ',
+      passkeyOrigins: [`${HOME}/`, '', 'https://b.example.test:8443', HOME],
+    });
+    expect(saved.body.data).toMatchObject({
+      policy: { passkeyRpId: 'example.test', passkeyOrigins: [HOME, 'https://b.example.test:8443'] },
+      passkeyPublicOrigin: 'https://fieldstack.example.test',
+    });
+
+    // 적은 오리진에서 적은 RP ID로 등록하고, 허용된 다른 오리진에서 로그인
+    const made = await registerAt(admin, HOME);
+    expect(made.rpId).toBe('example.test');
+    expect((await made.verify()).status).toBe(201);
+    expect((await loginAt(made.device, 'https://b.example.test:8443')).body.data).toMatchObject({ type: 'session' });
+    for (const other of ['https://fieldstack.example.test', 'https://evil.example.test', 'https://example.test'])
+      expect(await issueOf(other), other).toBe('other_address');
+    expect(await issueOf(origin)).toBeUndefined(); // localhost는 늘 됨
+    const overview = await call('GET', '/auth/passkey', { token: admin, ...homeHeaders });
+    expect(overview.body.data).toMatchObject({ site: { rpId: 'example.test' } });
+    expect((await call('GET', '/admin/security', { token: admin })).body.data).toMatchObject({
+      passkeyCounts: [{ rpId: 'example.test', count: 1 }],
+      selfPasskey: true,
+    });
+
+    // 비우면 PUBLIC_URL
+    await policy(admin, { passkeyRpId: '', passkeyOrigins: [] });
+    expect(await issueOf('https://fieldstack.example.test')).toBeUndefined();
+    expect(await issueOf(HOME)).toBe('other_address');
+
+    // 감사 로그에 앞뒤 값
+    const { rows } = await h.pg.query<{ detail: string }>(
+      "SELECT detail FROM audit_log WHERE action = 'admin.security.update' ORDER BY created_at",
+    );
+    expect(rows[0]!.detail).toContain('패스키 RP ID (비움) → example.test');
+    expect(rows[1]!.detail).toContain(`패스키 허용된 오리진 ${HOME} https://b.example.test:8443 → (비움)`);
+  }, 60_000);
+
+  it('틀린 주소는 칸마다 이유와 함께 거절하고(PIN 전), PIN 없이는 저장하지 않는다', async () => {
+    const admin = await install();
+    const put = (body: Record<string, unknown>) => call('PUT', '/admin/security', { token: admin, body });
+    const bad = await put({ passkeyRpId: '192.168.0.5', passkeyOrigins: ['http://home.example.test'] });
+    expect(bad).toMatchObject({
+      status: 400,
+      body: {
+        code: 'INVALID_PASSKEY_SITE',
+        issues: [
+          { field: 'rpId', issue: 'ip_address' },
+          { field: 'origins', issue: 'insecure', value: 'http://home.example.test' },
+        ],
+      },
+    });
+    expect((await put({ passkeyRpId: 'example.test', passkeyOrigins: ['https://other.test'] })).body).toMatchObject({
+      issues: [{ field: 'origins', issue: 'outside_rp_id' }],
+    });
+    expect((await put({ passkeyRpId: 'example.test' })).body).toMatchObject({ code: 'PIN_REQUIRED' });
+    const { rows } = await h.pg.query("SELECT value FROM system_settings WHERE key = 'auth.passkey_rp_id' AND value <> ''");
+    expect(rows).toEqual([]);
+  }, 60_000);
+
+  it('비밀번호 로그인이 꺼져 있으면, 아무 관리자도 못 들어오게 되는 주소로는 바꿀 수 없다', async () => {
+    const admin = await install();
+    await policy(admin, { passkeyLogin: true, passkeyRpId: 'example.test', passkeyOrigins: [HOME] });
+    const made = await registerAt(admin, HOME);
+    expect((await made.verify()).status).toBe(201);
+    expect((await policy(admin, { passwordLogin: false })).status).toBe(200);
+
+    for (const change of [
+      { passkeyRpId: 'home.example.test' },
+      { passkeyRpId: '' },
+      { passkeyRpId: 'other.test', passkeyOrigins: [] },
+    ])
+      expect((await policy(admin, change)).body, JSON.stringify(change)).toMatchObject({ code: 'PASSKEY_SITE_LOCKOUT' });
+    expect((await loginAt(made.device, HOME)).status).toBe(200);
+    // 오리진만 더하는 것은 된다. 비밀번호 로그인을 함께 켜면 주소도 바꿀 수 있다
+    expect((await policy(admin, { passkeyOrigins: [HOME, 'https://b.example.test'] })).status).toBe(200);
+    expect((await policy(admin, { passwordLogin: true, passkeyRpId: 'other.test', passkeyOrigins: [] })).status).toBe(200);
+    expect((await call('GET', '/admin/security', { token: admin })).body.data).toMatchObject({ selfPasskey: false });
+    expect((await policy(admin, { passwordLogin: false })).body).toMatchObject({ code: 'LAST_LOGIN_METHOD' });
+  }, 60_000);
+
+  it('주소를 바꾸면 앞서 만든 요청(챌린지)은 버린다', async () => {
+    const admin = await install();
+    await policy(admin, { passkeyLogin: true, passkeyRpId: 'example.test', passkeyOrigins: [HOME] });
+    const pending = await registerAt(admin, HOME);
+    await policy(admin, { passkeyRpId: 'home.example.test' });
+    expect((await pending.verify()).body).toMatchObject({ code: 'PASSKEY_EXPIRED' });
+  }, 60_000);
 });
 
 const TEST_POSTGRES_URL = process.env['TEST_POSTGRES_URL'];

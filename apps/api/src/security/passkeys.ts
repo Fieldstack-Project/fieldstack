@@ -9,7 +9,7 @@ import {
 import type { Request } from 'express';
 import { z } from 'zod';
 
-import type { DbProvider, PasskeyAddressIssue } from '@fieldstack/core' with {
+import type { DbProvider, PasskeyAddressIssue, PasskeySite } from '@fieldstack/core' with {
   'resolution-mode': 'import',
 };
 
@@ -19,9 +19,10 @@ import { log } from '../middleware/logger';
 //
 // 서명 확인은 @simplewebauthn/server가 한다. 여기서는 주소(RP ID)·챌린지·저장만 맡는다.
 //
-//   - 주소: 규칙은 core의 checkPasskeyAddress 한 곳. PUBLIC_URL이 패스키에 쓸 수 있는 주소면 그 주소와 localhost만,
-//     없으면 지금 연 주소(브라우저가 보낸 Origin)를 쓰되 요청 Host와 이름이 같아야 한다.
-//     RP ID는 늘 호스트 이름 전체다 (상위 도메인으로 넓히지 않음 — 옆 하위 도메인이 끼어들지 못하게).
+//   - 주소: 규칙은 core의 passkey-address.ts 한 곳. 보안 탭에 적은 값, 없으면 PUBLIC_URL이 먼저이고 (둘 다 localhost는 됨),
+//     아무것도 없으면 지금 연 주소(브라우저가 보낸 Origin)를 쓰되 요청 Host와 이름이 같아야 한다.
+//     RP ID는 관리자가 따로 적지 않으면 호스트 이름 전체다 (상위 도메인으로 넓히지 않음 — 옆 하위 도메인이 끼어들지 못하게).
+//     상위 도메인을 적었을 때도 허용된 오리진에 적은 주소에서만 된다.
 //     패스키마다 등록한 RP ID를 저장해, 다른 주소에서 만든 요청에는 쓰지 않는다.
 //   - 사용자 확인(지문·얼굴·기기 PIN)을 꼭 요구한다. 그래서 패스키 하나가 "가진 것 + 아는 것/몸" 두 가지가 되고,
 //     패스키 로그인은 2단계 인증을 거친 것으로 본다.
@@ -68,6 +69,11 @@ export class PasskeyChallengeStore {
     const id = crypto.randomUUID();
     this.items.set(id, { ...record, expiresAt: now + PASSKEY_CHALLENGE_TTL_MS });
     return id;
+  }
+
+  /** 주소 규칙을 바꾸면 앞서 만든 챌린지는 버린다 (예전 RP ID로 마저 등록·로그인하지 못하게) */
+  public clear(): void {
+    this.items.clear();
   }
 
   /** 꺼내면 지워진다 — 확인에 실패해도 다시 쓸 수 없다 */
@@ -195,6 +201,8 @@ function userHandleOf(userId: string): string {
 export interface PasskeyServiceOptions {
   /** PUBLIC_URL이 패스키에 쓸 수 있는 주소면 그 origin (core passkeyPublicOrigin) */
   publicOrigin: string | null;
+  /** 보안 탭에 저장한 주소 */
+  savedSite: () => Promise<PasskeySite>;
   /** 기기의 패스키 창에 보이는 이름 */
   rpName: string;
   now?: () => number;
@@ -216,22 +224,33 @@ export class PasskeyService {
 
   // ── 주소 ───────────────────────────────────────────────────
 
+  /** 지금 규칙: 보안 탭 값, 비어 있으면 PUBLIC_URL. saved를 주면 그 값으로 저장했을 때의 규칙 */
+  public async site(saved?: PasskeySite): Promise<PasskeySite> {
+    const { resolvePasskeySite } = await import('@fieldstack/core');
+    return resolvePasskeySite(saved ?? (await this.opts.savedSite()), this.opts.publicOrigin);
+  }
+
+  public forgetChallenges(): void {
+    this.challenges.clear();
+  }
+
   /** 브라우저가 연 주소(Origin)가 패스키를 쓸 수 있는 주소인지. 챌린지를 만들 때마다 확인한다 */
   public async requestAddress(req: Request): Promise<RequestAddress> {
-    const address = await this.originAddress(req.get('origin') ?? '');
-    if (!address.ok || address.origin === this.opts.publicOrigin) return address;
-    // 정해 둔 공개 주소가 아니면 요청 Host와 이름이 같아야 한다 (프록시 뒤면 믿는 프록시의 X-Forwarded-Host)
+    const { checkPasskeyAddress, isLocalhostName } = await import('@fieldstack/core');
+    const site = await this.site();
+    const address = checkPasskeyAddress(req.get('origin') ?? '', site);
+    if (!address.ok || site.origins.includes(address.origin)) return address;
+    // 정해 둔 오리진이 아니면 요청 Host와 이름이 같아야 한다 (프록시 뒤면 믿는 프록시의 X-Forwarded-Host)
     const host = hostnameOf(req.host);
     if (host === address.rpId) return address;
     // 서버 컴퓨터에서 연 localhost: 개발 서버의 프록시가 Host를 127.0.0.1로 바꿔도 같은 컴퓨터다
-    const { isLocalhostName } = await import('@fieldstack/core');
     const sameMachine = isLocalhostName(address.rpId) && (host === '127.0.0.1' || host === '[::1]');
     return sameMachine ? address : { ok: false, issue: 'host_mismatch' };
   }
 
   public async originAddress(origin: string) {
     const { checkPasskeyAddress } = await import('@fieldstack/core');
-    return checkPasskeyAddress(origin, this.opts.publicOrigin);
+    return checkPasskeyAddress(origin, await this.site());
   }
 
   // ── 조회 ───────────────────────────────────────────────────
@@ -245,46 +264,49 @@ export class PasskeyService {
     return (await this.rows(userId)).some((r) => r.rp_id === rpId);
   }
 
-  /** 로그인에 쓸 수 있는 패스키가 있는지 (정해 둔 공개 주소가 바뀌어 못 쓰게 된 것은 빼고) */
+  /** 로그인에 쓸 수 있는 패스키가 있는지 (정해 둔 주소가 바뀌어 못 쓰게 된 것은 빼고) */
   public async hasUsable(userId: string): Promise<boolean> {
     return (await this.usableHosts(userId)).length > 0;
   }
 
   /** 쓸 수 있는 패스키를 등록한 주소(호스트 이름)들 */
   public async usableHosts(userId: string): Promise<string[]> {
-    const hosts = (await this.rows(userId))
-      .filter((r) => this.rpIdUsable(r.rp_id))
-      .map((r) => r.rp_id);
-    return [...new Set(hosts)];
+    const { passkeyRpIdUsable } = await import('@fieldstack/core');
+    const site = await this.site();
+    const hosts = (await this.rows(userId)).map((r) => r.rp_id);
+    return [...new Set(hosts)].filter((rpId) => passkeyRpIdUsable(rpId, site));
   }
 
   /**
-   * 쓸 수 있는 패스키가 있는 활성 사용자 수 (관리자만/전체). except로 뺀 상태를 미리 세어 본다.
+   * 쓸 수 있는 패스키가 있는 활성 사용자 수 (관리자만/전체). except로 뺀 상태, savedSite로 바꾼 상태를 미리 세어 본다.
    */
   public async countHolders(opts: {
     adminsOnly: boolean;
     exceptUserId?: string;
     exceptPasskeyId?: string;
+    savedSite?: PasskeySite;
   }): Promise<number> {
+    const { passkeyRpIdUsable } = await import('@fieldstack/core');
+    const site = await this.site(opts.savedSite);
     const rows = await this.db.query<{ id: string; user_id: string; rp_id: string }>(
       `SELECT p.id, p.user_id, p.rp_id FROM passkeys p JOIN users u ON u.id = p.user_id
        WHERE u.is_active = TRUE${opts.adminsOnly ? ' AND u.is_admin = TRUE' : ''}`,
     );
     const holders = rows.filter(
       (r) =>
-        this.rpIdUsable(r.rp_id) &&
+        passkeyRpIdUsable(r.rp_id, site) &&
         r.user_id !== opts.exceptUserId &&
         r.id !== opts.exceptPasskeyId,
     );
     return new Set(holders.map((r) => r.user_id)).size;
   }
 
-  private rpIdUsable(rpId: string): boolean {
-    const { publicOrigin } = this.opts;
-    if (!publicOrigin) return true;
-    return (
-      rpId === new URL(publicOrigin).hostname || rpId === 'localhost' || rpId.endsWith('.localhost')
+  /** 등록된 패스키 수를 RP ID마다 (주소를 바꾸면 몇 개를 못 쓰게 되는지 보안 탭이 미리 알리려고) */
+  public async countByRpId(): Promise<{ rpId: string; count: number }[]> {
+    const rows = await this.db.query<{ rp_id: string; n: string | number }>(
+      'SELECT rp_id, COUNT(*) AS n FROM passkeys GROUP BY rp_id ORDER BY rp_id',
     );
+    return rows.map((r) => ({ rpId: r.rp_id, count: Number(r.n) }));
   }
 
   private rows(userId: string): Promise<PasskeyRow[]> {

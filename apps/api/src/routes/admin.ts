@@ -11,6 +11,9 @@ import {
   describePolicyChange,
   loginMethods,
   MFA_SELF_REQUIRED_MESSAGE,
+  PASSKEY_SITE_LOCKOUT_MESSAGE,
+  samePasskeySite,
+  savedPasskeySite,
 } from '../security/auth-policy';
 import { sendLastLoginMethod } from '../security/login-guard';
 import { hasSecondFactor } from '../security/mfa-gate';
@@ -578,8 +581,9 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     return {
       policy,
       methods: loginMethods(policy, { adminsWithPasskey: await passkeys.countHolders({ adminsOnly: true }) }),
-      // 패스키를 쓸 주소를 PUBLIC_URL로 정해 두었으면 그 주소 (아니면 null — 여는 주소마다)
+      // PUBLIC_URL이 패스키에 쓸 수 있는 주소면 그 주소 (보안 탭의 주소 칸을 비웠을 때 쓰는 값)
       passkeyPublicOrigin: passkeys.publicOrigin,
+      passkeyCounts: await passkeys.countByRpId(),
       selfPasskey: await passkeys.hasUsable(userId),
       // 비밀번호 로그인을 끄면 들어올 수 없게 되는 활성 사용자 수
       usersWithoutPasskey: activeUsers - (await passkeys.countHolders({ adminsOnly: false })),
@@ -603,6 +607,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   /**
    * PUT /admin/security — 보안 탭 저장 (관리자 + PIN 확인)
    * - 마지막 로그인 방법은 끌 수 없다 (LAST_LOGIN_METHOD)
+   * - 패스키 주소(RP ID·허용된 오리진)는 틀린 칸마다 이유를 알린다 (INVALID_PASSKEY_SITE).
+   *   바꾸면 아무 관리자도 로그인할 수 없게 되는 주소는 저장하지 않는다 (PASSKEY_SITE_LOCKOUT)
    * - 2단계 인증 요구는 켜는 관리자 본인이 TOTP나 패스키를 등록했을 때만 켤 수 있다 (MFA_SELF_REQUIRED).
    *   요구가 켜진 채로 패스키 로그인을 끌 때도 본다 (패스키뿐인 본인이 막히지 않게)
    */
@@ -614,16 +620,36 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     }
     try {
       const before = await services.authPolicy.get();
-      const next = await services.authPolicy.preview(parsed.data);
+      const merged = await services.authPolicy.preview(parsed.data);
       // 값 검사를 PIN보다 먼저 — 막힐 요청에 PIN을 묻지 않게
-      if (await loginGuard.locksOut({ policy: next })) return sendLastLoginMethod(res);
+      const { checkPasskeySite } = await import('@fieldstack/core');
+      const site = checkPasskeySite(savedPasskeySite(merged));
+      if (!site.ok) {
+        res.status(400).json({
+          success: false,
+          code: 'INVALID_PASSKEY_SITE',
+          error: '패스키 주소(Relying Party ID·허용된 오리진)를 확인하세요.',
+          issues: site.issues,
+        });
+        return;
+      }
+      const next = { ...merged, passkeyRpId: site.site.rpId, passkeyOrigins: site.site.origins };
+      const siteChanged = !samePasskeySite(before, next);
+      const refuseLockout = async () => {
+        // 주소를 바꾼 탓이면 그렇게 알린다 (주소를 그대로 두면 괜찮은지로 가른다)
+        const keepSite = { ...next, passkeyRpId: before.passkeyRpId, passkeyOrigins: before.passkeyOrigins };
+        if (!siteChanged || (await loginGuard.locksOut({ policy: keepSite }))) return sendLastLoginMethod(res);
+        res.status(400).json({ success: false, code: 'PASSKEY_SITE_LOCKOUT', error: PASSKEY_SITE_LOCKOUT_MESSAGE });
+      };
+      if (await loginGuard.locksOut({ policy: next })) return await refuseLockout();
       const mfaTighter = next.requireMfa && (!before.requireMfa || (before.passkeyLogin && !next.passkeyLogin));
       if (mfaTighter && !(await hasSecondFactor(services, next, req.auth!.userId))) {
         res.status(400).json({ success: false, code: 'MFA_SELF_REQUIRED', error: MFA_SELF_REQUIRED_MESSAGE });
         return;
       }
       if (!(await pinStepUp(services, req, res))) return;
-      if (!(await loginGuard.apply({ policy: next }, () => services.authPolicy.save(next)))) return sendLastLoginMethod(res);
+      if (!(await loginGuard.apply({ policy: next }, () => services.authPolicy.save(next)))) return await refuseLockout();
+      if (siteChanged) passkeys.forgetChallenges();
       await audit.recordFor(req, { action: 'admin.security.update', detail: describePolicyChange(before, next) });
       res.json({ success: true, data: await securityOverview(req.auth!.userId) });
     } catch (err) {

@@ -80,7 +80,7 @@ export function LoginView({
 
   const passwordLogin = methods?.passwordLogin ?? true;
   // 이 주소에서 패스키를 쓸 수 없는 이유 — 서버가 본 것이 먼저, 그다음 이 브라우저
-  const passkeyProblem = methods?.passkeyIssue ?? passkeyBlock(null);
+  const passkeyProblem = methods?.passkeyIssue ?? passkeyBlock();
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyError, setPasskeyError] = useState('');
 

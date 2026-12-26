@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Alert, Button, Modal, RadioGroup, Switch } from "@fieldstack/controls";
+import { Alert, Button, FormField, Input, Modal, RadioGroup, Switch, Textarea } from "@fieldstack/controls";
+import { checkPasskeySite, resolvePasskeySite, type PasskeySiteIssue } from "@fieldstack/core/browser";
 
 import { apiFetch } from "../lib/apiFetch";
-import { PASSKEYS_CHANGED_EVENT, passkeyBlock, passkeyBlockText } from "../lib/passkeys";
-import { mergeDraft, type AuthPolicy, type Registration } from "../lib/securityDraft";
+import { PASSKEYS_CHANGED_EVENT, passkeyBlock, passkeyBlockText, passkeySiteText } from "../lib/passkeys";
+import {
+  mergeDraft,
+  passkeysLost,
+  samePasskeySite,
+  samePolicy,
+  type AuthPolicy,
+  type Registration,
+} from "../lib/securityDraft";
 import { TotpSetupModal } from "./TotpSetupView";
 
 // 관리 화면 "보안 설정" 위쪽 — 로그인 방법·회원가입·2단계 인증 요구 (5부 F5).
@@ -30,21 +38,16 @@ interface SecurityOverview {
   selfPasskey: boolean;
   /** 패스키가 없는 활성 사용자 수 */
   usersWithoutPasskey: number;
-  /** 패스키를 쓸 주소를 PUBLIC_URL로 정해 두었으면 그 주소 */
+  /** PUBLIC_URL이 패스키에 쓸 수 있는 주소면 그 주소 (아래 칸을 비웠을 때 쓰는 값) */
   passkeyPublicOrigin: string | null;
+  /** 등록된 패스키 수 (RP ID마다) */
+  passkeyCounts: { rpId: string; count: number }[];
   activeWhitelistRules: number;
 }
 
-const REGISTRATION_VALUES: Registration[] = ["off", "whitelist", "open"];
+const siteOf = (policy: AuthPolicy) => ({ rpId: policy.passkeyRpId, origins: policy.passkeyOrigins });
 
-function samePolicy(a: AuthPolicy, b: AuthPolicy): boolean {
-  return (
-    a.passwordLogin === b.passwordLogin &&
-    a.passkeyLogin === b.passkeyLogin &&
-    a.registration === b.registration &&
-    a.requireMfa === b.requireMfa
-  );
-}
+const REGISTRATION_VALUES: Registration[] = ["off", "whitelist", "open"];
 
 export function AdminSecurityPanel() {
   const { t } = useTranslation();
@@ -56,6 +59,9 @@ export function AdminSecurityPanel() {
   const [saving, setSaving] = useState(false);
   const [lastMethodAlert, setLastMethodAlert] = useState(false);
   const [totpOpen, setTotpOpen] = useState(false);
+  // 주소 칸의 잘못된 값은 칸을 떠나거나 저장할 때 알린다 (적는 도중에는 조용히)
+  const [showSiteIssues, setShowSiteIssues] = useState(false);
+  const [confirmSite, setConfirmSite] = useState(false);
   // 다시 읽을 때 "이전 저장값"과 비교하려고 (초안 맞추기)
   const overviewRef = useRef<SecurityOverview | null>(null);
   overviewRef.current = overview;
@@ -99,7 +105,22 @@ export function AdminSecurityPanel() {
   if (!overview || !draft) return <p className="admin-help-text">{t("adminSecurity.loading")}</p>;
 
   const adminHasPasskey = overview.methods.some((m) => m.id === "passkey" && m.usable);
-  const passkeyProblem = passkeyBlock(overview.passkeyPublicOrigin);
+  const savedSite = resolvePasskeySite(siteOf(overview.policy), overview.passkeyPublicOrigin);
+  const passkeyProblem = passkeyBlock(savedSite);
+  const siteText = passkeySiteText(savedSite);
+  const siteChanged = !samePasskeySite(draft, overview.policy);
+  const siteCheck = checkPasskeySite(siteOf(draft));
+  const nextSite = siteCheck.ok ? resolvePasskeySite(siteCheck.site, overview.passkeyPublicOrigin) : null;
+  const lostPasskeys = siteChanged && nextSite ? passkeysLost(overview.passkeyCounts, savedSite, nextSite) : 0;
+  const rpIdChanged = nextSite !== null && nextSite.rpId !== savedSite.rpId;
+  const blocksThisAddress = siteChanged && nextSite !== null && !passkeyProblem && passkeyBlock(nextSite) === "other_address";
+  const siteErrors = (field: PasskeySiteIssue["field"]) =>
+    showSiteIssues && !siteCheck.ok
+      ? siteCheck.issues
+          .filter((i) => i.field === field)
+          .map((i) => t(`adminSecurity.passkeySite.${i.field}Issue.${i.issue}`, { value: i.value, rpId: draft.passkeyRpId.trim() }))
+      : [];
+  const originErrors = siteErrors("origins");
   const dirty = !samePolicy(draft, overview.policy);
   const selfHasFactor = overview.selfTotpEnabled || (overview.selfPasskey && draft.passkeyLogin);
   const mfaBlocked = !selfHasFactor && !overview.policy.requireMfa;
@@ -119,7 +140,26 @@ export function AdminSecurityPanel() {
     update(patch);
   };
 
+  const updateSite = (patch: Partial<Pick<AuthPolicy, "passkeyRpId" | "passkeyOrigins">>) => {
+    setShowSiteIssues(false);
+    update(patch);
+  };
+
+  /** 이미 등록한 패스키를 못 쓰게 되는 변경이면 먼저 묻는다 */
+  const requestSave = () => {
+    setShowSiteIssues(true);
+    if (!siteCheck.ok) {
+      // 저장 단추에서는 위쪽 칸의 이유가 안 보일 수 있어 틀린 칸으로 옮긴다
+      const field = siteCheck.issues[0]?.field === "rpId" ? "sec-passkey-rp-id" : "sec-passkey-origins";
+      document.getElementById(field)?.focus();
+      return;
+    }
+    if (lostPasskeys > 0) setConfirmSite(true);
+    else void save();
+  };
+
   const save = async () => {
+    setConfirmSite(false);
     if (saving || !dirty) return;
     setSaving(true);
     setSaveError(null);
@@ -144,6 +184,8 @@ export function AdminSecurityPanel() {
         setSaveError(
           json.code === "PIN_REQUIRED"
             ? t("adminSecurity.pinRequired")
+            : json.code === "PASSKEY_SITE_LOCKOUT"
+            ? t("adminSecurity.passkeySite.lockout")
             : json.code === "MFA_SELF_REQUIRED"
             ? t("adminSecurity.mfaSelfRequired")
             : json.error ?? t("adminSecurity.saveFailed"),
@@ -193,15 +235,56 @@ export function AdminSecurityPanel() {
           />
         </div>
         {passkeyProblem && (
-          <Alert variant="warning">{passkeyBlockText(t, passkeyProblem, overview.passkeyPublicOrigin)}</Alert>
+          <Alert variant="warning">{passkeyBlockText(t, passkeyProblem, savedSite)}</Alert>
         )}
         <p className="admin-help-text">
-          {overview.passkeyPublicOrigin
-            ? t("adminSecurity.passkeyAddressPinned", { address: overview.passkeyPublicOrigin })
+          {siteText
+            ? t("adminSecurity.passkeyAddressPinned", { address: siteText })
             : t("adminSecurity.passkeyAddressOpen", { host: window.location.hostname })}
         </p>
         {draft.passwordLogin && !adminHasPasskey && (
           <p className="admin-help-text">{t("adminSecurity.passkeyNeedsAdmin")}</p>
+        )}
+        <FormField label={t("adminSecurity.passkeySite.rpId")} htmlFor="sec-passkey-rp-id">
+          <Input
+            id="sec-passkey-rp-id"
+            value={draft.passkeyRpId}
+            onChange={(e) => updateSite({ passkeyRpId: e.target.value })}
+            onBlur={() => setShowSiteIssues(true)}
+            placeholder="fieldstack.example.com"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={300}
+            error={siteErrors("rpId")[0]}
+            helpText={t("adminSecurity.passkeySite.rpIdHelp")}
+          />
+        </FormField>
+        <FormField label={t("adminSecurity.passkeySite.origins")} htmlFor="sec-passkey-origins">
+          <Textarea
+            id="sec-passkey-origins"
+            rows={3}
+            value={draft.passkeyOrigins.join("\n")}
+            onChange={(e) => updateSite({ passkeyOrigins: e.target.value ? e.target.value.split("\n") : [] })}
+            onBlur={() => setShowSiteIssues(true)}
+            placeholder="https://fieldstack.example.com"
+            autoCapitalize="none"
+            spellCheck={false}
+            error={originErrors.length > 0 ? originErrors.join("\n") : undefined}
+            helpText={t("adminSecurity.passkeySite.originsHelp")}
+          />
+        </FormField>
+        {rpIdChanged && (
+          <Alert variant="warning">
+            {t("adminSecurity.passkeySite.rpIdWarning")}
+            {lostPasskeys > 0 && ` ${t("adminSecurity.passkeySite.lost", { count: lostPasskeys })}`}
+          </Alert>
+        )}
+        {!rpIdChanged && lostPasskeys > 0 && (
+          <Alert variant="warning">{t("adminSecurity.passkeySite.lost", { count: lostPasskeys })}</Alert>
+        )}
+        {blocksThisAddress && (
+          <Alert variant="warning">{t("adminSecurity.passkeySite.thisAddress", { address: window.location.origin })}</Alert>
         )}
       </div>
 
@@ -259,10 +342,10 @@ export function AdminSecurityPanel() {
       <div className="admin-security-actions">
         {saveError && <p className="admin-pin-error" role="alert">{saveError}</p>}
         {saved && !dirty && <p className="admin-security-saved" role="status">{t("adminSecurity.saved")}</p>}
-        <Button size="sm" type="button" disabled={!dirty || saving} onClick={() => setDraft(overview.policy)}>
+        <Button size="sm" type="button" disabled={!dirty || saving} onClick={() => { setDraft(overview.policy); setShowSiteIssues(false); }}>
           {t("adminSecurity.revert")}
         </Button>
-        <Button size="sm" variant="primary" type="button" disabled={!dirty || saving} loading={saving} onClick={() => void save()}>
+        <Button size="sm" variant="primary" type="button" disabled={!dirty || saving} loading={saving} onClick={requestSave}>
           {t("adminSecurity.save")}
         </Button>
       </div>
@@ -280,6 +363,27 @@ export function AdminSecurityPanel() {
         }
       >
         <p className="admin-reset-zone-desc" role="alert">{t("adminSecurity.lastLoginMethod")}</p>
+      </Modal>
+
+      <Modal
+        open={confirmSite}
+        onClose={() => setConfirmSite(false)}
+        title={t("adminSecurity.passkeySite.confirmTitle")}
+        size="sm"
+        footer={
+          <>
+            <Button type="button" onClick={() => setConfirmSite(false)}>
+              {t("adminSecurity.passkeySite.cancel")}
+            </Button>
+            <Button variant="danger" type="button" onClick={() => void save()}>
+              {t("adminSecurity.passkeySite.confirm")}
+            </Button>
+          </>
+        }
+      >
+        <p className="admin-reset-zone-desc" role="alert">
+          {t("adminSecurity.passkeySite.lost", { count: lostPasskeys })} {t("adminSecurity.passkeySite.confirmDesc")}
+        </p>
       </Modal>
 
       {totpOpen && (

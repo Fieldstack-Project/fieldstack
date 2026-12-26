@@ -377,8 +377,8 @@
       "insecure": "Passkeys don't work here because this address isn't encrypted (http). Open an https address, or localhost on the server itself.",
       "ipAddress": "Passkeys don't work here because this page was opened by IP address. Open an https address with a name, or localhost on the server itself.",
       "otherAddress": "Passkeys don't work at this address. Open {{address}} instead.",
-      "otherAddressUnknown": "Passkeys don't work at this address. Open the public address set by your administrator.",
-      "hostMismatch": "The server couldn't verify this address, so passkeys don't work. Ask your administrator to check the public address (PUBLIC_URL) or proxy setting (FIELDSTACK_TRUST_PROXY).",
+      "otherAddressUnknown": "Passkeys don't work at this address. Open the address set by your administrator.",
+      "hostMismatch": "The server couldn't verify this address, so passkeys don't work. Ask your administrator to add this address to the allowed origins in security settings.",
       "unsupported": "This browser doesn't support passkeys.",
       "invalid": "Passkeys don't work at this address."
     },
@@ -413,8 +413,36 @@
     "passwordLoginDesc": "Sign in with email and password.",
     "passkeyLogin": "Passkey sign-in",
     "passkeyLoginDesc": "Sign in with a device's fingerprint, face or PIN, or a security key, instead of a password. When on, people can add passkeys in their personal settings.",
-    "passkeyAddressPinned": "Passkeys work only at the configured public address ({{address}}) and at localhost on the server itself. If you change that address, existing passkeys stop working and must be added again at the new one.",
+    "passkeyAddressPinned": "Passkeys work only at the configured address ({{address}}) and at localhost on the server itself. If you change that address, existing passkeys stop working and must be added again at the new one.",
     "passkeyAddressOpen": "Passkeys are tied to the address where they were added (now: {{host}}). If the address changes, existing passkeys stop working and must be added again at the new one.",
+    "passkeySite": {
+      "rpId": "Relying Party ID (domain)",
+      "rpIdHelp": "The domain name passkeys are tied to (e.g. example.com). If blank, PUBLIC_URL is used, or else the name in the address you opened.",
+      "origins": "Allowed origins",
+      "originsHelp": "Addresses where passkeys work, one per line (e.g. https://fieldstack.example.com). If blank, only addresses with exactly the domain above work. You don't need to list localhost on the server itself.",
+      "rpIdWarning": "If the Relying Party ID changes, existing passkeys stop working and must be added again at the new address. Changing it back makes them work again.",
+      "lost": "{{count}} passkey(s) that work now will stop working.",
+      "thisAddress": "After saving, passkeys won't work at the address you have open ({{address}}). To keep using them here, add it to the allowed origins.",
+      "lockout": "Not saved. Password sign-in is off, so with this address no admin could sign in. Turn password sign-in on first, add a passkey at the new address, then turn it off again.",
+      "confirmTitle": "Change passkey address",
+      "confirmDesc": "They must be added again at the new address. Save anyway?",
+      "cancel": "Cancel",
+      "confirm": "Save",
+      "rpIdIssue": {
+        "scheme": "Enter only the domain name, without https:// (e.g. example.com).",
+        "port": "Enter only the domain name, without a port number.",
+        "ip_address": "IP addresses can't be used. Enter a domain name.",
+        "invalid": "This isn't a domain name. Enter something like example.com."
+      },
+      "originsIssue": {
+        "invalid": "{{value}} — not an address. Enter something like https://fieldstack.example.com.",
+        "insecure": "{{value}} — must be an https address (http works only for localhost).",
+        "ip_address": "{{value}} — passkeys don't work with IP addresses. Enter an address with a name.",
+        "path": "{{value}} — remove the path and enter only the address.",
+        "outside_rp_id": "{{value}} — must be the Relying Party ID ({{rpId}}) or one of its subdomains.",
+        "too_many": "You can list up to 20 origins (now {{value}})."
+      }
+    },
     "passkeyNeedsAdmin": "Password sign-in can be turned off only when at least one admin has a passkey. Turn on passkey sign-in and save, then add a passkey in personal settings.",
     "usersWithoutPasskey": "{{count}} active user(s) have no passkey. With password sign-in off, they and any newly invited users can't sign in.",
     "selfPasskeyDone": "Your account has a passkey (counts as two-step verification).",

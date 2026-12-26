@@ -179,7 +179,7 @@ export function TotpSetupRequiredView({ onDone, onLogout }: TotpSetupProps & { o
     return () => { cancelled = true; };
   }, []);
 
-  const block = passkeys ? passkeyBlock(passkeys.publicOrigin) : null;
+  const block = passkeys ? passkeyBlock(passkeys.site) : null;
   return (
     <main className="cpw-shell">
       <section className="panel cpw-panel" aria-labelledby="totp-title">
@@ -195,7 +195,7 @@ export function TotpSetupRequiredView({ onDone, onLogout }: TotpSetupProps & { o
               {t("totpSetup.choosePasskey")}
             </Button>
             <p className="passkey-note">
-              {block ? passkeyBlockText(t, block, passkeys.publicOrigin) : t("totpSetup.choosePasskeyDesc")}
+              {block ? passkeyBlockText(t, block, passkeys.site) : t("totpSetup.choosePasskeyDesc")}
             </p>
             <Button block type="button" onClick={() => setChoice("totp")}>
               {t("totpSetup.chooseTotp")}

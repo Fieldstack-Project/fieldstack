@@ -48,7 +48,7 @@ export function PasskeySection() {
     return loadFailed ? <Alert variant="error">{t('passkeys.errors.load')}</Alert> : null;
   if (!overview.enabled && overview.passkeys.length === 0) return null;
 
-  const block = passkeyBlock(overview.publicOrigin);
+  const block = passkeyBlock(overview.site);
   const done = (message: string) => {
     setEditing(null);
     setNotice(message);
@@ -67,7 +67,7 @@ export function PasskeySection() {
       <p className="passkey-note">{t('passkeys.desc')}</p>
       {!overview.enabled && <Alert variant="info">{t('passkeys.disabledNote')}</Alert>}
       {overview.enabled && block && (
-        <Alert variant="warning">{passkeyBlockText(t, block, overview.publicOrigin)}</Alert>
+        <Alert variant="warning">{passkeyBlockText(t, block, overview.site)}</Alert>
       )}
 
       {overview.passkeys.length > 0 && (

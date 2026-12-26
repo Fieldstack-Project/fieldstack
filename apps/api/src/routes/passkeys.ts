@@ -76,9 +76,9 @@ const ADDRESS_ERRORS: Record<AddressIssue, string> = {
   ip_address:
     'IP 주소로 열어서 패스키를 쓸 수 없습니다. 이름으로 된 주소(https)나 localhost로 여세요.',
   other_address:
-    '이 주소에서는 패스키를 쓸 수 없습니다. 관리자가 정한 공개 주소(PUBLIC_URL)로 여세요.',
+    '이 주소에서는 패스키를 쓸 수 없습니다. 관리자가 정한 주소로 여세요.',
   host_mismatch:
-    '서버가 어느 주소로 열었는지 확인하지 못해 패스키를 쓸 수 없습니다. 프록시 뒤라면 PUBLIC_URL이나 FIELDSTACK_TRUST_PROXY를 설정하세요.',
+    '서버가 어느 주소로 열었는지 확인하지 못해 패스키를 쓸 수 없습니다. 프록시 뒤라면 관리자 화면의 보안 설정에서 허용된 오리진에 이 주소를 넣으세요.',
   invalid: '패스키를 쓸 수 없는 주소입니다.',
 };
 
@@ -318,7 +318,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
         success: true,
         data: {
           enabled: (await authPolicy.get()).passkeyLogin,
-          publicOrigin: passkeys.publicOrigin,
+          site: await passkeys.site(),
           passkeys: await passkeys.list(userId),
           confirmMethods: await confirmMethods(userId, address.ok ? address.rpId : null),
         },

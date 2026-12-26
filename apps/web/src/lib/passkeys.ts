@@ -6,7 +6,11 @@ import {
 } from '@simplewebauthn/browser';
 import type { TFunction } from 'i18next';
 
-import { checkPasskeyAddress, type PasskeyAddressIssue } from '@fieldstack/core/browser';
+import {
+  checkPasskeyAddress,
+  type PasskeyAddressIssue,
+  type PasskeySite,
+} from '@fieldstack/core/browser';
 
 // 패스키(WebAuthn) 화면 공용 — 브라우저 창 부르기, 지금 주소에서 쓸 수 있는지, 오류 문구 (5부 F5 ②).
 // 주소 규칙은 서버와 같은 함수(core checkPasskeyAddress)로 본다.
@@ -31,7 +35,8 @@ export interface ConfirmMethods {
 /** GET /auth/passkey */
 export interface PasskeyOverview {
   enabled: boolean;
-  publicOrigin: string | null;
+  /** 패스키를 쓰기로 정해 둔 주소 (둘 다 비어 있으면 정하지 않음) */
+  site: PasskeySite;
   passkeys: PasskeyItem[];
   confirmMethods: ConfirmMethods;
 }
@@ -44,26 +49,33 @@ export const originQuery = (): string => `?origin=${encodeURIComponent(window.lo
 export type PasskeyBlock = AddressIssue | 'unsupported' | null;
 
 /** 이 브라우저·주소에서 패스키를 쓸 수 없으면 그 이유, 쓸 수 있으면 null */
-export function passkeyBlock(publicOrigin: string | null): PasskeyBlock {
-  const address = checkPasskeyAddress(window.location.origin, publicOrigin);
+export function passkeyBlock(site: PasskeySite = { rpId: '', origins: [] }): PasskeyBlock {
+  const address = checkPasskeyAddress(window.location.origin, site);
   if (!address.ok) return address.issue;
   return browserSupportsWebAuthn() ? null : 'unsupported';
 }
 
-/** publicOrigin은 로그인한 화면에서만 안다 (로그인 전에는 알리지 않음) */
+/** 정해 둔 주소를 화면에 적을 글자. 정하지 않았으면 빈 글자 */
+export function passkeySiteText(site: PasskeySite): string {
+  if (site.origins.length > 0) return site.origins.join(', ');
+  return site.rpId ? `https://${site.rpId}` : '';
+}
+
+/** site는 로그인한 화면에서만 안다 (로그인 전에는 알리지 않음) */
 export function passkeyBlockText(
   t: TFunction,
   block: NonNullable<PasskeyBlock>,
-  publicOrigin: string | null = null,
+  site: PasskeySite | null = null,
 ): string {
+  const address = site ? passkeySiteText(site) : '';
   switch (block) {
     case 'insecure':
       return t('passkeys.block.insecure');
     case 'ip_address':
       return t('passkeys.block.ipAddress');
     case 'other_address':
-      return publicOrigin
-        ? t('passkeys.block.otherAddress', { address: publicOrigin })
+      return address
+        ? t('passkeys.block.otherAddress', { address })
         : t('passkeys.block.otherAddressUnknown');
     case 'host_mismatch':
       return t('passkeys.block.hostMismatch');
