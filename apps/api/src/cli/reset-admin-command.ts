@@ -16,6 +16,7 @@ export interface ResetAdminCliOptions {
   settings: Settings;
   email?: string;
   clearPin: boolean;
+  clearPasskeys?: boolean;
   /** 시험용: DB 연결을 바꿔 끼움 */
   connect?: (settings: Settings) => Promise<DbProvider>;
 }
@@ -41,12 +42,23 @@ export async function runResetAdminCommand(o: ResetAdminCliOptions): Promise<num
   let db: DbProvider | null = null;
   try {
     db = await (o.connect ?? connectFromSettings)(settings);
-    const r = await runLocalAdminReset(db, { clearPin: o.clearPin, ...(o.email ? { email: o.email } : {}) });
+    const r = await runLocalAdminReset(db, {
+      clearPin: o.clearPin,
+      clearPasskeys: o.clearPasskeys ?? false,
+      ...(o.email ? { email: o.email } : {}),
+    });
     const host = settings.host.value === '0.0.0.0' || settings.host.value === '::' ? '127.0.0.1' : settings.host.value;
     console.log(`대상: ${r.email}${r.isAdmin ? ' (관리자)' : ''}`);
     console.log(`  로그인 ${r.revokedSessions}개를 끊었습니다.`);
     if (r.reactivated) console.log('  비활성 계정이라 다시 켰습니다.');
     if (r.pinCleared) console.log('  관리자 PIN을 지웠습니다 — 로그인한 뒤 중요한 동작을 할 때 새 PIN을 정합니다.');
+    if (r.passwordLoginEnabled) console.log('  꺼져 있던 비밀번호 로그인을 다시 켰습니다 (모든 사용자에게 적용 — 보안 탭에서 다시 끌 수 있음).');
+    if (r.passkeysCleared > 0) console.log(`  이 계정의 패스키 ${r.passkeysCleared}개를 지웠습니다.`);
+    else if (r.passkeysLeft > 0) console.log(`  이 계정의 패스키 ${r.passkeysLeft}개는 그대로 두었습니다 (지우려면 --clear-passkeys).`);
+    if (r.needsPasskey) {
+      console.log('  주의: 2단계 인증 요구가 켜져 있어 새 비밀번호만으로는 들어갈 수 없고 패스키로 로그인해야 합니다.');
+      console.log('        패스키를 쓸 수 없으면 --clear-passkeys를 붙여 다시 실행하세요.');
+    }
     console.log(r.auditRecorded ? '  감사 로그에 남겼습니다 (account.reset.local).' : '  주의: 감사 로그 표가 아직 없어 남기지 못했습니다 (새 버전 서버를 한 번 켜면 생김).');
     console.log('');
     console.log(`비밀번호 복구 토큰 (${r.expiresInMinutes}분 동안 한 번만 쓸 수 있음 · 다시 보여 주지 않음 · 다른 곳에 저장하지 마세요):`);

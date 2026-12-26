@@ -44,8 +44,10 @@ const USAGE = `사용법: fieldstack <명령> [옵션]
   reset-admin [옵션]       관리자 재설정 (비밀번호·PIN을 모두 잊었을 때 — 서버 셸에서만, Mode 1)
       --email <이메일>          재설정할 계정 (기본: 활성 관리자가 한 명이면 그 사람)
       --clear-pin               관리자 PIN도 지움 (다음에 관리자가 새로 정함)
+      --clear-passkeys          그 계정의 패스키도 모두 지움 (기본: 그대로 둠)
       --from <폴더>             예전 설치의 프로그램 폴더 (installed.lock이 있던 곳). 기본: 이 프로그램 폴더
       비밀번호를 새로 정하는 일회용 토큰(30분)을 화면에 한 번 보여 주고, 그 계정의 로그인을 모두 끊습니다.
+      비밀번호 로그인이 꺼져 있으면 다시 켭니다.
   migrate-data [옵션]      예전 위치의 데이터를 데이터 폴더로 옮기기 (아래)
 
 migrate-data:
@@ -73,12 +75,13 @@ interface Args {
   fromWorkdir?: string;
   email?: string;
   clearPin: boolean;
+  clearPasskeys: boolean;
   force: boolean;
   help: boolean;
 }
 
 export function parseArgs(argv: string[]): Args {
-  const args: Args = { command: null, dryRun: false, yes: false, list: false, preBackup: true, attachments: 'auto', clearPin: false, force: false, help: false };
+  const args: Args = { command: null, dryRun: false, yes: false, list: false, preBackup: true, attachments: 'auto', clearPin: false, clearPasskeys: false, force: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') continue;
@@ -88,6 +91,7 @@ export function parseArgs(argv: string[]): Args {
     else if (a === '--list') args.list = true;
     else if (a === '--no-pre-backup') args.preBackup = false;
     else if (a === '--clear-pin') args.clearPin = true;
+    else if (a === '--clear-passkeys') args.clearPasskeys = true;
     else if (a === '--email') {
       const v = argv[++i];
       if (!v || v.startsWith('--')) throw new Error('--email 뒤에 이메일을 적어 주세요');
@@ -266,6 +270,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     return runResetAdminCommand({
       settings,
       clearPin: args.clearPin,
+      clearPasskeys: args.clearPasskeys,
       ...(args.email ? { email: args.email } : {}),
     });
   }

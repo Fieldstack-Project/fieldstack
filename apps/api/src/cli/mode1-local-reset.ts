@@ -3,6 +3,7 @@ import os from 'node:os';
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import { AuditLogService } from '../audit/service';
+import { AuthPolicyService } from '../security/auth-policy';
 
 // ── Mode 1: 서버 셸에서 관리자 재설정 (볼트 technical/04-authentication.md 4절) ─────
 //
@@ -14,6 +15,8 @@ import { AuditLogService } from '../audit/service';
 //     DB에는 해시만 남는다. 지금 비밀번호는 토큰을 쓸 때까지 그대로다 (명령만 치고 끝내도 잠기지 않게).
 //   - 그 사용자의 로그인(모든 기기)을 끊는다.
 //   - --clear-pin이면 관리자 PIN을 지운다 → 다음에 관리자가 중요한 동작을 할 때 새 PIN을 정한다.
+//   - 비밀번호 로그인이 꺼져 있으면 다시 켠다 (복구 토큰은 비밀번호로 들어가는 길이므로).
+//   - 패스키는 지우지 않는다. --clear-passkeys면 그 사용자의 패스키를 모두 지운다 (기기를 잃어버렸을 때).
 //   - 대상이 비활성 계정이면 다시 켠다 (들어갈 수 있게 하려는 명령이므로).
 //   - 감사 로그(account.reset.local)에 실행한 OS 사용자·대상·시간·"서버 셸"을 남긴다. 토큰·PIN 값은 남기지 않는다.
 
@@ -22,6 +25,8 @@ export interface LocalResetOptions {
   email?: string;
   /** 관리자 PIN도 지울지 */
   clearPin: boolean;
+  /** 이 사용자의 패스키도 모두 지울지 (기본: 그대로 둠) */
+  clearPasskeys?: boolean;
 }
 
 export interface LocalResetResult {
@@ -34,6 +39,12 @@ export interface LocalResetResult {
   revokedSessions: number;
   pinCleared: boolean;
   reactivated: boolean;
+  /** 꺼져 있던 비밀번호 로그인을 다시 켰는지 */
+  passwordLoginEnabled: boolean;
+  passkeysCleared: number;
+  passkeysLeft: number;
+  /** 2단계 인증 요구 때문에, 새 비밀번호를 정해도 남은 패스키로만 들어갈 수 있는지 */
+  needsPasskey: boolean;
   auditRecorded: boolean;
 }
 
@@ -81,9 +92,10 @@ async function findTarget(db: DbProvider, email: string | undefined): Promise<Us
   );
 }
 
-async function hasAuditTable(db: DbProvider): Promise<boolean> {
+/** 이 버전의 마이그레이션을 아직 하지 않은 DB에는 표가 없을 수 있다 */
+async function hasTable(db: DbProvider, table: 'audit_log' | 'passkeys' | 'system_settings'): Promise<boolean> {
   try {
-    await db.query('SELECT id FROM audit_log WHERE 1 = 0');
+    await db.query(`SELECT * FROM ${table} WHERE 1 = 0`);
     return true;
   } catch {
     return false;
@@ -120,8 +132,32 @@ export async function runLocalAdminReset(db: DbProvider, opts: LocalResetOptions
     pinCleared = true;
   }
 
+  let passkeysLeft = 0;
+  let passkeysCleared = 0;
+  if (await hasTable(db, 'passkeys')) {
+    passkeysLeft = (await db.query('SELECT id FROM passkeys WHERE user_id = $1', [target.id])).length;
+    if (opts.clearPasskeys && passkeysLeft > 0) {
+      await db.query('DELETE FROM passkeys WHERE user_id = $1', [target.id]);
+      passkeysCleared = passkeysLeft;
+      passkeysLeft = 0;
+    }
+  }
+
+  let passwordLoginEnabled = false;
+  let needsPasskey = false;
+  if (await hasTable(db, 'system_settings')) {
+    const authPolicy = new AuthPolicyService(new core.SystemSettingsService(db));
+    const policy = await authPolicy.get();
+    if (!policy.passwordLogin) {
+      await authPolicy.save({ ...policy, passwordLogin: true });
+      passwordLoginEnabled = true;
+    }
+    needsPasskey =
+      policy.requireMfa && policy.passkeyLogin && passkeysLeft > 0 && !(await userAuth.hasVerifiedTotp(target.id));
+  }
+
   let auditRecorded = false;
-  if (await hasAuditTable(db)) {
+  if (await hasTable(db, 'audit_log')) {
     const audit = new AuditLogService(db);
     await audit.record({
       action: 'account.reset.local',
@@ -134,6 +170,8 @@ export async function runLocalAdminReset(db: DbProvider, opts: LocalResetOptions
         `로그인 ${revokedSessions}개 끊음`,
         pinCleared ? '관리자 PIN 지움' : '관리자 PIN 그대로',
         reactivated ? '비활성 계정을 다시 켬' : null,
+        passwordLoginEnabled ? '꺼져 있던 비밀번호 로그인을 다시 켬' : null,
+        passkeysCleared > 0 ? `패스키 ${passkeysCleared}개 지움` : null,
       ]
         .filter(Boolean)
         .join(', '),
@@ -150,6 +188,10 @@ export async function runLocalAdminReset(db: DbProvider, opts: LocalResetOptions
     revokedSessions,
     pinCleared,
     reactivated,
+    passwordLoginEnabled,
+    passkeysCleared,
+    passkeysLeft,
+    needsPasskey,
     auditRecorded,
   };
 }
