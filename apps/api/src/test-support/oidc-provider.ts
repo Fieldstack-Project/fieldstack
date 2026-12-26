@@ -5,7 +5,7 @@ import { listenLocal } from './listen';
 // ── 시험용 싱글 사인온 공급자 (진짜 OIDC 서버: oidc-provider) ──────────────────
 //
 // 이 PC 안(127.0.0.1)에서만 도는 가짜 공급자다. 비밀번호 없이 시험 계정을 고르면 로그인된다. 운영에는 쓰지 않는다.
-// 자동 시험(integration/oidc.test.ts)과 손으로 해 보는 미리보기(scripts/oidc-test-provider.ts)가 함께 쓴다.
+// 자동 시험(integration/oidc.test.ts)과 손으로 해 보는 미리보기(test-support/oidc-provider-cli.ts)가 함께 쓴다.
 // 일부러 틀린 응답을 주는 공급자는 fake-oidc.ts.
 
 export interface TestAccount {

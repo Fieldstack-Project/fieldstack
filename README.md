@@ -370,8 +370,8 @@ The startup log lists each value and where it came from; admins can also call `G
 | Time zone (log times, scheduled jobs without their own zone) | `TZ` | — | this computer's (UTC in Docker) |
 | Default language, used when the browser language isn't supported | `DEFAULT_LANGUAGE` (`ko`, `en`) | — | `en` |
 | Log level | `LOG_LEVEL` (`error`, `warn`, `info`, `debug`) | — | `info` |
-| Public address for share links, invite links and passkeys | `APP_URL` | — | none |
-| Origins allowed to call the API (CORS); also the passkey origins when the Security tab leaves them blank | `ALLOWED_ORIGINS` | — | none (same address only) |
+| Public address for share links, invite links, passkeys and single sign-on | `APP_URL` | — | none |
+| Origins allowed to call the API (CORS); also the passkey and single sign-on origins when the Security tab leaves them blank | `ALLOWED_ORIGINS` | — | none (same address only) |
 | Redirect http to https and send HSTS (needs `TRUST_PROXY`) | `FORCE_HTTPS` | — | `off` |
 | Trust proxy | `TRUST_PROXY` | `server.trustProxy` | `off` |
 | How long a sign-in lasts, counted from last use | `SESSION_DURATION` (`30m`, `24h`, `7d`) | — | `24h` |
