@@ -551,6 +551,52 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
     }
   }, 60_000);
 
+  it('화이트리스트가 있던 예전 버전의 백업도 오류 없이 복원되고, 새 마이그레이션이 표를 지운다', async () => {
+    const { FileMigrationRunner } = await import('@fieldstack/core');
+    const old = await makeEnv(provider);
+    const dst = await makeEnv(provider);
+    const oldCore = path.join(tmp, `${old.name}-before-017`);
+    fs.mkdirSync(oldCore);
+    for (const n of fs.readdirSync(DIRS.coreDir).filter((f) => f.endsWith('.sql') && f < '017')) fs.copyFileSync(path.join(DIRS.coreDir, n), path.join(oldCore, n));
+    try {
+      const db0 = await old.open();
+      await new FileMigrationRunner(db0, 'core', oldCore).run();
+      await db0.query('INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)', [crypto.randomUUID(), 'old@example.test', 'fake-hash']);
+      await db0.query("INSERT INTO whitelist_rules (type, value, enabled) VALUES ('email', 'old@example.test', TRUE), ('domain', 'example.test', FALSE)");
+      await db0.query("INSERT INTO system_settings (key, value) VALUES ('auth.registration', 'open')");
+      const box = new SecretBox({ env: {}, keyFile: old.paths.secretKeyFile });
+      const storage = new StorageService(db0, box, { localRoot: old.paths.uploadsDir });
+      await storage.init();
+      const { file } = await createBackup(
+        {
+          db: db0, provider, paths: old.paths, backupDir: path.join(old.paths.root, 'backups', 'app'), secretBox: box, storage,
+          coreMigrationsDir: oldCore, modulesDir: DIRS.modulesDir, env: {}, includeSecretKey: false,
+        },
+        'manual',
+      );
+      await db0.disconnect();
+
+      const plan = await planRestore(file, dst.target(), { attachments: 'local' });
+      expect(plan.checks.filter((c) => c.level === 'block')).toEqual([]);
+      expect(plan.manifest!.db.tables.find((t) => t.name === 'whitelist_rules')?.rows).toBe(2);
+      expect(plan.pendingMigrations).toBeGreaterThan(0);
+      await applyRestore(plan, dst.target());
+
+      const db = await dst.open();
+      try {
+        expect((await db.query<{ email: string; display_name: string | null }>('SELECT email, display_name FROM users'))).toEqual([{ email: 'old@example.test', display_name: null }]);
+        await expect(db.query('SELECT * FROM whitelist_rules')).rejects.toThrow();
+        expect(await db.query('SELECT id FROM invite_links')).toEqual([]);
+        expect(await db.query("SELECT value FROM system_settings WHERE key = 'auth.registration'")).toEqual([{ value: 'true' }]);
+      } finally {
+        await db.disconnect();
+      }
+    } finally {
+      await old.close();
+      await dst.close();
+    }
+  }, 60_000);
+
   it.each([
     ['첨부를 쓴 뒤', 'files-done'],
     ['DB를 준비한 뒤 (바꾸기 전)', provider === 'sqlite' ? 'db-prepared' : 'pg-data'],

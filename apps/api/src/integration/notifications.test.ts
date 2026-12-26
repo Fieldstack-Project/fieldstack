@@ -52,7 +52,6 @@ beforeEach(async () => {
   await postComplete(s.url);
   const services = s.runtime.appServices!;
   await services.userAuth.createUser(USER.email, USER.password, false, false);
-  await services.whitelist.addRule({ type: 'email', value: USER.email, enabled: true });
   adminToken = (await login(s.url, ADMIN.email, ADMIN.password))!;
   userToken = (await login(s.url, USER.email, USER.password))!;
 }, 30_000);
@@ -175,11 +174,9 @@ describe('알림함 API', () => {
     // 목록이 없으면 Accept-Language, 지원 언어가 없으면 서버 기본값(en)
     const services = s.runtime.appServices!;
     await services.userAuth.createUser('second@example.test', USER.password, false, false);
-    await services.whitelist.addRule({ type: 'email', value: 'second@example.test', enabled: true });
     const second = (await login(s.url, 'second@example.test', USER.password))!;
     expect((await detect(second, {}, { 'Accept-Language': 'de-DE,ko;q=0.8,en;q=0.5' })).body.data).toMatchObject({ language: 'ko', languageSource: 'auto' });
     await services.userAuth.createUser('third@example.test', USER.password, false, false);
-    await services.whitelist.addRule({ type: 'email', value: 'third@example.test', enabled: true });
     const third = (await login(s.url, 'third@example.test', USER.password))!;
     expect((await detect(third, { candidates: ['ja-JP', 'zh'] })).body.data).toMatchObject({ language: 'en', languageSource: 'auto' });
     expect((await detect(third, { candidates: 'ko' })).status).toBe(400);

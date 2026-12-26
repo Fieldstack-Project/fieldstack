@@ -9,20 +9,17 @@ import type { PasskeySite, SystemSettingsService } from '@fieldstack/core' with 
 //   auth.passkey_login   'true' | 'false'            패스키 로그인 (기본 꺼짐)
 //   auth.passkey_rp_id   도메인 이름 | ''             패스키 Relying Party ID (비어 있으면 PUBLIC_URL·연 주소)
 //   auth.passkey_origins JSON 배열                   패스키를 쓸 수 있는 오리진 (비어 있으면 위와 같음)
-//   auth.registration    'off' | 'whitelist' | 'open' 회원가입 허용 (기본 off = 초대 링크만)
+//   auth.registration    'true' | 'false'            스스로 가입 (기본 꺼짐 — 꺼져 있어도 초대 링크로는 가입할 수 있음)
 //   auth.require_mfa     'true' | 'false'            2단계 인증 요구 (기본 꺼짐 — 결정 #23 "권장"이 기본)
 //
 // 잠김 방지: 쓸 수 있는 로그인 방법이 하나도 켜져 있지 않게는 바꿀 수 없다.
 // 로그인 방법은 비밀번호·패스키다. 패스키는 "패스키를 등록한 활성 관리자가 있을 때만" 쓸 수 있는 방법으로 센다
 // (결정 #28, 확인은 login-guard.ts). 싱글 사인온(F5 ③)이 들어오면 loginMethods()에 더한다.
 
-export const REGISTRATION_MODES = ['off', 'whitelist', 'open'] as const;
-export type RegistrationMode = (typeof REGISTRATION_MODES)[number];
-
 export interface AuthPolicy {
   passwordLogin: boolean;
   passkeyLogin: boolean;
-  registration: RegistrationMode;
+  registration: boolean;
   requireMfa: boolean;
   /** 패스키 주소 (값 검사·규칙은 core utils/passkey-address.ts) */
   passkeyRpId: string;
@@ -32,7 +29,7 @@ export interface AuthPolicy {
 export const DEFAULT_AUTH_POLICY: AuthPolicy = {
   passwordLogin: true,
   passkeyLogin: false,
-  registration: 'off',
+  registration: false,
   requireMfa: false,
   passkeyRpId: '',
   passkeyOrigins: [],
@@ -56,7 +53,7 @@ export const AuthPolicyPatchSchema = z
   .object({
     passwordLogin: z.boolean().optional(),
     passkeyLogin: z.boolean().optional(),
-    registration: z.enum(REGISTRATION_MODES).optional(),
+    registration: z.boolean().optional(),
     requireMfa: z.boolean().optional(),
     // 내용은 라우트가 checkPasskeySite로 검사한다 (이유를 칸마다 알리려고)
     passkeyRpId: z.string().max(300).optional(),
@@ -107,10 +104,6 @@ export function hasUsableLoginMethod(policy: AuthPolicy, facts: LoginFacts): boo
   return loginMethods(policy, facts).some((m) => m.enabled && m.usable);
 }
 
-function parseMode(value: string | null): RegistrationMode {
-  return (REGISTRATION_MODES as readonly string[]).includes(value ?? '') ? (value as RegistrationMode) : 'off';
-}
-
 function parseOrigins(value: string | null): string[] {
   try {
     const parsed: unknown = JSON.parse(value ?? '[]');
@@ -135,7 +128,7 @@ export class AuthPolicyService {
     const [passwordLogin, passkeyLogin, registration, requireMfa, passkeyRpId, passkeyOrigins] = await Promise.all([
       this.settings.getBoolean(KEYS.passwordLogin, DEFAULT_AUTH_POLICY.passwordLogin),
       this.settings.getBoolean(KEYS.passkeyLogin, DEFAULT_AUTH_POLICY.passkeyLogin),
-      this.settings.get(KEYS.registration),
+      this.settings.getBoolean(KEYS.registration, DEFAULT_AUTH_POLICY.registration),
       this.settings.getBoolean(KEYS.requireMfa, DEFAULT_AUTH_POLICY.requireMfa),
       this.settings.get(KEYS.passkeyRpId),
       this.settings.get(KEYS.passkeyOrigins),
@@ -143,7 +136,7 @@ export class AuthPolicyService {
     const value: AuthPolicy = {
       passwordLogin,
       passkeyLogin,
-      registration: parseMode(registration),
+      registration,
       requireMfa,
       passkeyRpId: passkeyRpId ?? '',
       passkeyOrigins: parseOrigins(passkeyOrigins),
@@ -168,7 +161,7 @@ export class AuthPolicyService {
   public async save(next: AuthPolicy): Promise<void> {
     await this.settings.setBoolean(KEYS.passwordLogin, next.passwordLogin);
     await this.settings.setBoolean(KEYS.passkeyLogin, next.passkeyLogin);
-    await this.settings.set(KEYS.registration, next.registration);
+    await this.settings.setBoolean(KEYS.registration, next.registration);
     await this.settings.setBoolean(KEYS.requireMfa, next.requireMfa);
     await this.settings.set(KEYS.passkeyRpId, next.passkeyRpId);
     await this.settings.set(KEYS.passkeyOrigins, JSON.stringify(next.passkeyOrigins));
@@ -186,11 +179,10 @@ export function samePasskeySite(a: AuthPolicy, b: AuthPolicy): boolean {
 
 /** 감사 로그에 남길 짧은 설명 (바뀐 것만) */
 export function describePolicyChange(before: AuthPolicy, after: AuthPolicy): string {
-  const mode: Record<RegistrationMode, string> = { off: '끔(초대 링크만)', whitelist: '화이트리스트만', open: '누구나' };
   const parts: string[] = [];
   if (before.passwordLogin !== after.passwordLogin) parts.push(`비밀번호 로그인 ${after.passwordLogin ? '켬' : '끔'}`);
   if (before.passkeyLogin !== after.passkeyLogin) parts.push(`패스키 로그인 ${after.passkeyLogin ? '켬' : '끔'}`);
-  if (before.registration !== after.registration) parts.push(`회원가입 ${mode[before.registration]} → ${mode[after.registration]}`);
+  if (before.registration !== after.registration) parts.push(`회원가입 ${after.registration ? '켬' : '끔(초대 링크만)'}`);
   if (before.requireMfa !== after.requireMfa) parts.push(`2단계 인증 요구 ${after.requireMfa ? '켬' : '끔'}`);
   if (before.passkeyRpId !== after.passkeyRpId)
     parts.push(`패스키 RP ID ${before.passkeyRpId || '(비움)'} → ${after.passkeyRpId || '(비움)'}`);

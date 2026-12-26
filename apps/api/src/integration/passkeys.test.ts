@@ -98,12 +98,12 @@ async function createUser(
 ): Promise<string> {
   const r = await call('POST', '/admin/users', {
     token: adminToken,
-    body: { email, isAdmin, addToWhitelist: true, pin: ADMIN.pin },
+    body: { email, isAdmin, pin: ADMIN.pin },
   });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
-  const { userId, inviteToken } = r.body.data as { userId: string; inviteToken: string };
+  const { userId, passwordToken } = r.body.data as { userId: string; passwordToken: string };
   const set = await call('POST', '/auth/password/recovery/confirm', {
-    body: { token: inviteToken, newPassword: MEMBER.password },
+    body: { token: passwordToken, newPassword: MEMBER.password },
   });
   expect(set.status).toBe(200);
   return userId;

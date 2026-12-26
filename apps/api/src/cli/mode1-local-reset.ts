@@ -117,9 +117,8 @@ export async function runLocalAdminReset(db: DbProvider, opts: LocalResetOptions
 
   // 서비스는 core 것을 그대로 쓴다 (JWT 비밀값은 세션 끊기에 필요 없음 — 서명하지 않음)
   const jwtManager = new core.JwtSessionManagerImpl(db, 'cli-unused', 'cli-unused');
-  const whitelist = new core.WhitelistServiceImpl(db);
   const totp = new core.TotpServiceImpl(db, 'Fieldstack');
-  const userAuth = new core.UserAuthService(db, jwtManager, whitelist, totp);
+  const userAuth = new core.UserAuthService(db, jwtManager, totp);
   const adminPin = new core.AdminPinServiceImpl(db);
 
   const reactivated = !target.is_active;
@@ -166,7 +165,7 @@ export async function runLocalAdminReset(db: DbProvider, opts: LocalResetOptions
       ip: '서버 셸 (로컬)',
       userAgent: `fieldstack reset-admin — OS 사용자 ${osUser()}`,
       detail: [
-        '비밀번호 복구 토큰 발급(30분)',
+        '비밀번호 설정 토큰 발급(30분)',
         `로그인 ${revokedSessions}개 끊음`,
         pinCleared ? '관리자 PIN 지움' : '관리자 PIN 그대로',
         reactivated ? '비활성 계정을 다시 켬' : null,

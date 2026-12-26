@@ -7,7 +7,8 @@ import { z } from 'zod';
 // 서버는 비밀번호를 정하는 모든 곳에서 이것을 부른다:
 //   - POST /setup/complete           설치 마법사 관리자 만들기
 //   - POST /auth/password/change     비밀번호 변경 (첫 로그인 임시 비밀번호 변경 포함)
-//   - POST /auth/password/recovery/confirm  초대로 가입·복구 토큰으로 새 비밀번호
+//   - POST /auth/password/recovery/confirm  비밀번호 설정(복구) 토큰으로 새 비밀번호
+//   - POST /auth/register, /auth/invite/register  스스로 가입·초대 링크로 가입
 // 이미 있는 계정의 비밀번호는 로그인 때 검사하지 않는다 (다음에 바꿀 때부터 새 규칙).
 
 /**

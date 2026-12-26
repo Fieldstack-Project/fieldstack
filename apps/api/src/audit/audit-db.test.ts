@@ -286,9 +286,11 @@ describe('세션 확인 — DB 장애', () => {
 describe('초기화 표 목록', () => {
   it('Core 마이그레이션이 만드는 표는 모두 완전 초기화 목록(CORE_TABLES)에 있다', () => {
     const created = new Set<string>();
-    for (const file of fs.readdirSync(CORE_MIGRATIONS).filter((f) => f.endsWith('.sql'))) {
+    for (const file of fs.readdirSync(CORE_MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
       const sql = fs.readFileSync(path.join(CORE_MIGRATIONS, file), 'utf-8').replace(/--[^\n]*/g, '');
       for (const m of sql.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?([A-Za-z_][A-Za-z0-9_]*)/gi)) created.add(m[1]!);
+      // 나중 마이그레이션이 지운 표(017 whitelist_rules)는 목록에 없어도 된다
+      for (const m of sql.matchAll(/DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?["`]?([A-Za-z_][A-Za-z0-9_]*)/gi)) created.delete(m[1]!);
     }
     expect(created.has('audit_log')).toBe(true);
     expect([...created].filter((t) => !(CORE_TABLES as readonly string[]).includes(t))).toEqual([]);

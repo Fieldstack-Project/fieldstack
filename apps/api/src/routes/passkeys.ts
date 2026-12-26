@@ -23,6 +23,7 @@ import {
   RegistrationResponseSchema,
   type AssertionFailure,
   type PasskeyService,
+  type RegisterFailure,
   type RequestAddress,
 } from '../security/passkeys';
 import type { PinGrantStore } from '../security/pin-step-up';
@@ -69,6 +70,27 @@ const ConfirmBody = z.union([
 const PasskeyId = z.string().uuid();
 
 type AddressIssue = Extract<RequestAddress, { ok: false }>['issue'];
+
+/** 패스키를 쓸 수 없는 주소로 열었을 때의 답 (초대 링크 가입도 씀) */
+export function sendAddressIssue(res: Response, issue: AddressIssue): void {
+  res
+    .status(400)
+    .json({ success: false, code: 'PASSKEY_ADDRESS', issue, error: ADDRESS_ERRORS[issue] });
+}
+
+/** 새 패스키를 받지 않은 이유 (초대 링크 가입도 씀) */
+export const REGISTER_ERRORS: Record<
+  RegisterFailure,
+  { status: number; code: string; error: string }
+> = {
+  expired: { status: 400, code: 'PASSKEY_EXPIRED', error: '시간이 지났습니다. 다시 시도하세요.' },
+  invalid: {
+    status: 400,
+    code: 'PASSKEY_INVALID',
+    error: '패스키를 확인하지 못해 등록하지 않았습니다.',
+  },
+  exists: { status: 409, code: 'PASSKEY_EXISTS', error: '이미 등록한 패스키입니다.' },
+};
 
 const ADDRESS_ERRORS: Record<AddressIssue, string> = {
   insecure:
@@ -154,12 +176,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
   const usableAddress = async (req: Request, res: Response) => {
     const address = await passkeys.requestAddress(req);
     if (address.ok) return address;
-    res.status(400).json({
-      success: false,
-      code: 'PASSKEY_ADDRESS',
-      issue: address.issue,
-      error: ADDRESS_ERRORS[address.issue],
-    });
+    sendAddressIssue(res, address.issue);
     return null;
   };
 
@@ -207,7 +224,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
       if (!(await enabled(res))) return;
       type Outcome =
         | { kind: 'session'; userId: string; passkeyName: string; login: PasskeyLoginResult }
-        | { kind: 'refused'; userId: string; reason: 'disabled' | 'not_allowed' }
+        | { kind: 'refused'; userId: string }
         | { kind: 'rejected'; userId: string | null; reason: AssertionFailure };
 
       // 시도 제한: 패스키와 IP 기준 (비밀번호 로그인과 따로 셈). 맞는 패스키인데 꺼진 계정이면 세지 않는다
@@ -234,15 +251,8 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
               value: { kind: 'session', userId: result.userId, passkeyName: result.name, login },
             };
           } catch (err) {
-            const message = (err as Error).message;
-            const reason =
-              message === 'Account is disabled'
-                ? 'disabled'
-                : message === 'Email not allowed'
-                  ? 'not_allowed'
-                  : null;
-            if (!reason) throw err;
-            return { kind: 'neutral', value: { kind: 'refused', userId: result.userId, reason } };
+            if ((err as Error).message !== 'Account is disabled') throw err;
+            return { kind: 'neutral', value: { kind: 'refused', userId: result.userId } };
           }
         },
       );
@@ -281,19 +291,16 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
         return;
       }
       if (value.kind === 'refused') {
-        const disabled = value.reason === 'disabled';
         await audit.recordFor(req, {
           action,
           result: 'failure',
           actor,
-          detail: disabled ? '꺼진(비활성) 계정' : '허용되지 않은 이메일',
+          detail: '꺼진(비활성) 계정',
         });
         res.status(403).json({
           success: false,
-          code: disabled ? 'ACCOUNT_DISABLED' : 'EMAIL_NOT_ALLOWED',
-          error: disabled
-            ? '꺼진 계정입니다. 관리자에게 문의하세요.'
-            : '이 계정은 지금 로그인할 수 없습니다. 관리자에게 문의하세요.',
+          code: 'ACCOUNT_DISABLED',
+          error: '꺼진 계정입니다. 관리자에게 문의하세요.',
         });
         return;
       }
@@ -429,19 +436,7 @@ export function createPasskeyRouter(deps: PasskeyRouterDeps): Router {
       if (!(await enabled(res)) || !identityConfirmed(req, res)) return;
       const result = await passkeys.register(req.auth!, parsed.data);
       if (!result.ok) {
-        const failure = {
-          expired: {
-            status: 400,
-            code: 'PASSKEY_EXPIRED',
-            error: '시간이 지났습니다. 다시 시도하세요.',
-          },
-          invalid: {
-            status: 400,
-            code: 'PASSKEY_INVALID',
-            error: '패스키를 확인하지 못해 등록하지 않았습니다.',
-          },
-          exists: { status: 409, code: 'PASSKEY_EXISTS', error: '이미 등록한 패스키입니다.' },
-        }[result.reason];
+        const failure = REGISTER_ERRORS[result.reason];
         await audit.recordFor(req, {
           action: 'passkey.register',
           result: 'failure',

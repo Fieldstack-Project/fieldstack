@@ -7,7 +7,6 @@ import type {
   JwtSessionManagerImpl,
   TotpServiceImpl,
   UserAuthService,
-  WhitelistServiceImpl,
 } from '@fieldstack/core' with { "resolution-mode": "import" };
 
 import type { AuditLogService } from '../audit/service';
@@ -22,6 +21,7 @@ import { hasPasskeyFactor, hasSecondFactor } from '../security/mfa-gate';
 import type { PasskeyService } from '../security/passkeys';
 import { pinStepUp, sendGrantHeaders, type PinGrantStore } from '../security/pin-step-up';
 import { NO_SIGNUP_MAIL, type SignupMail } from '../security/signup-mail';
+import { DisplayNameSchema, sendEmailTaken, SignupEmailSchema } from './invites';
 
 // ── Zod 입력 스키마 ────────────────────────────────────────────
 
@@ -54,7 +54,8 @@ const RecoveryIssueBody = z.object({
 });
 
 const RegisterBody = z.object({
-  email: z.string().trim().email().max(254),
+  email: SignupEmailSchema,
+  displayName: DisplayNameSchema.optional(),
   password: NewPasswordSchema, // 규칙은 rejectWeakPassword (core validatePassword)
 });
 
@@ -74,7 +75,6 @@ const RefreshBody = z.object({
 export interface AuthRouterDeps {
   userAuth: UserAuthService;
   jwtManager: JwtSessionManagerImpl;
-  whitelist: WhitelistServiceImpl;
   adminPin: AdminPinServiceImpl;
   totpService: TotpServiceImpl;
   attempts: AttemptLimiter;
@@ -89,10 +89,10 @@ export interface AuthRouterDeps {
 }
 
 /** 가입 시도 결과 (시도 제한 안에서 정함) */
-type RegisterResult = { kind: 'created'; userId: string } | { kind: 'not_allowed' } | { kind: 'taken' } | { kind: 'mail' };
+type RegisterResult = { kind: 'created'; userId: string } | { kind: 'taken' } | { kind: 'mail' };
 
 // 로그인 실패로 세는 오류 (그 밖의 오류 — DB 장애 등 — 는 세지 않음)
-const LOGIN_FAILURES = new Set(['Email not allowed', 'Invalid credentials']);
+const LOGIN_FAILURES = new Set(['Invalid credentials']);
 const TOTP_FAILURES = new Set(['Invalid or expired challenge', 'Invalid OTP code']);
 const RECOVERY_FAILURES: Record<string, string> = {
   'Invalid or expired recovery token': '없는 토큰',
@@ -102,8 +102,7 @@ const RECOVERY_FAILURES: Record<string, string> = {
 
 export function createAuthRouter(deps: AuthRouterDeps): Router {
   const router = Router();
-  // whitelist는 userAuth 내부에서 사용되므로 여기서 직접 참조 불필요
-  const { userAuth, jwtManager, totpService, attempts, db, audit, pinGrants, authPolicy, whitelist, passkeys, identityGrants } = deps;
+  const { userAuth, jwtManager, totpService, attempts, db, audit, pinGrants, authPolicy, passkeys, identityGrants } = deps;
   const signupMail = deps.signupMail ?? NO_SIGNUP_MAIL;
 
   /** 로그인 실패 기록: 입력한 이메일과, 그 계정이 있으면 사용자 id */
@@ -151,12 +150,12 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       if (outcome.status !== 'success') {
         log.warn('auth', `login failed`, { email });
         if (outcome.status === 'failure' && outcome.lockedForSeconds) {
-          await loginFailed(req, email, '비밀번호 틀림 또는 허용되지 않은 이메일 — 이번 실패로 잠김');
+          await loginFailed(req, email, '비밀번호 틀림 — 이번 실패로 잠김');
           sendLocked(res, outcome.lockedForSeconds);
           return;
         }
-        await loginFailed(req, email, '비밀번호 틀림 또는 허용되지 않은 이메일');
-        // 허용 목록에 없는 이메일과 틀린 비밀번호를 같은 문구로 답한다
+        await loginFailed(req, email, '비밀번호 틀림');
+        // 없는 이메일과 틀린 비밀번호를 같은 문구로 답한다
         res.status(401).json({ success: false, error: 'Invalid credentials' });
         return;
       }
@@ -271,7 +270,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
           passkeyLogin: policy.passkeyLogin,
           // 이 주소에서 패스키를 쓸 수 없으면 그 이유 (정해 둔 공개 주소 자체는 알리지 않음)
           passkeyIssue: address.ok ? null : address.issue,
-          registration: policy.passwordLogin ? policy.registration : 'off',
+          registration: policy.registration && policy.passwordLogin,
           // SMTP가 생기면 true — 그때는 가입하면 확인 메일을 보낸다
           emailVerification: signupMail.enabled(),
         },
@@ -281,9 +280,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
     }
   });
 
-  // POST /auth/register — 스스로 가입 (보안 탭 "회원가입 허용"이 켜져 있을 때만)
-  //   whitelist: 켜진 화이트리스트 규칙(이메일·도메인)에 맞는 이메일만
-  //   open:      누구나 — 다만 켜진 화이트리스트 규칙이 있으면 로그인이 그 규칙으로 막히므로, 로그인할 수 없는 계정은 만들지 않는다
+  // POST /auth/register — 스스로 가입 (보안 탭 "회원가입"이 켜져 있을 때만. 초대 링크 가입은 routes/invites.ts)
   // SMTP가 꺼져 있으면(지금은 늘) 메일 확인 없이 바로 만들고, 이메일은 "확인 안 됨"으로 남긴다. 새 계정은 일반 사용자·활성.
   router.post('/register', async (req, res) => {
     const parsed = RegisterBody.safeParse(req.body);
@@ -291,10 +288,10 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       res.status(400).json({ success: false, code: 'INVALID_INPUT', error: '이메일과 비밀번호를 확인하세요.' });
       return;
     }
-    const email = parsed.data.email.toLowerCase();
+    const { email } = parsed.data;
     try {
       const policy = await authPolicy.get();
-      if (policy.registration === 'off' || !policy.passwordLogin) {
+      if (!policy.registration || !policy.passwordLogin) {
         res.status(403).json({
           success: false,
           code: 'REGISTRATION_DISABLED',
@@ -305,45 +302,33 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       // 비밀번호 규칙 — 시도 횟수를 쓰기 전에 본다
       if (await rejectWeakPassword(res, parsed.data.password)) return;
 
-      // 시도 제한: IP와 이메일 기준. 거절(허용 안 됨·이미 있음)을 실패로 센다. 만든 것은 세지도 지우지도 않는다.
+      // 시도 제한: IP와 이메일 기준. 거절(이미 있는 이메일)을 실패로 센다. 만든 것은 세지도 지우지도 않는다.
       const outcome = await attempts.run<RegisterResult>('register', requestIp(req), email, async () => {
-        const allowed =
-          policy.registration === 'whitelist' ? await whitelist.hasExplicitMatch(email) : await whitelist.isAllowed(email);
-        if (!allowed) return { kind: 'failure', value: { kind: 'not_allowed' } };
         if (await userAuth.emailTaken(email)) return { kind: 'failure', value: { kind: 'taken' } };
         // SMTP가 켜져 있으면 확인 메일로 인증하는 자리 (결정 #28). 메일 보내기가 생길 때 여기서 확인 메일을 보낸다.
         if (signupMail.enabled()) return { kind: 'neutral', value: { kind: 'mail' } };
-        const userId = await userAuth.createSelfRegisteredUser(email, parsed.data.password);
-        return { kind: 'neutral', value: { kind: 'created', userId } };
+        const { displayName, password } = parsed.data;
+        const insert = await userAuth.prepareMember({ email, displayName: displayName ?? null, password, emailVerified: false });
+        return { kind: 'neutral', value: { kind: 'created', userId: await insert(db) } };
       });
-      const modeText = policy.registration === 'whitelist' ? '화이트리스트만' : '누구나';
       if (outcome.status === 'locked') {
         await audit.recordFor(req, { action: 'auth.register', result: 'failure', actor: { userId: null, email }, detail: '시도 제한으로 잠김' });
         sendLocked(res, outcome.retryAfterSeconds);
         return;
       }
       const result = outcome.value;
-      if (!result || result.kind === 'not_allowed' || result.kind === 'taken') {
-        const taken = result?.kind === 'taken';
+      if (!result || result.kind === 'taken') {
         await audit.recordFor(req, {
           action: 'auth.register',
           result: 'failure',
           actor: { userId: null, email },
-          detail: `${modeText} — ${taken ? '이미 있는 이메일' : '허용되지 않은 이메일'}`,
+          detail: '이미 있는 이메일',
         });
         if (outcome.status === 'failure' && outcome.lockedForSeconds) {
           sendLocked(res, outcome.lockedForSeconds);
           return;
         }
-        if (taken) {
-          res.status(409).json({
-            success: false,
-            code: 'EMAIL_TAKEN',
-            error: '이미 가입된 이메일입니다. 로그인하거나, 비밀번호를 잊었으면 관리자에게 복구를 요청하세요.',
-          });
-        } else {
-          res.status(403).json({ success: false, code: 'REGISTRATION_NOT_ALLOWED', error: '이 이메일로는 가입할 수 없습니다.' });
-        }
+        sendEmailTaken(res);
         return;
       }
       if (result.kind === 'mail') {
@@ -356,7 +341,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         action: 'auth.register',
         actor: { userId: result.userId, email },
         target: `user:${result.userId} ${email}`,
-        detail: `${modeText} — 메일 확인 없이 가입 (이메일 확인 안 됨)`,
+        detail: '메일 확인 없이 가입 (이메일 확인 안 됨)',
       });
       res.status(201).json({ success: true, data: { userId: result.userId, email, emailVerified: false } });
     } catch (err) {
@@ -379,6 +364,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         data: {
           userId: me.id,
           email: me.email,
+          displayName: me.displayName,
           isAdmin: me.isAdmin,
           emailVerified: me.emailVerified,
           totpEnabled: me.totpEnabled,
@@ -473,7 +459,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   // POST /auth/password/recovery/issue — 관리자가 복구 토큰 발급
   // 관리자 로그인(관리자 권한) + 관리자 PIN 둘 다 필요하다. PIN 하나만 새어도 남의 계정 복구 토큰을 받지 못하게.
-  // (관리 화면은 같은 일을 하는 POST /admin/users/:id/invite 를 쓰고, 그쪽도 PIN을 받는다)
+  // (관리 화면은 같은 일을 하는 POST /admin/users/:id/password-token 을 쓰고, 그쪽도 PIN을 받는다)
   router.post('/password/recovery/issue', adminGuard, async (req, res) => {
     const parsed = RecoveryIssueBody.safeParse(req.body);
     if (!parsed.success) {
@@ -543,7 +529,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
           action: 'account.sessions.revoke',
           actor,
           target: await audit.userTarget(userId),
-          detail: `복구 토큰으로 비밀번호 재설정 — 모든 기기 ${revoked}개 끊음`,
+          detail: `비밀번호 설정 토큰으로 새 비밀번호 — 모든 기기 ${revoked}개 끊음`,
         });
       }
       res.json({ success: true, data: { reset: true, revokedSessions: revoked } });

@@ -258,7 +258,6 @@ describe('모듈 API 관리자 확인', () => {
     await install();
     const services = s.runtime.appServices!;
     await services.userAuth.createUser(USER.email, USER.password, false, false);
-    await services.whitelist.addRule({ type: 'email', value: USER.email, enabled: true });
     adminToken = (await login(s.url, ADMIN.email, ADMIN.password))!;
     userToken = (await login(s.url, USER.email, USER.password))!;
   });

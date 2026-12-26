@@ -41,7 +41,16 @@ export const MAX_PASSKEYS_PER_USER = 20;
  */
 const ALGORITHMS = [-8, -7, -257];
 
-export type PasskeyPurpose = 'register' | 'login' | 'confirm';
+export type PasskeyPurpose = 'register' | 'login' | 'confirm' | 'signup';
+
+/** 초대 링크로 패스키 가입할 때 챌린지에 묶어 두는 값 — 확인할 때 화면이 바꿔 보낼 수 없다 */
+export interface PasskeySignup {
+  inviteId: string;
+  /** 아직 없는 계정의 id (패스키에 먼저 새겨 두고, 확인되면 이 id로 계정을 만든다) */
+  userId: string;
+  email: string;
+  displayName: string;
+}
 
 interface ChallengeRecord {
   challenge: string;
@@ -51,6 +60,8 @@ interface ChallengeRecord {
   /** 로그인한 채로 만든 챌린지면 그 사용자·세션에서만 쓸 수 있다 */
   userId: string | null;
   sessionId: string | null;
+  /** 'signup'일 때만 */
+  signup?: PasskeySignup;
   expiresAt: number;
 }
 
@@ -154,8 +165,13 @@ export type AssertionResult =
   | { ok: true; userId: string; passkeyId: string; name: string }
   | { ok: false; reason: AssertionFailure; userId: string | null };
 
+export type RegisterFailure = 'expired' | 'invalid' | 'exists';
 export type RegisterResult =
-  { ok: true; passkey: PasskeyInfo } | { ok: false; reason: 'expired' | 'invalid' | 'exists' };
+  { ok: true; passkey: PasskeyInfo } | { ok: false; reason: RegisterFailure };
+/** save: 계정을 만든 뒤 같은 트랜잭션에서 부른다 */
+export type SignupResult =
+  | { ok: true; signup: PasskeySignup; save: (tx: DbProvider, name: string) => Promise<PasskeyInfo> }
+  | { ok: false; reason: RegisterFailure };
 
 type PasskeyRow = {
   id: string;
@@ -322,23 +338,11 @@ export class PasskeyService {
     user: { userId: string; sessionId: string; email: string },
     address: { rpId: string; origin: string },
   ) {
-    const existing = await this.rows(user.userId);
-    const options = await generateRegistrationOptions({
-      rpName: this.opts.rpName,
-      rpID: address.rpId,
-      userName: user.email,
-      userDisplayName: user.email,
-      userID: new TextEncoder().encode(user.userId),
-      timeout: PASSKEY_CHALLENGE_TTL_MS,
-      attestationType: 'none',
-      // 같은 기기에 두 번 등록하면 먼저 것이 덮여 못 쓰게 되므로 브라우저가 막게 한다
-      excludeCredentials: existing
-        .filter((r) => r.rp_id === address.rpId)
-        .map((r) => ({ id: r.credential_id, transports: readTransports(r.transports) })),
-      // 이메일 없이 고를 수 있는 패스키(discoverable) + 사용자 확인
-      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
-      supportedAlgorithmIDs: ALGORITHMS,
-    });
+    const options = await this.creationOptions(
+      { ...user, displayName: user.email },
+      address,
+      await this.rows(user.userId),
+    );
     const challengeId = this.challenges.issue({
       challenge: options.challenge,
       purpose: 'register',
@@ -350,17 +354,84 @@ export class PasskeyService {
     return { challengeId, options };
   }
 
+  /** 초대 링크로 가입: 계정이 아직 없으므로 id를 먼저 정해 챌린지에 묶어 둔다 */
+  public async signupOptions(
+    who: Omit<PasskeySignup, 'userId'>,
+    address: { rpId: string; origin: string },
+  ) {
+    const signup: PasskeySignup = { ...who, userId: crypto.randomUUID() };
+    const options = await this.creationOptions(signup, address, []);
+    const challengeId = this.challenges.issue({
+      challenge: options.challenge,
+      purpose: 'signup',
+      rpId: address.rpId,
+      origin: address.origin,
+      userId: null,
+      sessionId: null,
+      signup,
+    });
+    return { challengeId, options };
+  }
+
+  private creationOptions(
+    user: { userId: string; email: string; displayName: string },
+    address: { rpId: string },
+    existing: PasskeyRow[],
+  ) {
+    return generateRegistrationOptions({
+      rpName: this.opts.rpName,
+      rpID: address.rpId,
+      userName: user.email,
+      userDisplayName: user.displayName,
+      userID: new TextEncoder().encode(user.userId),
+      timeout: PASSKEY_CHALLENGE_TTL_MS,
+      attestationType: 'none',
+      // 같은 기기에 두 번 등록하면 먼저 것이 덮여 못 쓰게 되므로 브라우저가 막게 한다
+      excludeCredentials: existing
+        .filter((r) => r.rp_id === address.rpId)
+        .map((r) => ({ id: r.credential_id, transports: readTransports(r.transports) })),
+      // 이메일 없이 고를 수 있는 패스키(discoverable) + 사용자 확인
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+      supportedAlgorithmIDs: ALGORITHMS,
+    });
+  }
+
   public async register(
     user: { userId: string; sessionId: string },
     input: { challengeId: string; response: RegistrationResponseInput; name: string },
   ): Promise<RegisterResult> {
     const record = this.challenges.take(input.challengeId, 'register', user);
     if (!record) return { ok: false, reason: 'expired' };
+    const checked = await this.verifyCreation(record, input.response);
+    if (!checked.ok) return checked;
+    return { ok: true, passkey: await checked.save(this.db, user.userId, input.name) };
+  }
 
+  /** 초대 링크로 가입할 때 만든 패스키를 확인한다. 저장은 계정을 만든 뒤 save로 */
+  public async verifySignup(input: {
+    challengeId: string;
+    response: RegistrationResponseInput;
+  }): Promise<SignupResult> {
+    const record = this.challenges.take(input.challengeId, 'signup', null);
+    if (!record?.signup) return { ok: false, reason: 'expired' };
+    const { signup } = record;
+    const checked = await this.verifyCreation(record, input.response);
+    if (!checked.ok) return checked;
+    return { ok: true, signup, save: (tx, name) => checked.save(tx, signup.userId, name) };
+  }
+
+  /** 기기가 만든 패스키의 서명·주소·사용자 확인을 보고, 표에 넣는 함수를 돌려준다 */
+  private async verifyCreation(
+    record: ChallengeRecord,
+    response: RegistrationResponseInput,
+  ): Promise<
+    | { ok: true; save: (db: DbProvider, userId: string, name: string) => Promise<PasskeyInfo> }
+    | { ok: false; reason: 'invalid' | 'exists' }
+  > {
     let verified: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
     try {
       verified = await verifyRegistrationResponse({
-        response: input.response as Parameters<typeof verifyRegistrationResponse>[0]['response'],
+        response: response as Parameters<typeof verifyRegistrationResponse>[0]['response'],
         expectedChallenge: record.challenge,
         expectedOrigin: record.origin,
         expectedRPID: record.rpId,
@@ -378,23 +449,26 @@ export class PasskeyService {
       credential.id,
     ]);
     if (taken.length > 0) return { ok: false, reason: 'exists' };
-    const [row] = await this.db.query<PasskeyRow>(
-      `INSERT INTO passkeys (user_id, credential_id, public_key, counter, transports, name, rp_id, device_type, backed_up)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING ${COLUMNS}`,
-      [
-        user.userId,
-        credential.id,
-        Buffer.from(credential.publicKey).toString('base64url'),
-        credential.counter,
-        JSON.stringify(input.response.response.transports ?? []),
-        input.name,
-        record.rpId,
-        credentialDeviceType,
-        credentialBackedUp,
-      ],
-    );
-    return { ok: true, passkey: toInfo(row!) };
+    const save = async (db: DbProvider, userId: string, name: string) => {
+      const [row] = await db.query<PasskeyRow>(
+        `INSERT INTO passkeys (user_id, credential_id, public_key, counter, transports, name, rp_id, device_type, backed_up)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING ${COLUMNS}`,
+        [
+          userId,
+          credential.id,
+          Buffer.from(credential.publicKey).toString('base64url'),
+          credential.counter,
+          JSON.stringify(response.response.transports ?? []),
+          name,
+          record.rpId,
+          credentialDeviceType,
+          credentialBackedUp,
+        ],
+      );
+      return toInfo(row!);
+    };
+    return { ok: true, save };
   }
 
   // ── 로그인·본인 확인 ─────────────────────────────────────────

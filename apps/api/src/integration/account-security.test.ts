@@ -57,13 +57,12 @@ async function install(): Promise<string> {
   return (await loginFull(ADMIN.email, ADMIN.password)).accessToken;
 }
 
-/** 관리자가 사용자를 만들고, 사용자가 초대 토큰으로 비밀번호를 정한다 */
+/** 관리자가 사용자를 만들고, 사용자가 비밀번호 설정 토큰으로 비밀번호를 정한다 */
 async function createMember(adminToken: string): Promise<string> {
-  // 설치가 관리자 이메일을 화이트리스트에 넣으므로 새 사용자도 넣는다
-  const created = await sendJson(s.url, 'POST', '/admin/users', { email: USER.email, addToWhitelist: true }, { token: adminToken });
+  const created = await sendJson(s.url, 'POST', '/admin/users', { email: USER.email }, { token: adminToken });
   expect(created.status).toBe(200);
-  const { userId, inviteToken } = created.body.data as { userId: string; inviteToken: string };
-  const set = await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token: inviteToken, newPassword: USER.password });
+  const { userId, passwordToken } = created.body.data as { userId: string; passwordToken: string };
+  const set = await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token: passwordToken, newPassword: USER.password });
   expect(set.status).toBe(200);
   return userId;
 }
@@ -114,7 +113,7 @@ describe('비밀번호 변경 — 다른 기기에서 로그아웃 (PGlite)', ()
       ['account.sessions.revoke', 'success'],
       ['account.password.change', 'success'],
       ['account.password.change', 'failure'],
-      ['account.recovery.use', 'success'], // 초대 토큰으로 처음 비밀번호를 정한 것
+      ['account.recovery.use', 'success'], // 비밀번호 설정 토큰으로 처음 비밀번호를 정한 것
     ]);
     expect(log.items[1]?.detail).toContain('1개 끊음');
     expect(log.items[0]?.actorEmail).toBe(USER.email);
@@ -193,7 +192,7 @@ describe('복구 토큰 — 모든 기기에서 로그아웃 (PGlite)', () => {
       ['failure', '이미 쓴 토큰'],
       ['success', '모든 기기 로그아웃 끔'],
       ['success', '모든 기기 로그아웃 켬 (1개 끊음)'],
-      ['success', '모든 기기 로그아웃 켬 (0개 끊음)'], // 초대 토큰 (아직 로그인한 적 없음)
+      ['success', '모든 기기 로그아웃 켬 (0개 끊음)'], // 비밀번호 설정 토큰 (아직 로그인한 적 없음)
     ]);
     expect(log.items.filter((i) => i.action === 'account.recovery.issue')).toHaveLength(2);
     expect(log.items.find((i) => i.action === 'account.recovery.issue')?.target).toBe(`user:${userId} ${USER.email}`);
@@ -226,10 +225,9 @@ describe('감사 로그 API (PGlite)', () => {
     expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isActive: false }, { token: adminToken })).status).toBe(200);
     // 비활성 관리자를 일반 사용자로 내리기 — 활성 관리자 수에 들지 않으므로 "마지막 관리자" 검사에 걸리지 않아야 한다
     expect((await sendJson(s.url, 'PATCH', `/admin/users/${userId}`, { isAdmin: false, pin: ADMIN.pin }, { token: adminToken })).status).toBe(200);
-    const rule = await sendJson(s.url, 'POST', '/admin/whitelist', { type: 'domain', value: 'example.test' }, { token: adminToken });
-    const ruleId = (rule.body.data as { rule: { id: string } }).rule.id;
-    expect((await sendJson(s.url, 'PATCH', `/admin/whitelist/${ruleId}`, { enabled: false }, { token: adminToken })).status).toBe(200);
-    expect((await sendJson(s.url, 'DELETE', `/admin/whitelist/${ruleId}`, {}, { token: adminToken })).status).toBe(200);
+    const link = await sendJson(s.url, 'POST', '/admin/invite-links', { expiresInDays: 7, maxUses: 3 }, { token: adminToken });
+    const linkId = (link.body.data as { invite: { id: string } }).invite.id;
+    expect((await sendJson(s.url, 'DELETE', `/admin/invite-links/${linkId}`, {}, { token: adminToken })).status).toBe(200);
     expect((await sendJson(s.url, 'POST', '/admin/change-pin', { currentPin: ADMIN.pin, newPin: '9012' }, { token: adminToken })).status).toBe(200);
     s.runtime.appServices!.integrations.register({ id: 'keyed', name: '시험용 키 API', description: '시험', usedBy: '시험', keyMode: 'required' });
     expect((await sendJson(s.url, 'PUT', '/admin/integrations/keyed/key', { key: 'fake-integration-key-123', pin: '9012' }, { token: adminToken })).status).toBe(200);
@@ -244,7 +242,7 @@ describe('감사 로그 API (PGlite)', () => {
     const actions = all.items.map((i) => i.action);
     for (const a of [
       'auth.login', 'admin.user.create', 'account.recovery.use', 'admin.pin.verify', 'admin.user.role', 'admin.user.active',
-      'admin.whitelist.add', 'admin.whitelist.update', 'admin.whitelist.remove', 'admin.pin.change',
+      'admin.invite_link.create', 'admin.invite_link.revoke', 'admin.pin.change',
       'admin.integration.key_set', 'admin.integration.key_remove', 'admin.share.settings', 'admin.tunnel.config',
       'admin.user.delete', 'admin.reset.partial',
     ]) {
@@ -355,16 +353,16 @@ describe('비활성 사용자·토큰 발급 권한·마지막 관리자 (PGlite
     expect(ok.status).toBe(200);
     expect(typeof (ok.body.data as { adminToken: string }).adminToken).toBe('string');
 
-    // 관리 화면 재발급(POST /admin/users/:id/invite): PIN 없음 403 PIN_REQUIRED(화면은 PIN 창), 틀림 403, 맞음 200
-    const reissue = (body: unknown) => sendJson(s.url, 'POST', `/admin/users/${userId}/invite`, body, { token: adminToken });
+    // 관리 화면 재발급(POST /admin/users/:id/password-token): PIN 없음 403 PIN_REQUIRED(화면은 PIN 창), 틀림 403, 맞음 200
+    const reissue = (body: unknown) => sendJson(s.url, 'POST', `/admin/users/${userId}/password-token`, body, { token: adminToken });
     const none = await reissue({});
     expect(none.status).toBe(403);
     expect(none.body).toMatchObject({ code: 'PIN_REQUIRED' });
     expect((await reissue({ pin: '0000' })).status).toBe(403);
     const r = await reissue({ pin: ADMIN.pin });
     expect(r.status).toBe(200);
-    expect(typeof (r.body.data as { inviteToken: string }).inviteToken).toBe('string');
-    expect((await sendJson(s.url, 'POST', `/admin/users/${userId}/invite`, { pin: ADMIN.pin }, { token: memberToken })).status).toBe(403);
+    expect(typeof (r.body.data as { passwordToken: string }).passwordToken).toBe('string');
+    expect((await sendJson(s.url, 'POST', `/admin/users/${userId}/password-token`, { pin: ADMIN.pin }, { token: memberToken })).status).toBe(403);
 
     const pins = await auditList(adminToken, '?action=admin.pin.verify');
     expect(pins.items.map((i) => i.result)).toEqual(['success', 'failure', 'success', 'failure']);

@@ -12,7 +12,6 @@ import type {
   SystemSettingsService,
   TotpServiceImpl,
   UserAuthService,
-  WhitelistServiceImpl,
 } from '@fieldstack/core' with { "resolution-mode": "import" };
 
 import type { SharedLinkRenderer } from '@fieldstack/core' with { "resolution-mode": "import" };
@@ -41,6 +40,7 @@ import { createAdminRouter, type AdminHooks } from './routes/admin';
 import { createAuthRouter } from './routes/auth';
 import { createCoreRouter } from './routes/core';
 import { createNotificationsRouter } from './routes/notifications';
+import { createInviteRouter } from './routes/invites';
 import { createPasskeyRouter } from './routes/passkeys';
 import {
   createHealthRouter,
@@ -52,6 +52,7 @@ import { createSetupRouter, type SetupRouterDeps } from './routes/setup';
 import { createShareRouter } from './routes/share';
 import { AttemptLimiter } from './security/attempt-limiter';
 import { AuthPolicyService, savedPasskeySite } from './security/auth-policy';
+import { InviteLinkService } from './security/invite-links';
 import { LoginGuard } from './security/login-guard';
 import { createMfaGate } from './security/mfa-gate';
 import { PasskeyService } from './security/passkeys';
@@ -69,7 +70,8 @@ import { StorageService } from './storage/service';
 
 export interface AppServices {
   jwtManager: JwtSessionManagerImpl;
-  whitelist: WhitelistServiceImpl;
+  // 초대 링크 (관리자가 만들고, 받은 사람이 직접 가입)
+  inviteLinks: InviteLinkService;
   adminPin: AdminPinServiceImpl;
   totpService: TotpServiceImpl;
   userAuth: UserAuthService;
@@ -223,6 +225,7 @@ export function createAppWithPublicRouter(
   // 2단계 인증 요구가 켜져 있으면 TOTP도 패스키도 등록하지 않은 사용자는 등록·로그아웃만 (모든 API 앞에서)
   app.use(createMfaGate(services));
   app.use('/auth/passkey', createPasskeyRouter(services));
+  app.use('/auth/invite', createInviteRouter(services));
   app.use('/auth', createAuthRouter(services));
   app.use('/core/share', createShareRouter(services));
   app.use('/core/notifications', createNotificationsRouter(services));
@@ -315,7 +318,6 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
 
   const {
     JwtSessionManagerImpl,
-    WhitelistServiceImpl,
     AdminPinServiceImpl,
     TotpServiceImpl,
     UserAuthService,
@@ -332,10 +334,9 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
   }
 
   const jwtManager = new JwtSessionManagerImpl(db, accessSecret, refreshSecret);
-  const whitelist = new WhitelistServiceImpl(db);
   const adminPin = new AdminPinServiceImpl(db);
   const totpService = new TotpServiceImpl(db, env.TOTP_ISSUER);
-  const userAuth = new UserAuthService(db, jwtManager, whitelist, totpService);
+  const userAuth = new UserAuthService(db, jwtManager, totpService);
   const settings = new SystemSettingsService(db);
   const sharedLink = new SharedLinkService(db, settings, env.PUBLIC_URL ?? null);
 
@@ -408,5 +409,7 @@ export async function initServices(db: DbProvider, opts: InitServicesOptions = {
   const identityGrants = new PinGrantStore();
   const loginGuard = new LoginGuard(authPolicy, passkeys);
 
-  return { jwtManager, whitelist, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit, pinGrants, authPolicy, passkeys, identityGrants, loginGuard };
+  const inviteLinks = new InviteLinkService(db, env.PUBLIC_URL ?? null);
+
+  return { jwtManager, inviteLinks, adminPin, totpService, userAuth, sharedLink, settings, db, eventBus, serviceRegistry, scheduler, dataPaths, attempts, integrations, storage, storageMoves, secretBox, backups, notifications, exchangeRates, prefs, audit, pinGrants, authPolicy, passkeys, identityGrants, loginGuard };
 }

@@ -22,20 +22,6 @@ export interface JwtSessionManager {
   revokeUserSessions(userId: string, exceptSessionId?: string): Promise<number>;
 }
 
-export interface WhitelistRule {
-  id: string;
-  type: "email" | "domain";
-  value: string;
-  enabled: boolean;
-}
-
-export interface WhitelistService {
-  listRules(): Promise<WhitelistRule[]>;
-  addRule(rule: Omit<WhitelistRule, "id">): Promise<WhitelistRule>;
-  removeRule(ruleId: string): Promise<void>;
-  isAllowed(email: string): Promise<boolean>;
-}
-
 export interface AdminPinService {
   setPin(rawPin: string): Promise<void>;
   verifyPin(rawPin: string): Promise<boolean>;

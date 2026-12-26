@@ -9,7 +9,7 @@ export const AUDIT_CATEGORIES: Record<AuditCategory, string> = {
   auth: '로그인·로그아웃',
   account: '비밀번호·2단계 인증·패스키·세션',
   pin: '관리자 PIN',
-  users: '사용자·화이트리스트',
+  users: '사용자·초대 링크',
   settings: '모듈·저장소·터널·연동·초기화',
   backup: '백업·복원',
   share: '공유 링크',
@@ -28,8 +28,8 @@ export const AUDIT_ACTIONS = {
   'auth.register': { label: '회원가입', category: 'auth' },
   // 계정
   'account.password.change': { label: '비밀번호 변경', category: 'account' },
-  'account.recovery.issue': { label: '복구 토큰 발급', category: 'account' },
-  'account.recovery.use': { label: '복구 토큰으로 비밀번호 재설정', category: 'account' },
+  'account.recovery.issue': { label: '비밀번호 설정(복구) 토큰 발급', category: 'account' },
+  'account.recovery.use': { label: '비밀번호 설정(복구) 토큰 사용', category: 'account' },
   'account.sessions.revoke': { label: '다른 기기 로그인 끊기', category: 'account' },
   'account.totp.enable': { label: '2단계 인증(TOTP) 등록', category: 'account' },
   'passkey.register': { label: '패스키 등록', category: 'account' },
@@ -43,16 +43,15 @@ export const AUDIT_ACTIONS = {
   'admin.pin.setup': { label: '관리자 PIN 새로 정하기 (지운 뒤)', category: 'pin' },
   // 보안 탭
   'admin.security.update': { label: '보안 설정 (로그인·가입·2단계 인증 요구)', category: 'settings' },
-  // 사용자·화이트리스트
+  // 사용자·초대 링크
   'admin.user.create': { label: '사용자 만들기', category: 'users' },
-  'admin.user.invite': { label: '초대·복구 토큰 다시 발급', category: 'users' },
+  'admin.user.invite': { label: '비밀번호 설정 토큰 다시 발급', category: 'users' },
   'admin.user.active': { label: '사용자 켜기·끄기', category: 'users' },
   'admin.user.role': { label: '관리자 권한 변경', category: 'users' },
   'admin.user.passkeys_reset': { label: '사용자의 패스키 모두 지우기', category: 'users' },
   'admin.user.delete': { label: '사용자 지우기', category: 'users' },
-  'admin.whitelist.add': { label: '화이트리스트 추가', category: 'users' },
-  'admin.whitelist.update': { label: '화이트리스트 켜기·끄기', category: 'users' },
-  'admin.whitelist.remove': { label: '화이트리스트 지우기', category: 'users' },
+  'admin.invite_link.create': { label: '초대 링크 만들기', category: 'users' },
+  'admin.invite_link.revoke': { label: '초대 링크 취소', category: 'users' },
   // 모듈·저장소·터널·연동·초기화
   'admin.module.install': { label: '모듈 설치', category: 'settings' },
   'admin.module.reload': { label: '모듈 다시 읽기', category: 'settings' },

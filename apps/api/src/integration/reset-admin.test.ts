@@ -87,7 +87,7 @@ describe('fieldstack reset-admin', () => {
   it('--clear-pin 없으면 PIN은 그대로, --email로 다른 계정, 없는 계정·관리자 여럿이면 멈춤(아무것도 안 바꿈)', async () => {
     const adminToken = await install();
     const db = s.runtime.appServices!.db;
-    const created = await sendJson(s.url, 'POST', '/admin/users', { email: 'second@example.test', isAdmin: true, addToWhitelist: true, pin: ADMIN.pin }, { token: adminToken });
+    const created = await sendJson(s.url, 'POST', '/admin/users', { email: 'second@example.test', isAdmin: true, pin: ADMIN.pin }, { token: adminToken });
     expect(created.status).toBe(200);
 
     await expect(runLocalAdminReset(db, { clearPin: false })).rejects.toMatchObject({ code: 'MANY_ADMINS', candidates: [ADMIN.email, 'second@example.test'] });

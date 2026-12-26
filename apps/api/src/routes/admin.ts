@@ -25,6 +25,7 @@ import type { AppServices } from '../app';
 import type { RuntimeInfoSource } from '../system-status';
 import { createAdminAuditRouter } from './admin-audit';
 import { createAdminBackupRouter } from './admin-backup';
+import { createAdminInvitesRouter } from './admin-invites';
 import { createAdminStorageRouter } from './admin-storage';
 import { createAdminSystemRouter } from './admin-system';
 
@@ -63,7 +64,6 @@ const ChangePinBody = z.object({
 const CreateUserBody = z.object({
   email: z.string().email(),
   isAdmin: z.boolean().optional(),
-  addToWhitelist: z.boolean().optional(),
 });
 
 const PatchUserBody = z
@@ -79,19 +79,9 @@ const DeleteUserBody = z.object({
   pin: PinInputSchema.optional(),
 });
 
-/** 초대·복구 토큰 재발급 — 있는 계정의 비밀번호를 새로 정할 수 있게 되므로 PIN 확인이 필요하다 */
+/** 비밀번호 설정 토큰 재발급 — 있는 계정의 비밀번호를 새로 정할 수 있게 되므로 PIN 확인이 필요하다 */
 const ReissueBody = z.object({
   pin: PinInputSchema.optional(),
-});
-
-const WhitelistAddBody = z.object({
-  type: z.enum(['email', 'domain']),
-  value: z.string().min(1),
-  enabled: z.boolean().optional(),
-});
-
-const WhitelistPatchBody = z.object({
-  enabled: z.boolean(),
 });
 
 const UuidParam = z.string().uuid();
@@ -122,6 +112,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   router.use(createAdminStorageRouter(services, adminGuard));
   // ── 백업·복원 (admin-backup.ts) ───────────────────────────────
   router.use(createAdminBackupRouter(services, adminGuard));
+  // ── 초대 링크 (admin-invites.ts) ─────────────────────────────
+  router.use(createAdminInvitesRouter(services, adminGuard));
   // ── 감사 로그 (admin-audit.ts) ───────────────────────────────
   router.use(createAdminAuditRouter(services, adminGuard));
 
@@ -138,9 +130,10 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
   });
 
   /**
-   * POST /admin/users — 사용자 생성 + 일회용 초대 토큰 발급
+   * POST /admin/users — 관리자가 직접 사용자 만들기 + 비밀번호 설정 토큰(30분, 한 번) 발급
+   * (받은 사람이 스스로 가입하는 초대 링크는 POST /admin/invite-links)
    *
-   * 응답의 `inviteToken`은 1회만 표시한다.
+   * 응답의 `passwordToken`은 1회만 표시한다.
    * 사용자는 ForgotPasswordView 토큰 경로로 비밀번호를 직접 설정한다.
    */
   router.post('/users', adminGuard, async (req, res) => {
@@ -150,7 +143,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       return;
     }
 
-    const { email, isAdmin = false, addToWhitelist = false } = parsed.data;
+    const { email, isAdmin = false } = parsed.data;
 
     try {
       // 관리자 계정을 만드는 것은 관리자 권한을 주는 것과 같다 → PIN 확인
@@ -161,24 +154,16 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         return;
       }
 
-      const { userId, inviteToken } = await services.userAuth.createUserWithInvite(email, isAdmin);
-
-      if (addToWhitelist) {
-        // 활성 룰이 하나라도 있으면 화이트리스트가 강제 적용되므로,
-        // 새 사용자가 즉시 로그인할 수 있도록 룰을 추가한다.
-        await services.whitelist.addRule({ type: 'email', value: email, enabled: true });
-      }
+      const { userId, passwordToken } = await services.userAuth.createUserWithPasswordToken(email, isAdmin);
       await audit.recordFor(req, {
         action: 'admin.user.create',
         target: `user:${userId} ${email}`,
-        detail: [isAdmin ? '관리자' : '일반 사용자', '초대 토큰 발급(30분)', addToWhitelist ? '화이트리스트에 추가' : null]
-          .filter(Boolean)
-          .join(', '),
+        detail: `${isAdmin ? '관리자' : '일반 사용자'}, 비밀번호 설정 토큰 발급(30분)`,
       });
 
       res.json({
         success: true,
-        data: { userId, email, inviteToken, adminToken: inviteToken, expiresInMinutes: 30 },
+        data: { userId, email, passwordToken, expiresInMinutes: 30 },
       });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -271,8 +256,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     }
   });
 
-  /** POST /admin/users/:id/invite — 초대/복구 토큰 재발급 (PIN 재확인 필수) */
-  router.post('/users/:id/invite', adminGuard, async (req, res) => {
+  /** POST /admin/users/:id/password-token — 비밀번호 설정 토큰 재발급 (PIN 재확인 필수) */
+  router.post('/users/:id/password-token', adminGuard, async (req, res) => {
     const idParse = UuidParam.safeParse(req.params['id']);
     if (!idParse.success) {
       res.status(400).json({ success: false, error: 'Invalid user id' });
@@ -288,7 +273,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       if (!(await pinStepUp(services, req, res))) return;
       const { adminToken } = await services.userAuth.issueRecoveryToken(idParse.data);
       await audit.recordFor(req, { action: 'admin.user.invite', target: await audit.userTarget(idParse.data), detail: '30분 유효' });
-      res.json({ success: true, data: { inviteToken: adminToken, adminToken, expiresInMinutes: 30 } });
+      res.json({ success: true, data: { passwordToken: adminToken, expiresInMinutes: 30 } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }
@@ -377,90 +362,6 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       await audit.recordFor(req, { action: 'admin.user.delete', target: deletedTarget });
       // 알림함·알림 설정도 함께 지운다 (user_id 에 FK 가 없어 저절로 안 지워짐)
       await services.notifications.safe('remove-user', () => services.notifications.removeUser(targetId));
-      res.json({ success: true });
-    } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
-    }
-  });
-
-  // ── Whitelist 관리 ──────────────────────────────────────────
-
-  /** 감사 로그 대상 이름: 'email:a@b.c' (모르면 'rule:<id>') */
-  const whitelistTarget = async (id: string): Promise<string> => {
-    const rule = (await services.whitelist.listRules().catch(() => [])).find((r) => r.id === id);
-    return rule ? `${rule.type}:${rule.value}` : `rule:${id}`;
-  };
-
-  /** GET /admin/whitelist — 룰 목록 */
-  router.get('/whitelist', adminGuard, async (_req, res) => {
-    try {
-      const rules = await services.whitelist.listRules();
-      res.json({ success: true, data: { rules } });
-    } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
-    }
-  });
-
-  /** POST /admin/whitelist — 룰 추가 */
-  router.post('/whitelist', adminGuard, async (req, res) => {
-    const parsed = WhitelistAddBody.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ success: false, error: parsed.error.flatten() });
-      return;
-    }
-    try {
-      const rule = await services.whitelist.addRule({
-        type: parsed.data.type,
-        value: parsed.data.value,
-        enabled: parsed.data.enabled ?? true,
-      });
-      await audit.recordFor(req, {
-        action: 'admin.whitelist.add',
-        target: `${rule.type}:${rule.value}`,
-        detail: rule.enabled ? '켬' : '끔',
-      });
-      res.json({ success: true, data: { rule } });
-    } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
-    }
-  });
-
-  /** PATCH /admin/whitelist/:id — enabled 토글 */
-  router.patch('/whitelist/:id', adminGuard, async (req, res) => {
-    const idParse = UuidParam.safeParse(req.params['id']);
-    if (!idParse.success) {
-      res.status(400).json({ success: false, error: 'Invalid rule id' });
-      return;
-    }
-    const parsed = WhitelistPatchBody.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ success: false, error: parsed.error.flatten() });
-      return;
-    }
-    try {
-      await services.whitelist.setEnabled(idParse.data, parsed.data.enabled);
-      await audit.recordFor(req, {
-        action: 'admin.whitelist.update',
-        target: await whitelistTarget(idParse.data),
-        detail: parsed.data.enabled ? '켬' : '끔',
-      });
-      res.json({ success: true });
-    } catch (err) {
-      res.status(500).json({ success: false, error: (err as Error).message });
-    }
-  });
-
-  /** DELETE /admin/whitelist/:id — 룰 삭제 */
-  router.delete('/whitelist/:id', adminGuard, async (req, res) => {
-    const idParse = UuidParam.safeParse(req.params['id']);
-    if (!idParse.success) {
-      res.status(400).json({ success: false, error: 'Invalid rule id' });
-      return;
-    }
-    try {
-      const target = await whitelistTarget(idParse.data);
-      await services.whitelist.removeRule(idParse.data);
-      await audit.recordFor(req, { action: 'admin.whitelist.remove', target });
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
@@ -591,7 +492,6 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       emailVerificationAvailable: false,
       // 2단계 인증 요구를 켜려면 켜는 관리자 본인이 먼저 TOTP나 패스키를 등록해야 한다
       selfTotpEnabled: await services.userAuth.hasVerifiedTotp(userId),
-      activeWhitelistRules: (await services.whitelist.listRules()).filter((r) => r.enabled).length,
     };
   };
 
@@ -726,7 +626,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
    * POST /admin/partial-reset — 부분 초기화
    *
    * 공유 링크와 공유 링크 열람 기록만 비운다.
-   * 사용자 계정·허용 목록·관리자 PIN·시스템 설정·모듈 데이터(가계부·구독 등)는 유지.
+   * 사용자 계정·초대 링크·관리자 PIN·시스템 설정·모듈 데이터(가계부·구독 등)는 유지.
    * installed.lock은 유지되므로 앱 모드가 그대로 계속된다.
    *
    * 필수: 관리자 + 관리자 PIN

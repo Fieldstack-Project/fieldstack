@@ -178,8 +178,6 @@ describe('단계별 재시도', () => {
     const first = await postComplete(s.url);
     expect(first.events.find((e) => e.status === 'error')?.step).toBe('admin_create');
     expect(await countUsers(h.pg)).toBe(0); // 트랜잭션 되돌림
-    const wl = await h.pg.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM whitelist_rules');
-    expect(wl.rows[0]?.n).toBe(0);
 
     const retry = await postComplete(s.url);
     expect(retry.events.some((e) => e.status === 'error')).toBe(false);

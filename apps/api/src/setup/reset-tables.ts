@@ -35,7 +35,7 @@ export const CORE_TABLES = [
   'totp_credentials',
   'passkeys',
   'sessions',
-  'whitelist_rules',
+  'invite_links',
   'admin_pin',
   'auth_attempts',
   'users',

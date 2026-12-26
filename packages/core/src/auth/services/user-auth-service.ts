@@ -5,7 +5,6 @@ import type { SessionToken } from '../index.js';
 import type { JwtSessionManagerImpl } from './jwt-manager.js';
 import { hashPassword, verifyPassword } from './password.js';
 import type { TotpServiceImpl } from './totp-service.js';
-import type { WhitelistServiceImpl } from './whitelist-service.js';
 
 export type LoginResult =
   | { type: 'session'; tokens: SessionToken; isTempPassword: boolean; isAdmin: boolean }
@@ -33,6 +32,8 @@ export type PasswordRecoveryResult = {
 export interface AdminUserSummary {
   id: string;
   email: string;
+  /** 가입할 때 본인이 적은 이름 (없으면 null) */
+  displayName: string | null;
   isAdmin: boolean;
   isActive: boolean;
   isTempPassword: boolean;
@@ -45,20 +46,28 @@ export interface AdminUserSummary {
   createdAt: string;
 }
 
+/** 본인이 직접 가입하는 계정 (회원가입 또는 초대 링크) */
+export interface NewMember {
+  email: string;
+  displayName: string | null;
+  /** 없으면 비밀번호 없이 (패스키로 가입) */
+  password: string | null;
+  /** 관리자가 이메일을 미리 정한 초대면 true, 그 밖에는 false */
+  emailVerified: boolean;
+  /** 미리 정해 둔 사용자 id (패스키는 만들기 전에 id가 필요하다) */
+  id?: string;
+}
+
 export class UserAuthService {
   public constructor(
     private readonly db: DbProvider,
     private readonly jwtManager: JwtSessionManagerImpl,
-    private readonly whitelist: WhitelistServiceImpl,
     private readonly totpService: TotpServiceImpl,
   ) {}
 
   // ── 로그인 ──────────────────────────────────────────────────────
 
   public async login(email: string, password: string, opts: LoginOptions = {}): Promise<LoginResult> {
-    const allowed = await this.whitelist.isAllowed(email);
-    if (!allowed) throw new Error('Email not allowed');
-
     type UserRow = {
       id: string;
       password_hash: string;
@@ -130,7 +139,7 @@ export class UserAuthService {
 
   /**
    * 패스키 서명을 이미 확인한 사용자에게 세션을 준다 (서명 확인은 부르는 쪽 — apps/api security/passkeys.ts).
-   * 비밀번호 로그인과 같은 문지기를 거친다: 화이트리스트, 꺼진 계정.
+   * 비밀번호 로그인처럼 꺼진 계정은 막는다.
    */
   public async completePasskeyLogin(userId: string): Promise<PasskeyLoginResult> {
     type UserRow = { email: string; is_temp_password: boolean; is_admin: boolean; is_active: boolean };
@@ -139,7 +148,6 @@ export class UserAuthService {
       [userId],
     );
     if (!user) throw new Error('Invalid credentials');
-    if (!(await this.whitelist.isAllowed(user.email))) throw new Error('Email not allowed');
     if (!user.is_active) throw new Error('Account is disabled');
     const tokens = await this.jwtManager.issueTokens({ userId, sessionId: crypto.randomUUID() });
     return { tokens, email: user.email, isTempPassword: user.is_temp_password, isAdmin: user.is_admin };
@@ -165,19 +173,21 @@ export class UserAuthService {
   }
 
   /**
-   * 스스로 가입한 계정 (보안 탭 "회원가입 허용"). 일반 사용자·활성으로 만들고, 메일로 확인하지 않았으므로
-   * 이메일은 "확인 안 됨"(email_verified = FALSE)으로 남긴다. 이메일은 소문자로 저장한다.
+   * 본인이 직접 가입한 계정을 넣을 준비를 한다 (비밀번호 해시 — 느리므로 트랜잭션 밖에서).
+   * 돌려준 함수를 부르면 넣는다: 늘 일반 사용자·활성, 이메일은 소문자. 비밀번호 없이 가입하면
+   * 아무도 모르는 무작위 값의 해시를 넣어 비밀번호 로그인이 되지 않는다.
    */
-  public async createSelfRegisteredUser(email: string, rawPassword: string): Promise<string> {
-    const passwordHash = await hashPassword(rawPassword);
-    type Row = { id: string };
-    const [row] = await this.db.query<Row>(
-      `INSERT INTO users (email, password_hash, is_temp_password, is_admin, is_active, email_verified)
-       VALUES ($1, $2, FALSE, FALSE, TRUE, FALSE)
-       RETURNING id`,
-      [email.trim().toLowerCase(), passwordHash],
-    );
-    return row.id;
+  public async prepareMember(member: NewMember): Promise<(db: DbProvider) => Promise<string>> {
+    const passwordHash = await hashPassword(member.password ?? crypto.randomBytes(32).toString('hex'));
+    const id = member.id ?? crypto.randomUUID();
+    return async (db) => {
+      await db.query(
+        `INSERT INTO users (id, email, display_name, password_hash, is_temp_password, is_admin, is_active, email_verified)
+         VALUES ($1, $2, $3, $4, FALSE, FALSE, TRUE, $5)`,
+        [id, member.email.trim().toLowerCase(), member.displayName, passwordHash, member.emailVerified],
+      );
+      return id;
+    };
   }
 
   /** 대소문자를 무시하고 같은 이메일의 계정이 있는지 (가입 때 중복 확인) */
@@ -268,6 +278,7 @@ export class UserAuthService {
     type Row = {
       id: string;
       email: string;
+      display_name: string | null;
       is_admin: boolean;
       is_active: boolean;
       is_temp_password: boolean;
@@ -277,7 +288,7 @@ export class UserAuthService {
       created_at: string;
     };
     const rows = await this.db.query<Row>(
-      `SELECT u.id, u.email, u.is_admin, u.is_active, u.is_temp_password, u.email_verified,
+      `SELECT u.id, u.email, u.display_name, u.is_admin, u.is_active, u.is_temp_password, u.email_verified,
               (SELECT COUNT(*) FROM totp_credentials t WHERE t.user_id = u.id AND t.verified = TRUE) AS totp_enabled,
               (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkey_count,
               u.created_at
@@ -287,6 +298,7 @@ export class UserAuthService {
     return rows.map((r) => ({
       id: r.id,
       email: r.email,
+      displayName: r.display_name,
       isAdmin: r.is_admin,
       isActive: r.is_active,
       isTempPassword: r.is_temp_password,
@@ -360,19 +372,19 @@ export class UserAuthService {
   }
 
   /**
-   * 신규 사용자 생성 + 일회용 초대 토큰 발급.
+   * 관리자가 직접 사용자 만들기 + 비밀번호 설정 토큰(30분, 한 번) 발급.
    *
-   * SMTP 미연결 단계의 기본 가입 흐름.
+   * 스스로 가입하는 초대 링크(apps/api security/invite-links.ts)와 다르다 — 이쪽은 계정을 먼저 만든다.
    * 비밀번호는 임의 hash로 채워 로그인 차단 → 사용자가 토큰으로 직접 비밀번호 설정.
-   * 반환된 `inviteToken`은 1회만 화면에 표시하며 재호출 시 새 토큰을 발급한다.
+   * 반환된 `passwordToken`은 1회만 화면에 표시하며 재호출 시 새 토큰을 발급한다.
    */
-  public async createUserWithInvite(
+  public async createUserWithPasswordToken(
     email: string,
     isAdmin = false,
-  ): Promise<{ userId: string; inviteToken: string }> {
+  ): Promise<{ userId: string; passwordToken: string }> {
     const placeholderPassword = crypto.randomBytes(32).toString('hex');
     const userId = await this.createUser(email, placeholderPassword, true, isAdmin);
     const { adminToken } = await this.issueRecoveryToken(userId);
-    return { userId, inviteToken: adminToken };
+    return { userId, passwordToken: adminToken };
   }
 }

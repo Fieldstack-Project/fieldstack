@@ -162,7 +162,7 @@ export interface PasswordValidationResult {
 }
 
 /**
- * 비밀번호 규칙 검사. 서버는 비밀번호를 정하는 모든 곳(설치 마법사 관리자, 초대로 가입·복구 토큰으로
+ * 비밀번호 규칙 검사. 서버는 비밀번호를 정하는 모든 곳(설치 마법사 관리자, 초대 링크로 가입·복구 토큰으로
  * 새 비밀번호, 비밀번호 변경)에서 이 함수로 검사하고, 화면은 같은 함수로 미리 보여 준다.
  */
 export function validatePassword(value: string): PasswordValidationResult {

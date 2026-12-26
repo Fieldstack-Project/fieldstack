@@ -77,10 +77,10 @@ async function pinGrant(token: string, pin = ADMIN.pin): Promise<string> {
 }
 
 async function createMember(adminToken: string): Promise<string> {
-  const created = await sendJson(s.url, 'POST', '/admin/users', { email: MEMBER.email, addToWhitelist: true }, { token: adminToken });
+  const created = await sendJson(s.url, 'POST', '/admin/users', { email: MEMBER.email }, { token: adminToken });
   expect(created.status).toBe(200);
-  const { userId, inviteToken } = created.body.data as { userId: string; inviteToken: string };
-  expect((await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token: inviteToken, newPassword: MEMBER.password })).status).toBe(200);
+  const { userId, passwordToken } = created.body.data as { userId: string; passwordToken: string };
+  expect((await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token: passwordToken, newPassword: MEMBER.password })).status).toBe(200);
   return userId;
 }
 
@@ -106,7 +106,7 @@ describe('관리자 PIN — 들어갈 때는 묻지 않고 중요한 동작에�
     expect(status0.body.data).toMatchObject({ pinSet: true, verified: false, ttlSeconds: 300 });
 
     // 중요한 동작: PIN 없으면 403 + 화면이 PIN 창을 띄우는 표시
-    const noPin = await send('POST', `/admin/users/${userId}/invite`, adminToken, {});
+    const noPin = await send('POST', `/admin/users/${userId}/password-token`, adminToken, {});
     expect(noPin.status).toBe(403);
     expect(noPin.body).toMatchObject({ code: 'PIN_REQUIRED', pinSet: true });
     expect(noPin.headers.get('x-admin-pin')).toBe('required');
@@ -118,37 +118,37 @@ describe('관리자 PIN — 들어갈 때는 묻지 않고 중요한 동작에�
 
     // 맞히면 증표 → 5분 동안 같은 세션의 중요한 동작은 다시 묻지 않음
     const grant = await pinGrant(adminToken);
-    const ok1 = await send('POST', `/admin/users/${userId}/invite`, adminToken, {}, grant);
+    const ok1 = await send('POST', `/admin/users/${userId}/password-token`, adminToken, {}, grant);
     expect(ok1.status).toBe(200);
     expect(Number(ok1.headers.get('x-admin-pin-expires'))).toBeGreaterThan(Date.now());
-    expect((await send('POST', `/admin/users/${userId}/invite`, adminToken, {}, grant)).status).toBe(200);
+    expect((await send('POST', `/admin/users/${userId}/password-token`, adminToken, {}, grant)).status).toBe(200);
     const status1 = await send('GET', '/admin/pin/status', adminToken, undefined, grant);
     expect(status1.body.data).toMatchObject({ verified: true });
 
     // 같은 관리자의 다른 로그인(다른 기기)에서는 이 증표를 쓸 수 없다
     const other = await loginSession(ADMIN.email, ADMIN.password);
-    expect((await send('POST', `/admin/users/${userId}/invite`, other.accessToken, {}, grant)).status).toBe(403);
+    expect((await send('POST', `/admin/users/${userId}/password-token`, other.accessToken, {}, grant)).status).toBe(403);
     // 가짜 증표
-    expect((await send('POST', `/admin/users/${userId}/invite`, adminToken, {}, 'not-a-real-token')).status).toBe(403);
+    expect((await send('POST', `/admin/users/${userId}/password-token`, adminToken, {}, 'not-a-real-token')).status).toBe(403);
 
     // 본문 PIN(예전 화면·F4 방식)도 통하고, 그때도 증표를 헤더로 준다
-    const viaBody = await send('POST', `/admin/users/${userId}/invite`, other.accessToken, { pin: ADMIN.pin });
+    const viaBody = await send('POST', `/admin/users/${userId}/password-token`, other.accessToken, { pin: ADMIN.pin });
     expect(viaBody.status).toBe(200);
     const bodyGrant = viaBody.headers.get('x-admin-pin-token');
     expect(bodyGrant).toBeTruthy();
-    expect((await send('POST', `/admin/users/${userId}/invite`, other.accessToken, {}, bodyGrant!)).status).toBe(200);
+    expect((await send('POST', `/admin/users/${userId}/password-token`, other.accessToken, {}, bodyGrant!)).status).toBe(200);
 
     // 로그아웃하면 그 세션의 증표도 끝 (다시 로그인한 세션에 옛 증표는 안 통함)
     expect((await sendJson(s.url, 'POST', '/auth/logout', {}, { token: adminToken })).status).toBe(200);
     expect(s.runtime.appServices!.pinGrants.check(grant, (await h.pg.query<{ id: string }>('SELECT id FROM users WHERE email = $1', [ADMIN.email])).rows[0]!.id, 'x')).toBeNull();
     const again = await loginSession(ADMIN.email, ADMIN.password);
-    expect((await send('POST', `/admin/users/${userId}/invite`, again.accessToken, {}, grant)).status).toBe(403);
+    expect((await send('POST', `/admin/users/${userId}/password-token`, again.accessToken, {}, grant)).status).toBe(403);
 
     // PIN을 바꾸면 다른 세션의 증표는 모두 끝나고, 바꾼 세션은 새 증표를 받는다
     const change = await send('POST', '/admin/change-pin', again.accessToken, { currentPin: ADMIN.pin, newPin: '9012' });
     expect(change.status).toBe(200);
-    expect((await send('POST', `/admin/users/${userId}/invite`, other.accessToken, {}, bodyGrant!)).status).toBe(403);
-    expect((await send('POST', `/admin/users/${userId}/invite`, again.accessToken, {}, change.headers.get('x-admin-pin-token')!)).status).toBe(200);
+    expect((await send('POST', `/admin/users/${userId}/password-token`, other.accessToken, {}, bodyGrant!)).status).toBe(403);
+    expect((await send('POST', `/admin/users/${userId}/password-token`, again.accessToken, {}, change.headers.get('x-admin-pin-token')!)).status).toBe(200);
 
     // 일반 사용자는 PIN이 맞아도 관리자 동작 불가
     const member = await loginSession(MEMBER.email, MEMBER.password);
@@ -166,13 +166,13 @@ describe('관리자 PIN — 들어갈 때는 묻지 않고 중요한 동작에�
     s.runtime.appServices!.integrations.register({ id: 'keyed', name: '시험용 키 API', description: '시험', usedBy: '시험', keyMode: 'required' });
     const cases: [string, string, unknown][] = [
       ['POST', '/auth/password/recovery/issue', { userId }],
-      ['POST', `/admin/users/${userId}/invite`, undefined], // 본문 없이도 (웹은 본문 없이 보냄)
+      ['POST', `/admin/users/${userId}/password-token`, undefined], // 본문 없이도 (웹은 본문 없이 보냄)
       ['PATCH', `/admin/users/${userId}`, { isAdmin: true }],
       ['DELETE', `/admin/users/${userId}`, undefined],
       ['POST', '/admin/users', { email: 'new-admin@example.test', isAdmin: true }],
       ['POST', '/admin/partial-reset', undefined],
       ['POST', '/admin/factory-reset', {}],
-      ['PUT', '/admin/security', { registration: 'open' }],
+      ['PUT', '/admin/security', { registration: true }],
       ['PUT', '/admin/tunnel/config', { mode: 'named', token: 'fake-tunnel-token' }],
       ['POST', '/admin/tunnel/start', {}],
       ['PUT', '/admin/integrations/keyed/key', { key: 'fake-key-123' }],
@@ -245,7 +245,7 @@ describe('보안 탭 — 로그인 방법·회원가입 허용·2단계 인증 �
     const adminToken = await install();
     const sec = await getJson(s.url, '/admin/security', adminToken);
     expect(sec.body.data).toMatchObject({
-      policy: { passwordLogin: true, registration: 'off', requireMfa: false },
+      policy: { passwordLogin: true, registration: false, requireMfa: false },
       methods: [
         { id: 'password', enabled: true, usable: true },
         { id: 'passkey', enabled: false, usable: false },
@@ -265,17 +265,17 @@ describe('보안 탭 — 로그인 방법·회원가입 허용·2단계 인증 �
     expect(mfa.body).toMatchObject({ code: 'MFA_SELF_REQUIRED' });
 
     expect((await send('PUT', '/admin/security', adminToken, { registration: 'nope' }, grant)).status).toBe(400);
-    const saved = await send('PUT', '/admin/security', adminToken, { registration: 'whitelist' }, grant);
+    const saved = await send('PUT', '/admin/security', adminToken, { registration: true }, grant);
     expect(saved.status).toBe(200);
-    expect(saved.body['data']).toMatchObject({ policy: { registration: 'whitelist' } });
+    expect(saved.body['data']).toMatchObject({ policy: { registration: true } });
     // 로그인 화면이 보는 값 (로그인 전)
     const methods = await getJson(s.url, '/auth/methods');
-    expect(methods.body.data).toMatchObject({ passwordLogin: true, passkeyLogin: false, registration: 'whitelist', emailVerification: false });
+    expect(methods.body.data).toMatchObject({ passwordLogin: true, passkeyLogin: false, registration: true, emailVerification: false });
 
     const audit = await getJson(s.url, '/admin/audit?action=admin.security.update', adminToken);
     const items = (audit.body.data as { items: { detail: string }[] }).items;
     expect(items).toHaveLength(1);
-    expect(items[0]!.detail).toBe('회원가입 끔(초대 링크만) → 화이트리스트만');
+    expect(items[0]!.detail).toBe('회원가입 켬');
   }, 60_000);
 
   it('2단계 인증 요구: 켠 뒤 TOTP가 없는 사용자는 등록·로그아웃만, 등록하면 바로 풀린다', async () => {
@@ -318,18 +318,12 @@ describe('보안 탭 — 로그인 방법·회원가입 허용·2단계 인증 �
 describe('회원가입 (스스로 가입)', () => {
   const NEWBIE = { email: 'Newbie@Example.test', password: 'Newbie-Pass-2026!' };
 
-  it('끔이면 거절, 화이트리스트 모드는 규칙에 맞는 이메일만, 누구나 모드, 중복·약한 비밀번호 거절, 감사 로그', async () => {
+  it('끔이면 거절, 켜면 누구나, 중복·약한 비밀번호 거절, 감사 로그', async () => {
     const adminToken = await install();
     expect((await sendJson(s.url, 'POST', '/auth/register', NEWBIE)).body).toMatchObject({ code: 'REGISTRATION_DISABLED' });
 
     const grant = await pinGrant(adminToken);
-    expect((await send('PUT', '/admin/security', adminToken, { registration: 'whitelist' }, grant)).status).toBe(200);
-    // 설치가 관리자 이메일만 화이트리스트에 넣었으므로 거절
-    const notAllowed = await sendJson(s.url, 'POST', '/auth/register', NEWBIE);
-    expect(notAllowed.status).toBe(403);
-    expect(notAllowed.body).toMatchObject({ code: 'REGISTRATION_NOT_ALLOWED' });
-    // 도메인 규칙을 넣으면 가입
-    expect((await sendJson(s.url, 'POST', '/admin/whitelist', { type: 'domain', value: 'example.test' }, { token: adminToken })).status).toBe(200);
+    expect((await send('PUT', '/admin/security', adminToken, { registration: true }, grant)).status).toBe(200);
     const weak = await sendJson(s.url, 'POST', '/auth/register', { email: NEWBIE.email, password: 'short' });
     expect(weak.status).toBe(400);
     const ok = await sendJson(s.url, 'POST', '/auth/register', NEWBIE);
@@ -352,28 +346,24 @@ describe('회원가입 (스스로 가입)', () => {
     expect(users.users.find((u) => u.email === 'newbie@example.test')?.emailVerified).toBe(false);
     expect(users.users.find((u) => u.email === ADMIN.email)?.emailVerified).toBe(true);
 
-    // 누구나: 켜진 화이트리스트 규칙이 있으면 로그인할 수 없는 이메일은 만들지 않음 → 규칙을 끄면 누구나
-    expect((await send('PUT', '/admin/security', adminToken, { registration: 'open' }, grant)).status).toBe(200);
-    expect((await sendJson(s.url, 'POST', '/auth/register', { email: 'someone@other.test', password: NEWBIE.password })).status).toBe(403);
-    await h.pg.query('UPDATE whitelist_rules SET enabled = FALSE');
     expect((await sendJson(s.url, 'POST', '/auth/register', { email: 'someone@other.test', password: NEWBIE.password })).status).toBe(201);
 
     const audit = await getJson(s.url, '/admin/audit?action=auth.register&pageSize=50', adminToken);
     const items = (audit.body.data as { items: { result: string; actorEmail: string; detail: string }[] }).items;
-    expect(items.map((i) => i.result)).toEqual(['success', 'failure', 'failure', 'success', 'failure']);
-    expect(items[3]).toMatchObject({ actorEmail: 'newbie@example.test', detail: '화이트리스트만 — 메일 확인 없이 가입 (이메일 확인 안 됨)' });
+    expect(items.map((i) => i.result)).toEqual(['success', 'failure', 'success']);
+    expect(items[2]).toMatchObject({ actorEmail: 'newbie@example.test', detail: '메일 확인 없이 가입 (이메일 확인 안 됨)' });
     const dump = JSON.stringify((await h.pg.query('SELECT * FROM audit_log')).rows);
     expect(dump).not.toContain(NEWBIE.password);
   }, 60_000);
 
   it('가입도 시도 제한을 받는다 (거절 5번이면 잠김)', async () => {
     const adminToken = await install();
-    expect((await send('PUT', '/admin/security', adminToken, { registration: 'whitelist', pin: ADMIN.pin })).status).toBe(200);
+    expect((await send('PUT', '/admin/security', adminToken, { registration: true, pin: ADMIN.pin })).status).toBe(200);
     const statuses: number[] = [];
     for (let i = 0; i < 6; i++) {
-      statuses.push((await sendJson(s.url, 'POST', '/auth/register', { email: `x${i}@nope.test`, password: NEWBIE.password })).status);
+      statuses.push((await sendJson(s.url, 'POST', '/auth/register', { email: ADMIN.email, password: NEWBIE.password })).status);
     }
-    expect(statuses).toEqual([403, 403, 403, 403, 429, 429]);
+    expect(statuses).toEqual([409, 409, 409, 409, 429, 429]);
   }, 60_000);
 });
 
@@ -426,8 +416,7 @@ describe('SQLite·실제 PostgreSQL에서도 같은 흐름 (F5)', () => {
         const adminToken = (await loginSession(ADMIN.email, ADMIN.password)).accessToken;
 
         const grant = await pinGrant(adminToken);
-        expect((await send('PUT', '/admin/security', adminToken, { registration: 'open' }, grant)).status).toBe(200);
-        await s.runtime.appServices!.db.query('UPDATE whitelist_rules SET enabled = FALSE');
+        expect((await send('PUT', '/admin/security', adminToken, { registration: true }, grant)).status).toBe(200);
         const reg = await sendJson(s.url, 'POST', '/auth/register', { email: 'lite@example.test', password: 'Lite-Pass-2026!x' });
         expect(reg.status, JSON.stringify(reg.body)).toBe(201);
         expect((await sendJson(s.url, 'POST', '/auth/register', { email: 'LITE@example.test', password: 'Lite-Pass-2026!x' })).status).toBe(409);
@@ -442,7 +431,7 @@ describe('SQLite·실제 PostgreSQL에서도 같은 흐름 (F5)', () => {
         ]);
         expect((await send('PUT', '/admin/security', adminToken, { requireMfa: true }, grant)).status).toBe(200);
         expect((await getJson(s.url, '/admin/security', adminToken)).body.data).toMatchObject({
-          policy: { passwordLogin: true, registration: 'open', requireMfa: true },
+          policy: { passwordLogin: true, registration: true, requireMfa: true },
         });
         const lite = await loginSession('lite@example.test', 'Lite-Pass-2026!x');
         expect(lite.body['mfaSetupRequired']).toBe(true);

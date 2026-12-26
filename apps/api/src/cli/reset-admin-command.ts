@@ -61,13 +61,13 @@ export async function runResetAdminCommand(o: ResetAdminCliOptions): Promise<num
     }
     console.log(r.auditRecorded ? '  감사 로그에 남겼습니다 (account.reset.local).' : '  주의: 감사 로그 표가 아직 없어 남기지 못했습니다 (새 버전 서버를 한 번 켜면 생김).');
     console.log('');
-    console.log(`비밀번호 복구 토큰 (${r.expiresInMinutes}분 동안 한 번만 쓸 수 있음 · 다시 보여 주지 않음 · 다른 곳에 저장하지 마세요):`);
+    console.log(`비밀번호 설정 토큰 (${r.expiresInMinutes}분 동안 한 번만 쓸 수 있음 · 다시 보여 주지 않음 · 다른 곳에 저장하지 마세요):`);
     console.log('');
     console.log(`  ${r.token}`);
     console.log('');
     console.log('다음 순서:');
     console.log(`  1) 서버를 켜고 로그인 화면에서 "비밀번호를 잊으셨나요?"를 누릅니다 (예: http://${host}:${settings.port.value}/#forgot-password)`);
-    console.log('  2) 위 토큰과 새 비밀번호를 넣습니다. 지금 비밀번호는 토큰을 쓸 때까지 그대로입니다.');
+    console.log('  2) "비밀번호 설정 토큰 사용"을 고르고 위 토큰과 새 비밀번호를 넣습니다. 지금 비밀번호는 토큰을 쓸 때까지 그대로입니다.');
     if (r.pinCleared) console.log('  3) 새 비밀번호로 로그인 → 관리자 화면에서 중요한 동작을 하면 "새 PIN 정하기" 창이 뜹니다.');
     return 0;
   } catch (err) {

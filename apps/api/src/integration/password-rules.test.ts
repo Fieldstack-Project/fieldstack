@@ -47,10 +47,10 @@ async function install(): Promise<string> {
   return (await login(s.url, ADMIN.email, ADMIN.password))!;
 }
 
-async function createInvite(adminToken: string): Promise<{ userId: string; inviteToken: string }> {
-  const created = await sendJson(s.url, 'POST', '/admin/users', { email: USER_EMAIL, addToWhitelist: true }, { token: adminToken });
+async function createPasswordToken(adminToken: string): Promise<{ userId: string; passwordToken: string }> {
+  const created = await sendJson(s.url, 'POST', '/admin/users', { email: USER_EMAIL }, { token: adminToken });
   expect(created.status).toBe(200);
-  return created.body.data as { userId: string; inviteToken: string };
+  return created.body.data as { userId: string; passwordToken: string };
 }
 
 describe('비밀번호 규칙 — 서버 경로마다', () => {
@@ -75,17 +75,17 @@ describe('비밀번호 규칙 — 서버 경로마다', () => {
     expect(s.runtime.currentMode).toBe('ready');
   }, 60_000);
 
-  it('초대로 가입·복구 토큰으로 새 비밀번호: 거절해도 토큰은 쓰이지 않아 다시 쓸 수 있다', async () => {
+  it('비밀번호 설정·복구 토큰으로 새 비밀번호: 거절해도 토큰은 쓰이지 않아 다시 쓸 수 있다', async () => {
     const adminToken = await install();
-    const { userId, inviteToken } = await createInvite(adminToken);
+    const { userId, passwordToken } = await createPasswordToken(adminToken);
     const confirm = (token: string, newPassword: string) =>
       sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token, newPassword });
 
-    expectWeak(await confirm(inviteToken, 'short'), 'tooShort', 'noUpper', 'noDigit', 'noSpecial');
-    expectWeak(await confirm(inviteToken, 'aaaaaaaaaaaa'), 'repetitive');
-    expectWeak(await confirm(inviteToken, 'Qwerty@12345'), 'common');
-    expectWeak(await confirm(inviteToken, 'Aa1!' + 'x'.repeat(125)), 'tooLong'); // 129자
-    expect((await confirm(inviteToken, GOOD)).status).toBe(200); // 같은 초대 토큰이 아직 살아 있음
+    expectWeak(await confirm(passwordToken, 'short'), 'tooShort', 'noUpper', 'noDigit', 'noSpecial');
+    expectWeak(await confirm(passwordToken, 'aaaaaaaaaaaa'), 'repetitive');
+    expectWeak(await confirm(passwordToken, 'Qwerty@12345'), 'common');
+    expectWeak(await confirm(passwordToken, 'Aa1!' + 'x'.repeat(125)), 'tooLong'); // 129자
+    expect((await confirm(passwordToken, GOOD)).status).toBe(200); // 같은 토큰이 아직 살아 있음
     expect(await login(s.url, USER_EMAIL, GOOD)).not.toBeNull();
 
     // 복구 토큰도 같은 경로
@@ -98,8 +98,8 @@ describe('비밀번호 규칙 — 서버 경로마다', () => {
 
   it('비밀번호 변경: 거절하면 바꾸지 않고 지금 비밀번호 시도 횟수도 쓰지 않는다, 128자는 통과', async () => {
     const adminToken = await install();
-    const { inviteToken } = await createInvite(adminToken);
-    expect((await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token: inviteToken, newPassword: GOOD })).status).toBe(200);
+    const { passwordToken } = await createPasswordToken(adminToken);
+    expect((await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token: passwordToken, newPassword: GOOD })).status).toBe(200);
     const token = (await login(s.url, USER_EMAIL, GOOD))!;
     const change = (currentPassword: string, newPassword: string) =>
       sendJson(s.url, 'POST', '/auth/password/change', { currentPassword, newPassword, logoutOtherSessions: false }, { token });
@@ -119,7 +119,6 @@ describe('비밀번호 규칙 — 서버 경로마다', () => {
     const adminToken = await install();
     // 예전 규칙(8자 이상) 때 만든 계정처럼 서비스로 직접 만든다
     await s.runtime.appServices!.userAuth.createUser('legacy@example.test', 'oldpass8', false, false);
-    await s.runtime.appServices!.whitelist.addRule({ type: 'email', value: 'legacy@example.test', enabled: true });
     const legacyToken = await login(s.url, 'legacy@example.test', 'oldpass8');
     expect(legacyToken).not.toBeNull();
     expect((await getJson(s.url, '/core/users/me/settings', legacyToken!)).status).toBe(200);

@@ -28,7 +28,7 @@ import {
 //
 // 다시 시도해도 안전하게:
 //   - 마이그레이션은 파일마다 트랜잭션이고 적용 기록을 남기므로 다시 돌려도 이어서 적용된다.
-//   - 관리자 만들기는 한 트랜잭션(계정·화이트리스트·PIN·설치 ID)이라 중간에 끊기면 아무것도 남지 않는다.
+//   - 관리자 만들기는 한 트랜잭션(계정·PIN·설치 ID)이라 중간에 끊기면 아무것도 남지 않는다.
 //     트랜잭션이 끝난 뒤(설정 저장 전)에 끊겼다면, 다시 시도할 때 DB의 설치 ID가 이번 시도의 ID와 같으므로
 //     "이번 설치가 만든 관리자"로 보고 새 입력값으로 바꿔 만든다. ID가 다르면 기존 데이터로 보고 막는다.
 //   - 설정 파일·설치 표시는 임시 파일에 쓴 뒤 이름을 바꾸므로 반쯤 쓴 파일이 남지 않는다.
@@ -408,7 +408,7 @@ export class Installer {
 }
 
 /**
- * 첫 관리자 만들기 — 계정·화이트리스트·PIN·설치 ID를 한 트랜잭션으로.
+ * 첫 관리자 만들기 — 계정·PIN·설치 ID를 한 트랜잭션으로.
  * 트랜잭션 안에서 계정 수를 다시 세서, 그사이 다른 설치가 관리자를 만들었으면 멈춘다.
  */
 async function createFirstAdmin(
@@ -416,7 +416,7 @@ async function createFirstAdmin(
   admin: InstallInput['admin'],
   attemptId: string,
 ): Promise<void> {
-  const { UserAuthService, JwtSessionManagerImpl, WhitelistServiceImpl, TotpServiceImpl, AdminPinServiceImpl } =
+  const { UserAuthService, JwtSessionManagerImpl, TotpServiceImpl, AdminPinServiceImpl } =
     await import('@fieldstack/core');
 
   await db.transaction(async (tx) => {
@@ -437,21 +437,17 @@ async function createFirstAdmin(
     }
     if (assessment.ownAttempt) {
       // 이번 설치 시도가 앞서 만든 관리자 (앱은 아직 한 번도 열리지 않았음) → 새 입력으로 다시 만든다
-      await tx.query('DELETE FROM whitelist_rules');
       await tx.query('DELETE FROM admin_pin');
       await tx.query('DELETE FROM users');
     }
 
     // JWT는 여기서 발급하지 않으므로 임시 값 (UserAuthService 생성에만 필요)
     const jwtManager = new JwtSessionManagerImpl(tx, 'setup-temp', 'setup-temp-refresh');
-    const whitelist = new WhitelistServiceImpl(tx);
     const totp = new TotpServiceImpl(tx, 'Fieldstack');
-    const userAuth = new UserAuthService(tx, jwtManager, whitelist, totp);
+    const userAuth = new UserAuthService(tx, jwtManager, totp);
     const adminPin = new AdminPinServiceImpl(tx);
 
     await userAuth.createUser(admin.email, admin.password, false, true);
-    // 관리자 이메일을 화이트리스트에 추가 (룰이 1개라도 있으면 검사함)
-    await whitelist.addRule({ type: 'email', value: admin.email, enabled: true });
     await adminPin.setPin(admin.pin);
     await tx.query(
       `INSERT INTO system_settings (key, value) VALUES ('install_id', $1)
