@@ -533,6 +533,13 @@
       "issuerHelp": "The address your provider's settings call Issuer.",
       "discoveryUrl": "Discovery URL (optional)",
       "discoveryUrlHelp": "If empty, /.well-known/openid-configuration is added to the issuer URL.",
+      "privateHttp": "Allow http providers on the local network",
+      "privateHttpDesc": "Also use http for providers at local addresses, such as private IPs or .lan and .local names. Public addresses still need https (off by default).",
+      "privateHttpWarning": "Other devices on the same network could intercept or change sign-in responses. Turn this on only on a network you trust, such as your home or office.",
+      "privateHttpCancel": "Cancel",
+      "privateHttpConfirm": "Turn on",
+      "privateHttpBlocked": "The provider uses an http address on the local network, but \"Allow http providers on the local network\" is off, so the sign-in page doesn't show the single sign-on button. Turn it on or switch the provider to https.",
+      "privateHttpLockout": "Single sign-on is the only sign-in method and its provider uses http on the local network, so this can't be turned off. Turn password sign-in on first.",
       "clientId": "Client ID",
       "clientIdHelp": "You get this when you register this app with your provider.",
       "clientSecret": "Client secret",
@@ -554,7 +561,8 @@
       "issue": {
         "required": "Enter a value.",
         "invalid": "This value isn't valid.",
-        "insecure": "Must be an https address (http only for localhost on this server).",
+        "insecure": "Public addresses must use https. http works only for localhost on this server, or for local-network addresses when allowed.",
+        "private_http": "This is an http address on your local network. To use it, turn on \"Allow http providers on the local network\".",
         "not_discovery": "The address must contain /.well-known/."
       },
       "invalid": "Check the single sign-on provider settings.",
@@ -562,7 +570,9 @@
         "unreachable": "Not saved: could not reach the provider. Check the address and the server's internet connection.",
         "not_found": "Not saved: there are no provider settings (discovery) at that address. Check the issuer URL or discovery URL.",
         "not_oidc": "Not saved: the response at that address isn't an OIDC configuration.",
-        "issuer_mismatch": "Not saved: the provider's issuer ({{found}}) differs from what you entered. Change the issuer URL to that value."
+        "issuer_mismatch": "Not saved: the provider's issuer ({{found}}) differs from what you entered. Change the issuer URL to that value.",
+        "insecure_endpoint": "Not saved: an address given by the provider ({{found}}) isn't https. If it is on your local network, turn on \"Allow http providers on the local network\".",
+        "public_address": "Not saved: the name in {{found}} resolves to a public IP address. Use https for the provider, or enter its private IP address instead of a name."
       },
       "providerLockout": "Single sign-on is the only sign-in method, so its provider settings can't be changed. Turn password sign-in on first, have an admin sign in once with the new settings, then turn it off again.",
       "siteLockout": "Single sign-on is the only sign-in method, and this change would stop it from working at the address you have open. Add this address to the allowed origins or turn password sign-in on first."

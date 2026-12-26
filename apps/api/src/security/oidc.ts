@@ -8,6 +8,7 @@ import type { ClientAuth, Configuration } from 'openid-client' with { 'resolutio
 import type { SecretBox } from '../integrations/secret-box';
 import { log } from '../middleware/logger';
 import type { AuthPolicy } from './auth-policy';
+import { assertAllowed, findAddressError, oidcFetch } from './oidc-fetch';
 
 // ── 싱글 사인온 공급자·연결 (OIDC, 5부 F5 ③, 결정 #28) ─────────────────────
 //
@@ -16,13 +17,16 @@ import type { AuthPolicy } from './auth-policy';
 //
 //   - 공급자는 하나. 키(클라이언트 ID·시크릿)는 관리자가 자기 공급자에서 발급해 넣는다 (결정 #26과 같음).
 //   - 시크릿은 SecretBox 암호문으로만 저장하고 어떤 API도 돌려주지 않는다.
-//   - 발급자·모든 끝점은 https. 이 컴퓨터(localhost·127.0.0.1)의 공급자만 http를 받는다 (시험용).
+//   - 발급자·모든 끝점은 https. http는 이 컴퓨터(localhost·127.0.0.1)와, 관리자가 "내부망 http 공급자 허용"을 켰을 때의
+//     내부망 주소만 받는다 (oidc-fetch.ts). 허용을 끄면 그런 공급자는 설정이 없는 것으로 본다 (단추 숨김·잠김 방지에서 안 셈).
 //   - 사람은 (issuer, sub)로만 찾는다. 이메일은 처음 연결할 때만 본다.
 //   - "확인된 설정": 지금 설정으로 공급자에서 토큰을 실제로 받아 본 적이 있는지 지문으로 적어 둔다.
 //     설정을 바꾸면 지문이 달라져, 한 번 성공하기 전에는 잠김 방지가 싱글 사인온을 쓸 수 있는 방법으로 세지 않는다.
 
 const SECRET_KEY = 'auth.oidc_client_secret';
 const PROVEN_KEY = 'auth.oidc_proven';
+/** 저장한 공급자가 내부망 http를 쓰면 그 설정의 지문 (발급자는 https인데 끝점만 http인 경우도 알 수 있게) */
+const PRIVATE_HTTP_KEY = 'auth.oidc_private_http';
 const HTTP_TIMEOUT_SECONDS = 10;
 /** Discovery 결과를 다시 쓰는 시간 (공급자가 끝점을 바꾸면 이 안에 따라감) */
 const CLIENT_CACHE_MS = 60 * 60_000;
@@ -53,12 +57,20 @@ interface Provider {
   discoveryUrl: string;
   clientId: string;
   clientSecret: string;
+  allowPrivateHttp: boolean;
 }
 
-export type DiscoveryFailure = 'unreachable' | 'not_found' | 'not_oidc' | 'issuer_mismatch';
+/** insecure_endpoint: 끝점이 허용되지 않은 http · public_address: 내부 이름이 공인 IP로 풀림 */
+export type DiscoveryFailure =
+  | 'unreachable'
+  | 'not_found'
+  | 'not_oidc'
+  | 'issuer_mismatch'
+  | 'insecure_endpoint'
+  | 'public_address';
 export type ProviderCheck =
-  | { ok: true; issuer: string }
-  /** found: 공급자가 알려 준 발급자 (issuer_mismatch일 때) */
+  | { ok: true; issuer: string; privateHttp: boolean }
+  /** found: 공급자가 알려 준 발급자(issuer_mismatch)나 막힌 주소(insecure_endpoint·public_address) */
   | { ok: false; reason: DiscoveryFailure; found?: string };
 
 class DiscoveryError extends Error {
@@ -83,9 +95,15 @@ export function oidcErrorSummary(err: unknown): Record<string, unknown> {
   };
 }
 
-async function discover(p: Provider): Promise<Configuration> {
+function refused(err: unknown): DiscoveryError | null {
+  const found = findAddressError(err);
+  return found && new DiscoveryError(found.refusal === 'insecure' ? 'insecure_endpoint' : found.refusal, found.address);
+}
+
+/** privateHttp: 발급자·Discovery·끝점 가운데 내부망 http가 있는지 */
+async function discover(p: Provider): Promise<{ config: Configuration; privateHttp: boolean }> {
   const client = await import('openid-client');
-  const { sameIssuer } = await import('@fieldstack/core');
+  const { needsPrivateHttp, sameIssuer } = await import('@fieldstack/core');
   const url = p.discoveryUrl || `${p.issuer.replace(/\/+$/, '')}${WELL_KNOWN}openid-configuration`;
   // 시크릿은 본문(post)으로 보낸다. Basic은 "-"·"." 같은 글자를 %로 바꿔 넣는데 그것을 풀지 않는 공급자가 있어서다.
   // 공급자가 post를 받는다고 알리지 않으면 표준 기본값인 Basic으로 보낸다
@@ -101,11 +119,15 @@ async function discover(p: Provider): Promise<Configuration> {
       execute: [
         // 토큰 끝점에서 바로 받은 id_token도 공개키로 서명을 확인한다 (기본은 TLS만 믿고 건너뜀)
         client.enableNonRepudiationChecks,
-        ...(new URL(p.issuer).protocol === 'http:' ? [client.allowInsecureRequests] : []),
+        // 라이브러리의 "https만"은 켜고 끄기뿐이라 풀고, 어느 http를 받을지는 oidcFetch·assertAllowed가 요청마다 정한다
+        client.allowInsecureRequests,
       ],
+      [client.customFetch]: oidcFetch(p.allowPrivateHttp),
     });
   } catch (err) {
     log.warn('auth', 'OIDC discovery failed', oidcErrorSummary(err));
+    const address = refused(err);
+    if (address) throw address;
     const code = (err as { code?: string }).code;
     if (code === 'OAUTH_RESPONSE_IS_NOT_CONFORM') throw new DiscoveryError('not_found');
     const malformed = ['OAUTH_RESPONSE_IS_NOT_JSON', 'OAUTH_PARSE_ERROR', 'OAUTH_INVALID_RESPONSE'];
@@ -115,7 +137,18 @@ async function discover(p: Provider): Promise<Configuration> {
   // Discovery 주소로 받은 값이라 라이브러리가 발급자를 비교하지 않는다 → 관리자가 적은 발급자와 직접 비교
   if (!sameIssuer(meta.issuer, p.issuer)) throw new DiscoveryError('issuer_mismatch', meta.issuer);
   if (!meta.authorization_endpoint || !meta.token_endpoint || !meta.jwks_uri) throw new DiscoveryError('not_oidc');
-  return config;
+  const endpoints = [meta.authorization_endpoint, meta.token_endpoint, meta.jwks_uri];
+  if (meta.userinfo_endpoint) endpoints.push(meta.userinfo_endpoint);
+  for (const endpoint of endpoints) {
+    if (!URL.canParse(endpoint)) throw new DiscoveryError('not_oidc');
+    try {
+      await assertAllowed(endpoint, p.allowPrivateHttp);
+    } catch (err) {
+      log.warn('auth', 'OIDC endpoint refused', oidcErrorSummary(err));
+      throw refused(err) ?? new DiscoveryError('unreachable');
+    }
+  }
+  return { config, privateHttp: [p.issuer, url, ...endpoints].some(needsPrivateHttp) };
 }
 
 type IdentityRow = {
@@ -146,7 +179,7 @@ export interface OidcServiceOptions {
 }
 
 export class OidcService {
-  private cached: { fingerprint: string; config: Configuration; at: number } | null = null;
+  private cached: { key: string; config: Configuration; at: number } | null = null;
 
   public constructor(
     private readonly db: DbProvider,
@@ -165,15 +198,32 @@ export class OidcService {
     return (await this.settings.get(SECRET_KEY)) ?? '';
   }
 
+  /** 저장한 공급자가 내부망 http를 쓰는지 (허용이 켜져 있는지와 상관없이) */
+  public async usesPrivateHttp(policy: AuthPolicy): Promise<boolean> {
+    const { needsPrivateHttp } = await import('@fieldstack/core');
+    if (needsPrivateHttp(policy.oidcIssuer) || needsPrivateHttp(policy.oidcDiscoveryUrl)) return true;
+    const saved = await this.settings.get(PRIVATE_HTTP_KEY);
+    return !!saved && saved === (await this.fingerprint(policy));
+  }
+
+  /** 저장한 설정(시크릿까지)으로 discovery에 성공한 뒤에 적는다 */
+  public async rememberPrivateHttp(policy: AuthPolicy, uses: boolean): Promise<void> {
+    const value = uses ? await this.fingerprint(policy) : '';
+    if (((await this.settings.get(PRIVATE_HTTP_KEY)) ?? '') !== value) await this.settings.set(PRIVATE_HTTP_KEY, value);
+  }
+
+  /** 쓸 수 있는 공급자 설정. 모자라거나, 내부망 http 공급자인데 허용이 꺼져 있으면 null */
   private async provider(policy: AuthPolicy): Promise<Provider | null> {
     const cipher = await this.secretCipher();
     const clientSecret = cipher ? this.secretBox.decrypt(cipher) : null;
     if (!clientSecret || !policy.oidcIssuer || !policy.oidcClientId) return null;
+    if (!policy.oidcAllowPrivateHttp && (await this.usesPrivateHttp(policy))) return null;
     return {
       issuer: policy.oidcIssuer,
       discoveryUrl: policy.oidcDiscoveryUrl,
       clientId: policy.oidcClientId,
       clientSecret,
+      allowPrivateHttp: policy.oidcAllowPrivateHttp,
     };
   }
 
@@ -219,13 +269,14 @@ export class OidcService {
   public async checkProvider(policy: AuthPolicy, newSecret: string | null): Promise<ProviderCheck> {
     const clientSecret = newSecret ?? this.secretBox.decrypt(await this.secretCipher()) ?? '';
     try {
-      const config = await discover({
+      const { config, privateHttp } = await discover({
         issuer: policy.oidcIssuer,
         discoveryUrl: policy.oidcDiscoveryUrl,
         clientId: policy.oidcClientId,
         clientSecret,
+        allowPrivateHttp: policy.oidcAllowPrivateHttp,
       });
-      return { ok: true, issuer: config.serverMetadata().issuer };
+      return { ok: true, issuer: config.serverMetadata().issuer, privateHttp };
     } catch (err) {
       if (!(err instanceof DiscoveryError)) throw err;
       return { ok: false, reason: err.reason, ...(err.found ? { found: err.found } : {}) };
@@ -236,11 +287,12 @@ export class OidcService {
   public async client(policy: AuthPolicy): Promise<Configuration | null> {
     const provider = await this.provider(policy);
     if (!provider) return null;
-    const fingerprint = await this.fingerprint(policy);
-    if (this.cached?.fingerprint === fingerprint && this.now - this.cached.at < CLIENT_CACHE_MS)
-      return this.cached.config;
-    const config = await discover(provider);
-    this.cached = { fingerprint, config, at: this.now };
+    // 허용을 바꾸면 요청 규칙도 달라지므로 다시 만든다
+    const key = `${await this.fingerprint(policy)}:${String(provider.allowPrivateHttp)}`;
+    if (this.cached?.key === key && this.now - this.cached.at < CLIENT_CACHE_MS) return this.cached.config;
+    const { config, privateHttp } = await discover(provider);
+    await this.rememberPrivateHttp(policy, privateHttp);
+    this.cached = { key, config, at: this.now };
     return config;
   }
 

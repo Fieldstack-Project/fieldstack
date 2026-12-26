@@ -145,7 +145,11 @@ export function AdminSecurityPanel() {
       discoveryUrl: draft.oidcDiscoveryUrl,
       clientId: draft.oidcClientId,
     },
-    { enabled: draft.oidcLogin, hasSecret: oidcSecret.trim() !== "" || overview.oidc.secret === "ok" },
+    {
+      enabled: draft.oidcLogin,
+      hasSecret: oidcSecret.trim() !== "" || overview.oidc.secret === "ok",
+      allowPrivateHttp: draft.oidcAllowPrivateHttp,
+    },
   );
   const mfaBlocked = !selfHasFactor && !overview.policy.requireMfa;
 
@@ -230,6 +234,8 @@ export function AdminSecurityPanel() {
             ? t(`adminSecurity.oidc.discovery.${json.reason ?? "unreachable"}`, { found: json.found ?? "" })
             : json.code === "OIDC_PROVIDER_LOCKOUT"
             ? t("adminSecurity.oidc.providerLockout")
+            : json.code === "OIDC_PRIVATE_HTTP_LOCKOUT"
+            ? t("adminSecurity.oidc.privateHttpLockout")
             : json.code === "OIDC_SITE_LOCKOUT"
             ? t("adminSecurity.oidc.siteLockout")
             : json.code === "INVALID_OIDC"
@@ -360,6 +366,7 @@ export function AdminSecurityPanel() {
           onLoginMethod({
             oidcLogin: false,
             oidcTrustMfa: false,
+            oidcAllowPrivateHttp: false,
             oidcDisplayName: "",
             oidcIssuer: "",
             oidcDiscoveryUrl: "",

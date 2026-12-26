@@ -17,6 +17,8 @@ export interface AuthPolicy {
   oidcLogin: boolean;
   /** 싱글 사인온으로 로그인하면 2단계 인증까지 마친 것으로 볼지 */
   oidcTrustMfa: boolean;
+  /** 내부망 주소의 http 공급자를 받을지 (공인 주소는 켜도 https만) */
+  oidcAllowPrivateHttp: boolean;
   oidcDisplayName: string;
   oidcIssuer: string;
   oidcDiscoveryUrl: string;
@@ -30,6 +32,7 @@ const SWITCHES = [
   "requireMfa",
   "oidcLogin",
   "oidcTrustMfa",
+  "oidcAllowPrivateHttp",
 ] as const;
 const PROVIDER = ["oidcIssuer", "oidcDiscoveryUrl", "oidcClientId"] as const;
 const TEXTS = ["passkeyRpId", "oidcDisplayName", ...PROVIDER] as const;

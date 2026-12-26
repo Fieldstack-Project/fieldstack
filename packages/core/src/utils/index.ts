@@ -5,3 +5,4 @@ export * from "./encryption.js";
 export * from "./passkey-address.js";
 export * from "./sso-address.js";
 export * from "./oidc-form.js";
+export * from "./private-address.js";

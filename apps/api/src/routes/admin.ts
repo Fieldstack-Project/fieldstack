@@ -13,6 +13,7 @@ import {
   MFA_SELF_REQUIRED_MESSAGE,
   OIDC_PROVIDER_LOCKOUT_MESSAGE,
   OIDC_SITE_LOCKOUT_MESSAGE,
+  OIDC_PRIVATE_HTTP_LOCKOUT_MESSAGE,
   OidcSecretSchema,
   PASSKEY_SITE_LOCKOUT_MESSAGE,
   samePasskeySite,
@@ -540,6 +541,8 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         proven: await oidc.proven(policy),
         linkedUsers: withOidc.size,
         selfLinked: withOidc.has(userId),
+        // 저장한 공급자가 내부망 http를 쓰는지 — 허용이 꺼져 있으면 단추를 숨긴 이유로 알린다
+        usesPrivateHttp: await oidc.usesPrivateHttp(policy),
         // "허용된 오리진"을 비웠을 때 돌아올 주소로 쓰는 값
         defaultOrigins: oidc.serverUrls,
       },
@@ -568,6 +571,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
    *   요구가 켜진 채로 본인의 2단계 인증이 없어지는 변경(패스키 로그인 끄기, 싱글 사인온 인정 끄기 등)도 막는다
    * - 싱글 사인온 공급자는 칸마다 이유를 알리고(INVALID_OIDC), 켜거나 바꿀 때 공급자에 실제로 물어본다
    *   (OIDC_DISCOVERY_FAILED). 네 칸을 모두 비우고 끄면 시크릿까지 지운다. 시크릿은 받기만 한다
+   * - 내부망 http 공급자 허용: 싱글 사인온만 남은 서버에서 그 공급자가 내부망 http면 끌 수 없다 (OIDC_PRIVATE_HTTP_LOCKOUT)
    */
   router.put('/security', adminGuard, async (req, res) => {
     const parsed = AuthPolicyPatchSchema.safeParse(req.body ?? {});
@@ -611,6 +615,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         const form = checkOidcForm(formOf(next), {
           enabled: next.oidcLogin,
           hasSecret: newSecret !== null || secretState === 'ok',
+          allowPrivateHttp: next.oidcAllowPrivateHttp,
         });
         if (!form.ok) {
           res.status(400).json({
@@ -638,12 +643,25 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
         before.oidcClientId !== next.oidcClientId;
 
       const refuseLockout = async () => {
+        // 내부망 http 허용을 끈 탓이면(켜 두면 괜찮으면) 그렇게 알린다
+        const keepHttp = { ...next, oidcAllowPrivateHttp: before.oidcAllowPrivateHttp };
+        if (
+          next.oidcLogin &&
+          before.oidcAllowPrivateHttp !== next.oidcAllowPrivateHttp &&
+          !(await loginGuard.locksOut({ policy: keepHttp, oidcSecretChanged: secretChanged }))
+        ) {
+          res
+            .status(400)
+            .json({ success: false, code: 'OIDC_PRIVATE_HTTP_LOCKOUT', error: OIDC_PRIVATE_HTTP_LOCKOUT_MESSAGE });
+          return;
+        }
         // 공급자 설정을 바꾼 탓이면(그대로 두면 괜찮으면) 그렇게 알린다
         const keepProvider = {
           ...next,
           oidcIssuer: before.oidcIssuer,
           oidcDiscoveryUrl: before.oidcDiscoveryUrl,
           oidcClientId: before.oidcClientId,
+          oidcAllowPrivateHttp: before.oidcAllowPrivateHttp,
         };
         if (next.oidcLogin && providerChanged() && !(await loginGuard.locksOut({ policy: keepProvider }))) {
           res.status(400).json({ success: false, code: 'OIDC_PROVIDER_LOCKOUT', error: OIDC_PROVIDER_LOCKOUT_MESSAGE });
@@ -678,24 +696,32 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
       if (!(await pinStepUp(services, req, res))) return;
 
       // 서버가 바깥 주소를 부르는 일이라 PIN 확인 뒤에 한다
+      let privateHttp: boolean | null = null;
       if (next.oidcIssuer && (enabling || providerChanged())) {
         const check = await oidc.checkProvider(next, newSecret);
         if (!check.ok) {
           res.status(400).json({
             success: false,
             code: 'OIDC_DISCOVERY_FAILED',
-            error: '싱글 사인온 공급자의 설정(Discovery)을 확인하지 못했습니다. 발급자 URL과 Discovery URL을 확인하세요.',
+            error:
+              check.reason === 'insecure_endpoint'
+                ? '싱글 사인온 공급자가 알려 준 주소가 https가 아닙니다. 내부망 주소라면 "내부망 http 공급자 허용"을 켜세요.'
+                : check.reason === 'public_address'
+                  ? '내부망 이름이 공인 IP로 풀려 http로 연결하지 않았습니다. https를 쓰거나 사설 IP를 적으세요.'
+                  : '싱글 사인온 공급자의 설정(Discovery)을 확인하지 못했습니다. 발급자 URL과 Discovery URL을 확인하세요.',
             reason: check.reason,
             ...(check.found ? { found: check.found } : {}),
           });
           return;
         }
         next.oidcIssuer = check.issuer;
+        privateHttp = check.privateHttp;
       }
       const save = async () => {
         if (clearSecret) await oidc.saveSecret(null);
         else if (newSecret !== null) await oidc.saveSecret(newSecret);
         await services.authPolicy.save(next);
+        if (privateHttp !== null) await oidc.rememberPrivateHttp(next, privateHttp);
       };
       if (!(await loginGuard.apply({ policy: next, oidcSecretChanged: secretChanged }, save))) return await refuseLockout();
       if (siteChanged) passkeys.forgetChallenges();

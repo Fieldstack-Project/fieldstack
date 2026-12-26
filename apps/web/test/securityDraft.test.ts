@@ -4,7 +4,7 @@ import { mergeDraft, passkeysLost, sameOidcProvider, samePolicy, type AuthPolicy
 
 // 보안 탭: "내 2단계 인증 등록"을 마친 뒤에도 저장하지 않은 바뀐 값이 남는다 (F5 후속)
 
-const SAVED: AuthPolicy = { passwordLogin: true, passkeyLogin: false, registration: false, requireMfa: false, passkeyRpId: "", passkeyOrigins: [], oidcLogin: false, oidcTrustMfa: false, oidcDisplayName: "", oidcIssuer: "", oidcDiscoveryUrl: "", oidcClientId: "" };
+const SAVED: AuthPolicy = { passwordLogin: true, passkeyLogin: false, registration: false, requireMfa: false, passkeyRpId: "", passkeyOrigins: [], oidcLogin: false, oidcTrustMfa: false, oidcAllowPrivateHttp: false, oidcDisplayName: "", oidcIssuer: "", oidcDiscoveryUrl: "", oidcClientId: "" };
 
 describe("보안 탭 초안 유지", () => {
   it("고친 칸은 다시 읽어도 그대로", () => {
@@ -43,6 +43,7 @@ describe("보안 탭 초안 유지", () => {
     expect(mergeDraft(SAVED, { ...SAVED, oidcClientId: "mine" }, now)).toEqual({ ...now, oidcClientId: "mine" });
     expect(samePolicy(now, { ...now, oidcIssuer: "https://a.test " })).toBe(true);
     expect(samePolicy(now, { ...now, oidcTrustMfa: true })).toBe(false);
+    expect(samePolicy(now, { ...now, oidcAllowPrivateHttp: true })).toBe(false);
     expect(sameOidcProvider(now, { ...now, oidcDisplayName: "회사" })).toBe(true);
     expect(sameOidcProvider(now, { ...now, oidcClientId: "y" })).toBe(false);
   });

@@ -13,6 +13,7 @@ import type { PasskeySite, SystemSettingsService } from '@fieldstack/core' with 
 //   auth.require_mfa     'true' | 'false'            2단계 인증 요구 (기본 꺼짐 — 결정 #23 "권장"이 기본)
 //   auth.oidc_login      'true' | 'false'            싱글 사인온 (기본 꺼짐)
 //   auth.oidc_trust_mfa  'true' | 'false'            싱글 사인온 로그인을 2단계 인증까지 마친 것으로 볼지 (기본 꺼짐)
+//   auth.oidc_allow_private_http 'true' | 'false'    내부망 주소의 http 공급자 허용 (기본 꺼짐, 공인 주소는 켜도 https만)
 //   auth.oidc_display_name · auth.oidc_issuer · auth.oidc_discovery_url · auth.oidc_client_id   공급자
 // 공급자의 클라이언트 시크릿은 여기(AuthPolicy)에 넣지 않는다 — 화면으로 돌려주지 않는 값이라 oidc.ts가 암호문으로 따로 둔다.
 //
@@ -31,6 +32,7 @@ export interface AuthPolicy {
   passkeyOrigins: string[];
   oidcLogin: boolean;
   oidcTrustMfa: boolean;
+  oidcAllowPrivateHttp: boolean;
   oidcDisplayName: string;
   oidcIssuer: string;
   /** 비어 있으면 <발급자>/.well-known/openid-configuration */
@@ -47,6 +49,7 @@ export const DEFAULT_AUTH_POLICY: AuthPolicy = {
   passkeyOrigins: [],
   oidcLogin: false,
   oidcTrustMfa: false,
+  oidcAllowPrivateHttp: false,
   oidcDisplayName: '',
   oidcIssuer: '',
   oidcDiscoveryUrl: '',
@@ -65,6 +68,7 @@ const SWITCH_KEYS = {
   requireMfa: 'auth.require_mfa',
   oidcLogin: 'auth.oidc_login',
   oidcTrustMfa: 'auth.oidc_trust_mfa',
+  oidcAllowPrivateHttp: 'auth.oidc_allow_private_http',
 } as const;
 const TEXT_KEYS = {
   passkeyRpId: 'auth.passkey_rp_id',
@@ -89,6 +93,7 @@ export const AuthPolicyPatchSchema = z
     passkeyOrigins: z.array(z.string().max(300)).max(100).optional(),
     oidcLogin: z.boolean().optional(),
     oidcTrustMfa: z.boolean().optional(),
+    oidcAllowPrivateHttp: z.boolean().optional(),
     // 내용은 라우트가 core checkOidcForm으로 검사한다
     oidcDisplayName: z.string().max(200).optional(),
     oidcIssuer: z.string().max(1000).optional(),
@@ -133,6 +138,10 @@ export const OIDC_PROVIDER_LOCKOUT_MESSAGE =
 /** 싱글 사인온으로만 들어오는 서버에서 "허용된 오리진"을 바꿔 지금 연 주소가 빠질 때 */
 export const OIDC_SITE_LOCKOUT_MESSAGE =
   '싱글 사인온이 유일한 로그인 방법인데, 이렇게 바꾸면 지금 연 주소에서 싱글 사인온을 쓸 수 없게 됩니다. 허용된 오리진에 지금 주소를 넣거나 비밀번호 로그인을 먼저 켜세요.';
+
+/** 싱글 사인온으로만 들어오는 서버에서 "내부망 http 공급자 허용"을 끌 때 */
+export const OIDC_PRIVATE_HTTP_LOCKOUT_MESSAGE =
+  '싱글 사인온이 유일한 로그인 방법이고 공급자가 내부망 http 주소라서 허용을 끌 수 없습니다. 비밀번호 로그인을 먼저 켜세요.';
 
 export const MFA_SELF_REQUIRED_MESSAGE =
   '2단계 인증을 요구하려면 먼저 본인 계정에 2단계 인증(TOTP)이나 패스키를 등록하세요 (패스키는 패스키 로그인이 켜져 있을 때만). 켜는 순간 등록하지 않은 사용자는 등록해야 앱을 쓸 수 있습니다.';
@@ -232,6 +241,8 @@ export function describePolicyChange(before: AuthPolicy, after: AuthPolicy, secr
     parts.push(`패스키 허용된 오리진 ${before.passkeyOrigins.join(' ') || '(비움)'} → ${after.passkeyOrigins.join(' ') || '(비움)'}`);
   if (before.oidcLogin !== after.oidcLogin) parts.push(`싱글 사인온 ${after.oidcLogin ? '켬' : '끔'}`);
   if (before.oidcTrustMfa !== after.oidcTrustMfa) parts.push(`싱글 사인온을 2단계 인증으로 인정 ${after.oidcTrustMfa ? '켬' : '끔'}`);
+  if (before.oidcAllowPrivateHttp !== after.oidcAllowPrivateHttp)
+    parts.push(`싱글 사인온 내부망 http 공급자 허용 ${after.oidcAllowPrivateHttp ? '켬' : '끔'}`);
   const texts = {
     oidcDisplayName: '표시 이름',
     oidcIssuer: '발급자',

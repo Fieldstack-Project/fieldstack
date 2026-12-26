@@ -37,6 +37,10 @@ export class FakeOidc {
   public next: NextLogin = { sub: 'nobody' };
   /** discovery가 알려 줄 발급자 (없으면 자기 주소) */
   public announcedIssuer: string | null = null;
+  /** discovery가 알려 줄 끝점 가운데 바꿀 것 (http·공인 주소로) */
+  public endpoints: Record<string, string> = {};
+  /** 받은 요청의 "이름:포트 경로" */
+  public readonly seen: string[] = [];
   /** 마지막 authorize 요청의 값들 */
   public lastAuthorize = new URLSearchParams();
   private readonly codes = new Map<string, { login: NextLogin; query: URLSearchParams }>();
@@ -47,6 +51,13 @@ export class FakeOidc {
     return this;
   }
 
+  /** 내부망의 다른 이름으로 열린 공급자인 척한다 (이름은 시험이 dns.lookup을 바꿔 127.0.0.1로 풀어 준다) */
+  public moveTo(hostname: string): void {
+    const url = new URL(this.issuer);
+    url.hostname = hostname;
+    this.issuer = url.origin;
+  }
+
   public async close(): Promise<void> {
     this.server.closeAllConnections();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
@@ -54,6 +65,7 @@ export class FakeOidc {
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', this.issuer);
+    this.seen.push(`${req.headers.host} ${url.pathname}`);
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
@@ -69,6 +81,7 @@ export class FakeOidc {
           response_types_supported: ['code'],
           subject_types_supported: ['public'],
           id_token_signing_alg_values_supported: ['RS256'],
+          ...this.endpoints,
         });
       case '/jwks':
         return json(200, { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: KID, alg: 'RS256', use: 'sig' }] });

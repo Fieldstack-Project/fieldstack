@@ -1,3 +1,5 @@
+import dns from 'node:dns';
+
 import { authenticator } from 'otplib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,7 +8,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 import { runLocalAdminReset } from '../cli/mode1-local-reset';
 import { getSettings } from '../config/settings';
 import { defaultRuntimeDeps } from '../runtime';
-import { LAST_LOGIN_METHOD_MESSAGE } from '../security/auth-policy';
+import { LAST_LOGIN_METHOD_MESSAGE, OIDC_PRIVATE_HTTP_LOCKOUT_MESSAGE } from '../security/auth-policy';
 import { OIDC_FLOW_TTL_MS } from '../security/oidc-flow';
 import { FakeOidc, type NextLogin } from '../test-support/fake-oidc';
 import { startTestProvider } from '../test-support/oidc-provider';
@@ -719,6 +721,199 @@ describe('잠김 방지', () => {
     expect(done.body.data).toEqual({ removed: 1, revokedSessions: 1 });
     expect((await call('GET', '/auth/me', { token: alice })).status).toBe(401);
     expect((await auditOf(admin, 'admin.user.oidc_reset'))[0]!.detail).toContain('연결 1개 지움');
+  });
+});
+
+describe('내부망 http 공급자 허용', () => {
+  /** 이 이름들만 정한 IP로 푼다. 나머지는 원래대로 */
+  const resolveTo = (names: Record<string, string[]>) => {
+    const real = dns.lookup;
+    const fake = (hostname: string, options: dns.LookupAllOptions, cb: LookupAllCallback) => {
+      const ips = names[hostname];
+      if (!ips) return real(hostname, options, cb);
+      const found = ips.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
+      if (options.all) cb(null, found);
+      else (cb as unknown as LookupOneCallback)(null, found[0]!.address, found[0]!.family);
+    };
+    vi.spyOn(dns, 'lookup').mockImplementation(fake as unknown as typeof dns.lookup);
+  };
+  type LookupAllCallback = (err: NodeJS.ErrnoException | null, addresses: dns.LookupAddress[]) => void;
+  type LookupOneCallback = (err: NodeJS.ErrnoException | null, address: string, family: number) => void;
+  const HOST = 'authentik.lan';
+  const allow = { oidcAllowPrivateHttp: true };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('기본은 꺼짐: 내부 http는 켜야, 공인 http는 켜도 안 됨. 켜면 끝까지 로그인되고 감사 로그에 남음', async () => {
+    resolveTo({ [HOST]: ['127.0.0.1'] });
+    idp.moveTo(HOST);
+    const admin = await install();
+    const issueOf = async (body: Record<string, unknown>) =>
+      (await policy(admin, { ...providerForm(), ...body })).body['issues'];
+    expect(await issueOf({})).toEqual([{ field: 'issuer', issue: 'private_http' }]);
+    expect(await issueOf({ oidcIssuer: 'http://192.168.0.10:9000' })).toEqual([
+      { field: 'issuer', issue: 'private_http' },
+    ]);
+    for (const oidcIssuer of ['http://id.example.test', 'http://8.8.8.8:9000', 'http://[2001:db8::1]'])
+      expect(await issueOf({ ...allow, oidcIssuer })).toEqual([{ field: 'issuer', issue: 'insecure' }]);
+    expect(idp.seen).toEqual([]); // 막힌 주소에는 물어보지도 않는다
+
+    // 켜는 것도 PIN이 필요하다
+    expect((await call('PUT', '/admin/security', { token: admin, body: allow })).body).toMatchObject({
+      code: 'PIN_REQUIRED',
+    });
+    const saved = await policy(admin, { ...providerForm(), ...allow, registration: true });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.data).toMatchObject({
+      policy: allow,
+      oidc: { usesPrivateHttp: true },
+    });
+    expect((await auditOf(admin, 'admin.security.update'))[0]!.detail).toContain('내부망 http 공급자 허용 켬');
+    expect((await sso({ ...ALICE, userinfoOnly: true })).status).toBe(200);
+    const port = new URL(idp.issuer).port;
+    expect(new Set(idp.seen)).toEqual(
+      new Set(
+        ['/.well-known/openid-configuration', '/authorize', '/token', '/jwks', '/userinfo'].map(
+          (p) => `${HOST}:${port} ${p}`,
+        ),
+      ),
+    );
+  });
+
+  it('진짜 공급자를 내부망 이름으로', async () => {
+    resolveTo({ [HOST]: ['127.0.0.1'] });
+    const admin = await install();
+    const real = await startTestProvider({
+      clientId: idp.clientId,
+      clientSecret: idp.clientSecret,
+      redirectUris: [`${s.url}/auth/oidc/callback`],
+      accounts: [{ sub: 'u1', email: 'real@example.test', email_verified: true }],
+      hostname: HOST,
+    });
+    try {
+      const saved = await policy(admin, { ...providerForm(real.issuer), ...allow, registration: true });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      const browser = new Browser();
+      const start = await call('POST', '/auth/oidc/start', { browser, body: {} });
+      let url = (start.body.data as { url: string }).url;
+      expect(url.startsWith(`http://${HOST}:`)).toBe(true);
+      for (let i = 0; i < 10 && !url.startsWith(s.url); i++) {
+        const res = await browser.fetch(
+          url,
+          url.includes('/interaction/') ? { method: 'POST', body: new URLSearchParams({ account: 'u1' }) } : {},
+        );
+        url = new URL(res.headers.get('location')!, url).href;
+      }
+      expect(await finish(browser, await returnTo(browser, url))).toMatchObject({
+        status: 200,
+        body: { data: { type: 'session', email: 'real@example.test' } },
+      });
+    } finally {
+      await real.close();
+    }
+  }, 60_000);
+
+  it('이름이 공인 IP로 풀리면(하나라도) 연결하지 않는다 — 저장할 때도, 나중에 바뀌어도', async () => {
+    idp.moveTo(HOST);
+    const admin = await install();
+    const save = () => policy(admin, { ...providerForm(), ...allow, registration: true });
+    for (const ips of [['203.0.113.5'], ['127.0.0.1', '203.0.113.5'], ['127.0.0.1', '2001:db8::5']]) {
+      resolveTo({ [HOST]: ips });
+      expect((await save()).body).toMatchObject({
+        code: 'OIDC_DISCOVERY_FAILED',
+        reason: 'public_address',
+        found: idp.issuer,
+      });
+    }
+    expect(idp.seen).toEqual([]);
+    // 저장한 뒤에 DNS가 바뀌면 토큰(과 시크릿)을 보내지 않는다
+    resolveTo({ [HOST]: ['127.0.0.1'] });
+    expect((await save()).status).toBe(200);
+    const { browser, callback } = await toCallback(ALICE);
+    resolveTo({ [HOST]: ['203.0.113.5'] });
+    expect((await finish(browser, await returnTo(browser, callback))).body).toMatchObject({ code: 'OIDC_FAILED' });
+    expect(idp.seen.some((p) => p.endsWith('/token'))).toBe(false);
+  });
+
+  it('discovery가 알려 준 끝점도 같은 규칙: 공인 http는 늘 거절, 내부 http는 켰을 때만', async () => {
+    resolveTo({ [HOST]: ['127.0.0.1'], 'evil.lan': ['203.0.113.5'] });
+    const admin = await install();
+    const local = new URL(idp.issuer);
+    const names = ['authorization_endpoint', 'token_endpoint', 'jwks_uri', 'userinfo_endpoint'];
+    const refusal = async (body: Record<string, unknown>) => {
+      const r = await policy(admin, { ...providerForm(), ...body });
+      return [r.body.code, r.body['reason'], r.body['found']];
+    };
+    for (const name of names) {
+      idp.endpoints = { [name]: 'http://id.example.test/x' };
+      expect(await refusal(allow)).toEqual(['OIDC_DISCOVERY_FAILED', 'insecure_endpoint', 'http://id.example.test']);
+      idp.endpoints = { [name]: 'http://evil.lan/x' };
+      expect(await refusal(allow)).toEqual(['OIDC_DISCOVERY_FAILED', 'public_address', 'http://evil.lan']);
+      idp.endpoints = { [name]: `http://${HOST}:${local.port}/x` };
+      expect(await refusal({})).toEqual([
+        'OIDC_DISCOVERY_FAILED',
+        'insecure_endpoint',
+        `http://${HOST}:${local.port}`,
+      ]);
+    }
+    // 발급자는 허용이 필요 없는 주소인데 끝점만 내부 http인 공급자도, 끄면 숨긴다
+    idp.endpoints = { token_endpoint: `http://${HOST}:${local.port}/token` };
+    expect((await policy(admin, { ...providerForm(), ...allow })).status).toBe(200);
+    expect(await loginOptions()).toMatchObject({ oidc: { displayName: '우리집 계정' } });
+    const off = await policy(admin, { oidcAllowPrivateHttp: false });
+    expect(off.body.data).toMatchObject({ oidc: { usesPrivateHttp: true } });
+    expect(await loginOptions()).toMatchObject({ oidc: null });
+  });
+
+  it('끄면 로그인 단추를 숨기고 쓸 수 있는 방법에서 빼며, 유일한 방법이면 끌 수 없다', async () => {
+    resolveTo({ [HOST]: ['127.0.0.1'] });
+    idp.moveTo(HOST);
+    const admin = await install();
+    expect((await policy(admin, { ...providerForm(), ...allow })).status).toBe(200);
+    expect((await linkMine(admin, ADMIN.password, { sub: 'a1' })).status).toBe(200);
+
+    const usable = (r: Reply) =>
+      (r.body.data as { methods: { id: string; usable: boolean }[] }).methods.find((m) => m.id === 'oidc')!.usable;
+    const off = await policy(admin, { oidcAllowPrivateHttp: false });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expect(off.body.data).toMatchObject({ policy: { oidcLogin: true }, oidc: { usesPrivateHttp: true } });
+    expect(usable(off)).toBe(false);
+    expect(await loginOptions()).toMatchObject({ oidc: null });
+    expect((await call('POST', '/auth/oidc/start', { body: {} })).body).toMatchObject({ code: 'OIDC_LOGIN_DISABLED' });
+    expect((await policy(admin, { passwordLogin: false })).body).toMatchObject({ code: 'LAST_LOGIN_METHOD' });
+    // 공급자를 건드리지 않은 다른 설정은 저장된다
+    expect((await policy(admin, { registration: true })).status).toBe(200);
+
+    // 다시 켜면 확인된 설정 그대로 쓸 수 있고, 이제 비밀번호를 끄면 허용을 끌 수 없다
+    const on = await policy(admin, allow);
+    expect(usable(on)).toBe(true);
+    expect((await policy(admin, { passwordLogin: false })).status).toBe(200);
+    expect(await policy(admin, { oidcAllowPrivateHttp: false })).toMatchObject({
+      status: 400,
+      body: { code: 'OIDC_PRIVATE_HTTP_LOCKOUT', error: OIDC_PRIVATE_HTTP_LOCKOUT_MESSAGE },
+    });
+    expect((await sso({ sub: 'a1' })).status).toBe(200);
+    // 비밀번호를 다시 켜면 끌 수 있다
+    expect((await policy(admin, { passwordLogin: true, oidcAllowPrivateHttp: false })).status).toBe(200);
+  }, 60_000);
+
+  it('흐름 쿠키: 앱을 http로 열면 Secure 없이, https로 열면 Secure로 (공급자가 http여도)', async () => {
+    resolveTo({ [HOST]: ['127.0.0.1'] });
+    idp.moveTo(HOST);
+    const admin = await install();
+    await policy(admin, { ...providerForm(), ...allow, passkeyOrigins: ['https://home.example.test'] });
+    const cookieFrom = async (origin: string) => {
+      const res = await fetch(`${s.url}/auth/oidc/start`, {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      expect(res.status).toBe(200);
+      return res.headers.getSetCookie()[0]!;
+    };
+    expect(await cookieFrom(s.url)).not.toMatch(/; Secure/i);
+    const secure = await cookieFrom('https://home.example.test');
+    expect(secure).toMatch(/; Secure/i);
+    expect(secure).toMatch(/; SameSite=Lax/i);
   });
 });
 

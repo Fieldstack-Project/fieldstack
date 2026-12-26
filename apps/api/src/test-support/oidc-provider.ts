@@ -22,6 +22,8 @@ export interface TestProviderOptions {
   accounts: TestAccount[];
   /** 없으면 빈 포트 */
   port?: number;
+  /** 발급자 주소에 쓸 이름 (기본 127.0.0.1). 여는 곳은 늘 127.0.0.1이라, 이 이름이 거기로 풀리게 해야 한다 */
+  hostname?: string;
 }
 
 export interface TestProvider {
@@ -55,7 +57,7 @@ export async function startTestProvider(opts: TestProviderOptions): Promise<Test
   const server = http.createServer();
   if (opts.port) await new Promise<void>((resolve) => server.listen(opts.port, '127.0.0.1', resolve));
   const port = opts.port ?? (await listenLocal(server));
-  const issuer = `http://127.0.0.1:${port}`;
+  const issuer = `http://${opts.hostname ?? '127.0.0.1'}:${port}`;
 
   const provider = new Provider(issuer, {
     clients: [{ client_id: opts.clientId, client_secret: opts.clientSecret, redirect_uris: opts.redirectUris }],

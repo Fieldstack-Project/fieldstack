@@ -533,6 +533,13 @@
       "issuerHelp": "공급자 설정 화면에 Issuer로 적힌 주소입니다.",
       "discoveryUrl": "Discovery URL (선택)",
       "discoveryUrlHelp": "비워 두면 발급자 URL 뒤에 /.well-known/openid-configuration을 붙여 찾습니다.",
+      "privateHttp": "내부망 http 공급자 허용",
+      "privateHttpDesc": "사설 IP나 .lan·.local 같은 내부 주소의 공급자를 http로도 씁니다. 공인 주소는 켜도 https만 됩니다 (기본 꺼짐).",
+      "privateHttpWarning": "같은 망 안의 다른 기기가 로그인 응답을 가로채거나 바꿀 수 있습니다. 집이나 사무실처럼 믿을 수 있는 망에서만 켜세요.",
+      "privateHttpCancel": "취소",
+      "privateHttpConfirm": "켜기",
+      "privateHttpBlocked": "공급자가 내부망 http 주소를 쓰는데 \"내부망 http 공급자 허용\"이 꺼져 있어, 로그인 화면에 싱글 사인온 단추가 나오지 않습니다. 허용을 켜거나 공급자를 https로 바꾸세요.",
+      "privateHttpLockout": "싱글 사인온이 유일한 로그인 방법이고 공급자가 내부망 http 주소라서 허용을 끌 수 없습니다. 비밀번호 로그인을 먼저 켜세요.",
       "clientId": "클라이언트 ID",
       "clientIdHelp": "공급자에 이 앱을 등록하면 받는 값입니다.",
       "clientSecret": "클라이언트 시크릿",
@@ -554,7 +561,8 @@
       "issue": {
         "required": "값을 넣으세요.",
         "invalid": "값이 맞지 않습니다.",
-        "insecure": "https 주소여야 합니다 (이 서버 컴퓨터의 localhost만 http 가능).",
+        "insecure": "공인 주소는 https여야 합니다. http는 이 서버 컴퓨터의 localhost와, 허용을 켰을 때의 내부망 주소만 됩니다.",
+        "private_http": "내부망의 http 주소입니다. 쓰려면 \"내부망 http 공급자 허용\"을 켜세요.",
         "not_discovery": "/.well-known/이 들어 있는 주소여야 합니다."
       },
       "invalid": "싱글 사인온 공급자 설정을 확인하세요.",
@@ -562,7 +570,9 @@
         "unreachable": "공급자에 연결하지 못해 저장하지 않았습니다. 주소와 서버의 인터넷 연결을 확인하세요.",
         "not_found": "그 주소에 공급자 설정(Discovery)이 없어 저장하지 않았습니다. 발급자 URL이나 Discovery URL을 확인하세요.",
         "not_oidc": "그 주소의 답이 OIDC 설정이 아니라서 저장하지 않았습니다.",
-        "issuer_mismatch": "공급자가 알려 준 발급자({{found}})가 적은 값과 달라 저장하지 않았습니다. 발급자 URL을 그 값으로 바꾸세요."
+        "issuer_mismatch": "공급자가 알려 준 발급자({{found}})가 적은 값과 달라 저장하지 않았습니다. 발급자 URL을 그 값으로 바꾸세요.",
+        "insecure_endpoint": "공급자가 알려 준 주소({{found}})가 https가 아니라서 저장하지 않았습니다. 내부망 주소라면 \"내부망 http 공급자 허용\"을 켜세요.",
+        "public_address": "{{found}}의 이름이 공인 IP로 풀려 저장하지 않았습니다. 공급자에 https를 쓰거나, 이름 대신 사설 IP를 적으세요."
       },
       "providerLockout": "싱글 사인온이 유일한 로그인 방법이라 공급자 설정을 바꿀 수 없습니다. 비밀번호 로그인을 먼저 켜고, 새 설정으로 관리자가 한 번 로그인한 뒤 다시 끄세요.",
       "siteLockout": "싱글 사인온이 유일한 로그인 방법인데, 이렇게 바꾸면 지금 연 주소에서 쓸 수 없게 됩니다. 허용된 오리진에 지금 주소를 넣거나 비밀번호 로그인을 먼저 켜세요."
