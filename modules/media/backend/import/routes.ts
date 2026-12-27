@@ -9,6 +9,8 @@ import type { ImportService } from './service.js';
 const applySchema = z.object({
   importId: z.uuid(),
   keys: z.array(z.string().max(20)).min(1).max(20_000),
+  /** 도서를 붙일 곳 — 'none' | 'work:<ID>' | 'record:<key>' (없으면 미리보기의 짐작대로) */
+  bookTargets: z.record(z.string().max(20), z.string().regex(/^(none|work:[0-9a-f-]{36}|record:\d{1,6})$/i)).optional(),
 });
 
 /** 올린 파일 이름 (경로를 떼고 200자까지) */
@@ -52,7 +54,7 @@ export function createImportRouter(service: ImportService): Router {
   router.post('/notion/apply', handle('가져오기', async (req, res) => {
     const body = parseBody(applySchema, req, res);
     if (!body) return;
-    res.json({ success: true, data: await service.apply(uid(req), body.importId, body.keys) });
+    res.json({ success: true, data: await service.apply(uid(req), body.importId, body.keys, body.bookTargets) });
   }));
 
   router.get('/history', handle('가져오기 이력', async (req, res) => {

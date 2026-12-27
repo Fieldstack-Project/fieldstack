@@ -21,6 +21,7 @@ import type {
   WatchStatus,
   WorkKind,
 } from '../types/index.js';
+import { readBooks } from './book-rows.js';
 import { detectImageType, type FileStore } from './file-store.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
 
@@ -96,7 +97,7 @@ function jsonList(v: unknown): string[] {
 }
 /** 지금 시각 — 같은 밀리초에 여러 줄을 써도 순서가 남게 항상 앞보다 1ms 이상 뒤 (목록 순서가 DB 마다 같게) */
 let lastStamp = 0;
-function nowIso(): string {
+export function nowIso(): string {
   const t = Math.max(Date.now(), lastStamp + 1);
   lastStamp = t;
   return new Date(t).toISOString();
@@ -526,12 +527,13 @@ export class MediaService {
     return ok ? this.getWork(userId, workId) : null;
   }
 
-  /** 작품을 지우면 항목·회차·후기·소장·링크도 함께 지운다. 포스터 파일은 DB를 지운 뒤 지운다. */
+  /** 작품을 지우면 항목·회차·후기·소장·링크도 함께 지운다(도서는 작품 없이 남김). 포스터 파일은 DB를 지운 뒤 지운다. */
   async deleteWork(userId: string, workId: string): Promise<boolean> {
     const posterRef = await this.db.transaction(async (tx) => {
       const row = await this.workRow(tx, userId, workId);
       if (!row) return undefined;
       const entryIds = (await tx.query<{ id: string }>('SELECT id FROM media_entries WHERE work_id = $1', [workId])).map((r) => String(r.id));
+      await tx.query('UPDATE media_books SET work_id = NULL WHERE work_id = $1', [workId]);
       for (const t of ['media_links', 'media_owned', 'media_reviews', 'media_work_categories']) {
         await tx.query(`DELETE FROM ${t} WHERE work_id = $1`, [workId]);
       }
@@ -613,6 +615,7 @@ export class MediaService {
       `SELECT work_id, owned FROM media_owned WHERE user_id = $1${scope}`,
       p,
     );
+    const books = await readBooks(this.db, userId, single ? { workId: single } : {});
     const count = (list: { work_id: string }[], id: string) => list.filter((r) => String(r.work_id) === id).length;
     return workRows.map((r) => {
       const id = String(r['id']);
@@ -624,6 +627,7 @@ export class MediaService {
         entries: entries.filter((e) => e.workId === id),
         reviewCount: count(reviewRows, id),
         ownedCount: ownedRows.filter((o) => String(o.work_id) === id && bool(o.owned)).length,
+        books: books.filter((b) => b.workId === id),
       };
     });
   }

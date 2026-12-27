@@ -2,7 +2,7 @@
 //
 // 원칙: 원문에 없는 날짜·회차·수량은 null(미상), 읽지 못한 글은 notes 에 원문 그대로.
 
-import type { EntryType, LinkType, OwnedType, RunStatus, WatchStatus, WorkKind } from './index.js';
+import type { BookOwnership, BookType, EntryType, LinkType, OwnedType, RunStatus, WatchStatus, WorkKind } from './index.js';
 
 /** 올릴 수 있는 ZIP 크기 */
 export const IMPORT_MAX_BYTES = 100 * 1024 * 1024;
@@ -45,6 +45,9 @@ export const IMPORT_NOTE_CODES = [
   'toc_only',
   'toc_mismatch',
   'shared_link',
+  'link_guess',
+  'owned_mismatch',
+  'count_mismatch',
 ] as const;
 export type ImportNoteCode = (typeof IMPORT_NOTE_CODES)[number];
 
@@ -117,6 +120,50 @@ export interface ImportRecord {
   raw: string;
 }
 
+/** 도서가 붙을 애니를 어떻게 알았는지: 그 애니의 표에 적힘 · 그 애니 안에 링크된 도서 표 · 이름이 같음(짐작) */
+export type ImportBookLinkReason = 'record' | 'database' | 'title';
+
+export interface ImportBookLink {
+  /** 애니의 출처 식별자 (앱에만 있는 작품이면 null) */
+  sourceRef: string | null;
+  title: string;
+  reason: ImportBookLinkReason;
+}
+
+/** 노션에서 읽은 도서 하나 */
+export interface ImportBookRecord {
+  sourceRef: string;
+  origin: ImportOrigin;
+  section: string;
+  title: string;
+  bookType: BookType | null;
+  isOriginal: boolean;
+  totalVolumes: number | null;
+  ownership: BookOwnership;
+  ownedVolumes: number | null;
+  ownedPaper: number | null;
+  ownedEbook: number | null;
+  memo: string | null;
+  link: ImportBookLink | null;
+  notes: ImportNote[];
+  raw: string;
+}
+
+/** 도서를 붙일 곳: 'none' 따로 기록 · 'work:<작품 ID>' 앱의 작품 · 'record:<key>' 이 미리보기의 작품 */
+export type ImportBookTarget = string;
+
+export interface ImportPreviewBook extends ImportBookRecord {
+  key: string;
+  classification: ImportClass;
+  matches: ImportMatch[];
+  /** 충돌: 앱에서 고친 도서라 그대로 두는지, 노션 내용으로 바꾸는지 */
+  keepsApp: boolean;
+  importedBefore: boolean;
+  selected: boolean;
+  /** 처음에 골라 둔 연결 */
+  target: ImportBookTarget;
+}
+
 export interface ImportMatch {
   /** 앱에 있는 작품이면 ID, 같은 파일 안의 다른 기록이면 null */
   workId: string | null;
@@ -152,8 +199,6 @@ export interface ImportPreviewItem extends ImportRecord {
 
 export const IMPORT_SKIP_REASONS = [
   'excluded',
-  'book',
-  'book_database',
   'unknown_database',
   'empty_database',
   'empty_rows',
@@ -185,12 +230,23 @@ export interface ImportCounts {
   unsupported: number;
 }
 
+export interface ImportBookCounts {
+  total: number;
+  new: number;
+  duplicate: number;
+  conflict: number;
+  unchanged: number;
+  unresolved: number;
+}
+
 export interface ImportPreview {
   importId: string;
   fileName: string;
   expiresAt: string;
   counts: ImportCounts;
   items: ImportPreviewItem[];
+  bookCounts: ImportBookCounts;
+  books: ImportPreviewBook[];
   unsupported: ImportUnsupported[];
 }
 
@@ -204,6 +260,8 @@ export interface ImportApplyResult {
   skipped: number;
   /** 고친 후기라서 덮어쓰지 않은 수 */
   reviewsKept: number;
+  /** 도서 (작품과 따로 셈). waiting = 붙일 애니를 아직 가져오지 않아 따로 둔 것 */
+  books: { created: number; updated: number; kept: number; skipped: number; waiting: number };
   items: { key: string; title: string; result: ImportItemResult; workId: string | null }[];
 }
 
@@ -222,7 +280,11 @@ export interface ImportHistoryItem {
   sourceRef: string;
   title: string;
   result: ImportItemResult;
+  /** 작품이면 그 작품, 도서면 붙어 있는 작품 */
   workId: string | null;
+  isBook: boolean;
+  /** 앱에서 지웠는지 */
+  deleted: boolean;
   /** 가져올 때의 노션 원문 */
   raw: string | null;
 }

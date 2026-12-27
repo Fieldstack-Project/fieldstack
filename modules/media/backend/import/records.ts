@@ -16,6 +16,7 @@ import {
   type EntryRef,
   type WatchContext,
 } from './interpret.js';
+import { bookFromListItem, bookLinkKeys, booksFromCell, booksFromDatabase, type BookOwner, type ParsedBookRecord as ParsedBook } from './books.js';
 import { blocksToText, isWebUrl, parseInline, parseMarkdown, plainText, type Block, type ItemBlock } from './markdown.js';
 import type { NotionDatabase, NotionExport, NotionPage, NotionRow } from './notion-files.js';
 
@@ -26,7 +27,8 @@ import type { NotionDatabase, NotionExport, NotionPage, NotionRow } from './noti
 // 2) 페이지 안 글머리표 목록 ('시청 예정'·'시청 보류' 같은 제목 아래)
 // 3) 데이터베이스(CSV) 행 + 행 페이지 본문
 // 4) 표가 있는 작품 페이지 하나
-// 여기에 들지 않는 것(도서·웹툰·제외 목록·다른 페이지·첨부)은 unsupported 로 빠짐없이 알린다.
+// 도서(표의 '도서 보유 상태', 도서·웹툰 목록, 도서 데이터베이스)는 작품과 따로 모아 애니에 붙인다 — ./books.ts
+// 여기에 들지 않는 것(제외 목록·다른 페이지·첨부)은 unsupported 로 빠짐없이 알린다.
 
 export interface ParsedRecord extends ImportRecord {
   /** 노션 원문의 지문 — 다시 가져올 때 바뀌었는지 봄 */
@@ -35,6 +37,7 @@ export interface ParsedRecord extends ImportRecord {
 
 export interface ParsedExport {
   records: ParsedRecord[];
+  books: ParsedBook[];
   unsupported: ImportUnsupported[];
 }
 
@@ -152,7 +155,8 @@ function readTags(text: string): Tags {
 /** 표에 소장 내용이 없을 때 태그의 '구매 예정'만 남긴다. ✅ 인데 표에 없으면 확인하게 한다 */
 function ownedFromMarks(tags: Tags, owned: ImportOwned[], notes: ImportNote[]): void {
   for (const m of tags.marks) {
-    const same = owned.filter((o) => o.itemType === m.type || (m.type === 'paper_book' && o.itemType === 'ebook'));
+    if (m.type === 'paper_book') continue; // 도서는 booksFromCell 이 봄
+    const same = owned.filter((o) => o.itemType === m.type);
     if (m.mark === '✅' && !same.some((o) => o.owned)) notes.push({ level: 'unresolved', code: 'owned_unclear', text: m.raw });
     else if (m.mark === '❌' && same.some((o) => o.owned)) notes.push({ level: 'info', code: 'toc_mismatch', text: m.raw });
     else if (m.mark === '🏷' && same.length === 0) {
@@ -306,7 +310,7 @@ function fromTable(
   base: Omit<Draft, 'tags' | 'memo' | 'raw'> & { tocText: string; rating: string | null },
   rows: string[][],
   others: Block[],
-): ParsedRecord {
+): { record: ParsedRecord; books: ParsedBook[] } {
   const tags = readTags(base.tocText);
   const notes = [...tags.notes];
   const memo: string[] = base.rating ? [base.rating] : [];
@@ -315,12 +319,14 @@ function fromTable(
   const links: ImportRecord['links'] = [];
   const titles = { ...base.titles };
   let status = '';
+  const bookCells: string[] = [];
   for (const [name, value] of rows as [string, string][]) {
     const field = fieldOf(name);
     if (field === 'review') reviews.push({ key: reviews.length === 0 ? 'review' : `review-${reviews.length + 1}`, body: plainText(value, { urls: true }) });
     else if (field === 'status') status += `${status ? '\n' : ''}${value}`;
-    else if (field === 'ownedEpisodes' || field === 'ownedBooks' || field === 'ownedGoods') {
-      const r = interpretOwned(field === 'ownedEpisodes' ? 'episodes' : field === 'ownedBooks' ? 'paper_book' : 'goods', value);
+    else if (field === 'ownedBooks') bookCells.push(value);
+    else if (field === 'ownedEpisodes' || field === 'ownedGoods') {
+      const r = interpretOwned(field === 'ownedEpisodes' ? 'episodes' : 'goods', value);
       owned.push(...r.items);
       notes.push(...r.notes);
     } else if (field === 'wiki' || field === 'ott' || field === 'link') {
@@ -353,8 +359,23 @@ function fromTable(
     ...rows.map(([k, v]) => `${plainText(k ?? '').replace(/\s+/g, ' ')}: ${plainText(v ?? '', { urls: true })}`),
     toggles,
   ].filter(Boolean).join('\n');
-  return build({ ...base, titles, tags, memo, raw }, { entries: watch.entries, reviews, owned, links, notes: [...watch.notes, ...notes] });
+  const b = booksFromCell(bookCells.join('\n'), {
+    ...ownerOf(base.sourceRef, base.origin, base.section, titles, tags),
+    marks: tags.marks.filter((m) => m.type === 'paper_book'),
+    about: toggles,
+  });
+  notes.push(...b.notes);
+  return { record: build({ ...base, titles, tags, memo, raw }, { entries: watch.entries, reviews, owned, links, notes: [...watch.notes, ...notes] }), books: b.books };
 }
+
+const ownerOf = (sourceRef: string, origin: ImportOrigin, section: string, titles: Titles, tags: Pick<Tags, 'tags'>): BookOwner => ({
+  sourceRef,
+  origin,
+  section,
+  title: displayTitle(titles),
+  keys: titleKeys(titles),
+  originalAnimation: tags.tags.some((t) => /^original animation$/i.test(t)),
+});
 
 // ── 목록 ('시청 예정' 등) ────────────────────────────────────────────────
 
@@ -427,11 +448,18 @@ function unwrap(item: ItemBlock): ItemBlock[] {
 
 // ── 페이지 ────────────────────────────────────────────────────────────
 
-function readPage(page: NotionPage): ParsedExport {
+interface PageResult extends ParsedExport {
+  /** 이 페이지의 기록 안에 링크된 데이터베이스 ID → 그 애니 */
+  databaseOwners: Map<string, BookOwner>;
+}
+
+function readPage(page: NotionPage): PageResult {
   const blocks = parseMarkdown(page.body);
   const toc = readToc(blocks);
   const refs = new Refs();
   const records: ParsedRecord[] = [];
+  const books: ParsedBook[] = [];
+  const databaseOwners = new Map<string, BookOwner>();
   const unsupported: ImportUnsupported[] = [];
   const leftovers = new Map<string, string[]>();
   let heading = '';
@@ -442,14 +470,12 @@ function readPage(page: NotionPage): ParsedExport {
   if (pageTable?.type === 'table') {
     const others = blocks.filter((b) => b !== pageTable);
     const kind: WorkKind = /극장판|영화|movie/i.test(page.title) ? 'movie' : 'series';
-    records.push(
-      fromTable(
+    const one = fromTable(
         { sourceRef: `notion:${page.id}`, origin: 'page', section: page.title, kind, titles: parseTitles(page.title), hashSource: page.body, tocText: '', rating: null },
         pageTable.rows,
         others,
-      ),
-    );
-    return { records, unsupported };
+      );
+    return { records: [one.record], books: one.books, unsupported, databaseOwners };
   }
 
   const keep = (text: string) => {
@@ -487,8 +513,7 @@ function readPage(page: NotionPage): ParsedExport {
         titles.titleEn ??= found.titles.titleEn;
       }
       const tocText = found?.text ?? '';
-      records.push(
-        fromTable(
+      const one = fromTable(
           {
             sourceRef: refs.next(`notion:${page.id}#${kind}:${normalizeSearch(displayTitle(titles))}`),
             origin: 'record',
@@ -501,8 +526,12 @@ function readPage(page: NotionPage): ParsedExport {
           },
           table.rows,
           b.children.filter((c) => c !== table),
-        ),
-      );
+        );
+      records.push(one.record);
+      books.push(...one.books);
+      for (const m of b.raw.matchAll(/([0-9a-f]{32})(?:_all)?\.csv/gi)) {
+        databaseOwners.set(m[1]!.toLowerCase(), ownerOf(one.record.sourceRef, 'database', section, one.record, readTags(tocText)));
+      }
       continue;
     }
     if (intent === null) {
@@ -511,18 +540,21 @@ function readPage(page: NotionPage): ParsedExport {
     }
     for (const item of unwrap(b)) {
       if (plainText(item.text) === '') continue;
-      if (intent === 'excluded' || intent === 'book') {
+      if (intent === 'book') {
+        // 'ETC' 처럼 묶음 안의 것은 제목의 종류(웹툰 등)를 따르지 않는다
+        books.push(bookFromListItem(item, section, item !== b, (title) => refs.next(`notion:${page.id}#book:${normalizeSearch(title)}`)));
+      } else if (intent === 'excluded') {
         unsupported.push({ reason: intent, title: cut(plainText(item.text), 200), section, count: 1, raw: cut(blocksToText([item]), RAW_MAX) });
       } else records.push(fromListItem(item, page, section, intent, refs));
     }
   }
-  if (records.length === 0 && unsupported.length === 0) {
-    return { records, unsupported: [{ reason: 'page', title: page.title, section: page.path.split('/').slice(0, -1).pop() ?? null, count: 1, raw: cut(blocksToText(blocks), 4000) }] };
+  if (records.length === 0 && books.length === 0 && unsupported.length === 0) {
+    return { records, books, databaseOwners, unsupported: [{ reason: 'page', title: page.title, section: page.path.split('/').slice(0, -1).pop() ?? null, count: 1, raw: cut(blocksToText(blocks), 4000) }] };
   }
   for (const [name, texts] of leftovers) {
     if (texts.length > 0) unsupported.push({ reason: 'section', title: name || page.title, section: page.title, count: 1, raw: cut(texts.join('\n'), 4000) });
   }
-  return { records, unsupported };
+  return { records, books, unsupported, databaseOwners };
 }
 
 // ── 데이터베이스 ───────────────────────────────────────────────────────
@@ -548,7 +580,7 @@ function count(text: string): number | null {
 /** 링크 칸이 주소만 적은 글이면 링크 모양으로 */
 const linkify = (text: string): string => (parseInline(text).some((p) => p.url) ? text : text.replace(/https?:\/\/[^\s,]+/g, (u) => `[${new URL(u).hostname.replace(/^www\./, '')}](${u})`));
 
-function fromRow(db: NotionDatabase, row: NotionRow, refs: Refs): ParsedRecord {
+function fromRow(db: NotionDatabase, row: NotionRow, refs: Refs): { record: ParsedRecord; books: ParsedBook[] } {
   const titles = parseTitles(row.title);
   const values = new Map<Field, string>();
   const memo: string[] = [];
@@ -619,7 +651,7 @@ function fromRow(db: NotionDatabase, row: NotionRow, refs: Refs): ParsedRecord {
 
   const owned: ImportOwned[] = [];
   const links: ImportRecord['links'] = [];
-  for (const [f, t] of [['ownedEpisodes', 'episodes'], ['ownedBooks', 'paper_book'], ['ownedGoods', 'goods']] as const) {
+  for (const [f, t] of [['ownedEpisodes', 'episodes'], ['ownedGoods', 'goods']] as const) {
     if (!get(f)) continue;
     const r = interpretOwned(t, get(f));
     owned.push(...r.items);
@@ -639,9 +671,12 @@ function fromRow(db: NotionDatabase, row: NotionRow, refs: Refs): ParsedRecord {
   const body = blocksToText(parseMarkdown(row.body));
   if (body) reviews.push({ key: 'page', body });
   const props = [...row.props].map(([k, v]) => `${k}: ${v}`).join('\n');
-  return build(
+  const sourceRef = row.pageId ? `notion:${row.pageId}` : refs.next(`notion:${db.id}#${normalizeSearch(row.title)}`);
+  const b = booksFromCell(get('ownedBooks'), { ...ownerOf(sourceRef, 'database', db.title, titles, { tags: list('tags') }), marks: [], about: '' });
+  notes.push(...b.notes);
+  const record = build(
     {
-      sourceRef: row.pageId ? `notion:${row.pageId}` : refs.next(`notion:${db.id}#${normalizeSearch(row.title)}`),
+      sourceRef,
       origin: 'database',
       section: db.title,
       kind,
@@ -654,9 +689,10 @@ function fromRow(db: NotionDatabase, row: NotionRow, refs: Refs): ParsedRecord {
     },
     { entries: watch.entries, reviews, owned, links, notes },
   );
+  return { record, books: b.books };
 }
 
-function readDatabase(db: NotionDatabase): ParsedExport {
+function readDatabase(db: NotionDatabase, owner: BookOwner | null): ParsedExport {
   const filled = db.rows.filter((r) => r.title !== '');
   const blank = db.rows.length - filled.length;
   const unsupported: ImportUnsupported[] = [];
@@ -668,15 +704,17 @@ function readDatabase(db: NotionDatabase): ParsedExport {
   }
   if (filled.length === 0) {
     if (blank === 0) skip('empty_database', 0, null);
-    return { records: [], unsupported };
+    return { records: [], books: [], unsupported };
   }
   const kind = databaseKind(db);
+  if (kind === 'book_database') return { records: [], books: booksFromDatabase(db, filled, owner), unsupported };
   if (kind !== 'media') {
     skip(kind, filled.length, cut([db.columns.join(' | '), ...filled.map((r) => [r.title, ...db.columns.slice(1).map((c) => r.props.get(c) ?? '')].join(' | '))].join('\n'), RAW_MAX));
-    return { records: [], unsupported };
+    return { records: [], books: [], unsupported };
   }
   const refs = new Refs();
-  return { records: filled.map((r) => fromRow(db, r, refs)), unsupported };
+  const rows = filled.map((r) => fromRow(db, r, refs));
+  return { records: rows.map((r) => r.record), books: rows.flatMap((r) => r.books), unsupported };
 }
 
 /** 여러 작품이 같은 시청 링크를 쓰면 알려 준다 (복사해 붙이다 안 고친 것일 수 있음) */
@@ -689,16 +727,38 @@ function markSharedLinks(records: ParsedRecord[]): void {
   }
 }
 
+/** 애니를 모르는 도서는 이름이 같은 작품으로 짐작하고(확인 필요), 같은 애니의 표와 도서 DB 가 다르면 알린다 */
+function linkBooks(books: ParsedBook[], records: ParsedRecord[]): void {
+  for (const b of books) {
+    if (!b.link) {
+      const keys = bookLinkKeys(b);
+      const found = records.find((r) => [...titleKeys(r)].some((k) => keys.has(k)));
+      if (found) {
+        b.link = { sourceRef: found.sourceRef, title: displayTitle(found), reason: 'title' };
+        b.notes.push({ level: 'unresolved', code: 'link_guess', text: displayTitle(found) });
+      }
+    }
+    if (b.origin !== 'database' || b.ownership === 'owned' || b.bookType === null) continue;
+    const told = books.find((x) => x.link?.reason === 'record' && x.link.sourceRef === b.link?.sourceRef && x.bookType === b.bookType && x.ownership === 'owned');
+    if (told) b.notes.push({ level: 'unresolved', code: 'owned_mismatch', text: cut(told.raw, 500) });
+  }
+}
+
 export function readRecords(source: NotionExport): ParsedExport {
-  const parts = [...source.pages.map(readPage), ...source.databases.map(readDatabase)];
+  const pages = source.pages.map(readPage);
+  const owners = new Map(pages.flatMap((p) => [...p.databaseOwners]));
+  const parts: ParsedExport[] = [...pages, ...source.databases.map((d) => readDatabase(d, owners.get(d.id) ?? null))];
   const records = parts.flatMap((p) => p.records);
+  // 애니의 표에 적힌 도서가 먼저 — 같은 도서가 도서 데이터베이스에도 있으면 뒤의 것이 "중복 후보"
+  const books = parts.flatMap((p) => p.books);
   // 표로 적은 기록이 먼저, 목록은 뒤 — 같은 제목이면 뒤의 것이 "중복 후보"
   const order: Record<ImportOrigin, number> = { record: 0, page: 0, database: 0, list: 1 };
   records.sort((a, b) => order[a.origin] - order[b.origin]);
   markSharedLinks(records);
+  linkBooks(books, records);
   const unsupported = parts.flatMap((p) => p.unsupported);
   if (source.attachments.length > 0) {
     unsupported.push({ reason: 'attachments', title: '', section: null, count: source.attachments.length, raw: source.attachments.map((a) => { try { return decodeURIComponent(a); } catch { return a; } }).join('\n') });
   }
-  return { records, unsupported };
+  return { records, books, unsupported };
 }

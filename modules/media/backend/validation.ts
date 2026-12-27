@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ENTRY_TYPES, LINK_TYPES, OWNED_TYPES, RUN_STATUSES, WATCH_STATUSES, WORK_KINDS } from '../types/index.js';
+import { BOOK_OWNERSHIPS, BOOK_TYPES, ENTRY_TYPES, LINK_TYPES, OWNED_TYPES, RUN_STATUSES, WATCH_STATUSES, WORK_KINDS } from '../types/index.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -137,6 +137,23 @@ const ownedFields = {
 };
 export const createOwnedSchema = z.object(ownedFields);
 export const updateOwnedSchema = z.object(ownedFields).partial();
+
+const bookFields = {
+  /** 붙일 작품 (null = 애니 없이 따로) */
+  workId: uuid.nullable().optional(),
+  title: z.string().trim().min(1, '제목을 적어 주세요.').max(300),
+  bookType: z.enum(BOOK_TYPES).nullable().optional(),
+  isOriginal: z.boolean().optional(),
+  totalVolumes: intOrNull(100000).optional(),
+  ownership: z.enum(BOOK_OWNERSHIPS).optional(),
+  ownedVolumes: intOrNull(100000).optional(),
+  ownedPaper: intOrNull(100000).optional(),
+  ownedEbook: intOrNull(100000).optional(),
+  memo: longText(5000).optional(),
+};
+export const createBookSchema = z.object(bookFields);
+export const updateBookSchema = z.object(bookFields).partial();
+export const listBooksQuerySchema = z.object({ q: z.string().max(200).optional() });
 
 const linkFields = {
   entryId: uuid.nullable().optional(),

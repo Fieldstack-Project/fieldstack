@@ -51,7 +51,7 @@ export function makeZip(files: Record<string, string | Buffer>): Buffer {
 
 export const PAGE_ID = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const DB_ID = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-const BOOK_ID = 'cccccccccccccccccccccccccccccccc';
+export const BOOK_ID = 'cccccccccccccccccccccccccccccccc';
 export const ROW_IDS = ['1', '2', '3', '4'].map((c) => c.repeat(32));
 
 export interface FakeOptions {
@@ -61,6 +61,8 @@ export interface FakeOptions {
   status?: string;
   /** 첫 기록의 나무위키 주소 */
   wiki?: string;
+  /** 고양이 탐정단의 도서 보유 상태 */
+  books?: string;
   /** 데이터베이스 첫 행의 본문 */
   rowBody?: string;
 }
@@ -85,7 +87,7 @@ function mainPage(o: FakeOptions): string {
 
 [3. 구름 위 정원](#a3) **[ 1기 END ]**
 
-[4. 모래시계 기사](#a4) **[ 1기 END ] [ 2기 END ]**
+[4. 모래시계 기사](#a4) **[ 1기 END ] [ 2기 END ] [ Book(e-book) 🏷️ ]**
 
 [애니메이션 영화 부분](#b)
 
@@ -94,6 +96,8 @@ function mainPage(o: FakeOptions): string {
 # 애니메이션 부분
 
 1. **별빛 우체국**
+    - :: 발행 상황 ::
+        - [별빛 우체국 도서 DB](fake/%EB%B3%84%20${BOOK_ID}.csv)
 ${table([
   ['후기 / 의견', o.review ?? '편지를 배달하는 장면이 오래 남았다.<br>마지막 화가 특히 좋았다.'],
   ['시청 여부', o.status ?? '2기까지 완주, 3기 대기'],
@@ -106,11 +110,13 @@ ${table([
 ${table([
   ['후기 / 의견', '가볍게 보기 좋다. 쿨마다 범인이 뻔한 것은 아쉽다.'],
   ['시청 여부', '1기 완주 (N회차 다시 봄)'],
+  ['도서 보유 상태<br>(ebook 포함)', o.books ?? '✅│(도서) 총 8권 중 2권 보유 / 소설 앤솔로지 2권(JP) 중 0권<br>　 │(ebook) 총 8권 중 1권 보유'],
 ])}
 3. **구름 위 정원**
 ${table([
   ['후기 / 의견', '-'],
   ['시청 여부', '잘 모르겠음'],
+  ['도서 보유 상태', '❌│(도서) 총 -권 중 0권 보유<br>　 │(ebook) 총 -권 중 0권 보유'],
 ])}
 4. **모래시계 기사**
 ${table([
@@ -138,6 +144,10 @@ ${table([
 # 도서 목록
 
 - 가짜 만화책
+    - 만화책 1~2권 보유중
+    - 가짜코믹스임
+- 달 아래 온실
+    - 라노벨 / 발매 시작
 `;
 }
 
@@ -146,6 +156,15 @@ const CSV = `이름,상태,시작일,완료일,회차,본 화,전체 화수,후�
 파도 소리 3기,시청 중,2025년 13월 40일,,N회차,5,,
 이름만 있는 작품,,,,,,,
 모래시계 기사,완료,,03. 02,,,,
+`;
+
+const BOOK_CSV = `이름,e북 여부,도서 분류,비고,일본 발매일,한국 발매일
+본편 - 1권,Yes,코믹스,,2023년 1월 5일,2024년 5월 1일
+본편 - 2권,Yes,코믹스,,2023년 6월 5일,2024년 9월 1일
+본편 - 3권,No,코믹스,국내 미정,2024년 1월 5일,
+앤솔로지 - 1권,No,코믹스,국내 미정,2024년 2월 5일,
+겨울 편지,No,소설,국내 미정,2024년 3월 5일,
+,No,,,,
 `;
 
 function files(o: FakeOptions): Record<string, string | Buffer> {
@@ -160,7 +179,7 @@ function files(o: FakeOptions): Record<string, string | Buffer> {
     [`가짜 시청 기록/애니 기록 ${DB_ID}.csv`]: CSV,
     [`가짜 시청 기록/애니 기록 ${DB_ID}_all.csv`]: `\uFEFF${CSV}`,
     ...Object.fromEntries(rows.map(([t, body], i) => [`가짜 시청 기록/애니 기록/${t} ${ROW_IDS[i]}.md`, `# ${t}\n\n${body}`])),
-    [`가짜 시청 기록/가짜 도서 DB ${BOOK_ID}_all.csv`]: '이름,발매일,e북 여부\n가짜 소설 1권,2024년 5월 1일,Yes\n,,\n',
+    [`가짜 시청 기록/별빛 우체국 도서 DB ${BOOK_ID}_all.csv`]: BOOK_CSV,
     [`가짜 시청 기록/잡담 ${'d'.repeat(32)}.md`]: '# 잡담\n\n시청 기록이 아닌 글.\n',
     '가짜 시청 기록/그림.png': Buffer.from([0x89, 0x50, 0x4e, 0x47]),
   };

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { FileMigrationRunner, SqliteProvider, type DbProvider } from '@fieldstack/core';
 
+import { BookService } from './books.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
 import { MediaError, MediaService } from './service.js';
 import { createTestPg, pgliteProvider } from '../../../apps/api/src/test-support/pglite-db';
@@ -225,6 +226,52 @@ async function scenario(db: DbProvider) {
   return { final, finalMovie, byStatus, categories: await svc.listCategories(USER) };
 }
 
+/** 원작 도서와 보유 권수 */
+async function bookScenario(db: DbProvider) {
+  const svc = new MediaService(db, null);
+  const books = new BookService(db);
+  const work = await svc.createWork(USER, { kind: 'series', titleKo: '가짜 도서관' });
+  const other = await svc.createWork(OTHER, { kind: 'series', titleKo: '남의 작품' });
+
+  const manga = await books.create(USER, { workId: work.id, title: '가짜 도서관', bookType: 'manga', totalVolumes: 12, ownedPaper: 3, ownedEbook: 1 });
+  expect(manga).toMatchObject({ ownership: 'owned', ownedVolumes: 3, ownedPaper: 3, ownedEbook: 1, isOriginal: true });
+  await books.create(USER, { workId: work.id, title: '가짜 도서관 앤솔로지', isOriginal: false, ownership: 'planned' });
+  const novel = await books.create(USER, { workId: work.id, title: '가짜 도서관', bookType: 'light_novel', ownership: 'owned' });
+  expect(novel.ownedVolumes).toBeNull(); // 보유하지만 권수 미상
+  const alone = await books.create(USER, { title: '애니 없는 책', bookType: 'novel', totalVolumes: 1 });
+  expect(alone).toMatchObject({ workId: null, ownership: 'none', ownedVolumes: 0 });
+
+  // 권수와 보유 상태가 서로 맞게
+  await expectError(books.create(USER, { title: 'x', totalVolumes: 2, ownedVolumes: 3 }), 'INVALID_INPUT');
+  await expectError(books.create(USER, { title: 'x', ownership: 'none', ownedVolumes: 1 }), 'INVALID_INPUT');
+  await expectError(books.update(USER, manga.id, { ownedVolumes: 2 }), 'INVALID_INPUT'); // 종이책이 3권인데
+  expect(await books.update(USER, manga.id, { ownedVolumes: 4, ownedPaper: 4 })).toMatchObject({ ownership: 'owned', ownedVolumes: 4, ownedEbook: 1 });
+  expect(await books.update(USER, alone.id, { ownedVolumes: 1 })).toMatchObject({ ownership: 'owned', ownedVolumes: 1 });
+  expect(await books.update(USER, alone.id, { ownership: 'planned' })).toMatchObject({ ownership: 'planned', ownedVolumes: 0, title: '애니 없는 책' });
+
+  // 목록·상세에 함께 (원작이 먼저), 검색
+  const listed = (await svc.listWorks(USER, { q: '가짜 도서관' }))[0]!;
+  expect(listed.books.map((b) => [b.bookType, b.isOriginal])).toEqual([['manga', true], ['light_novel', true], [null, false]]);
+  expect((await svc.getWork(USER, work.id))!.books).toEqual(listed.books);
+  expect((await books.list(USER, '애니없는')).map((b) => b.title)).toEqual(['애니 없는 책']);
+  expect(await books.list(USER, '%_|')).toEqual([]);
+
+  // 다른 사용자
+  expect(await books.list(OTHER)).toEqual([]);
+  expect(await books.update(OTHER, manga.id, { title: 'x' })).toBeNull();
+  expect(await books.remove(OTHER, manga.id)).toBe(false);
+  await expectError(books.create(USER, { title: 'x', workId: other.id }), 'UNKNOWN_WORK');
+  await expectError(books.update(USER, manga.id, { workId: other.id }), 'UNKNOWN_WORK');
+
+  // 붙이고 떼기, 작품을 지워도 도서는 남는다
+  expect((await books.update(USER, alone.id, { workId: work.id }))!.workId).toBe(work.id);
+  await svc.deleteWork(USER, work.id);
+  const left = await books.list(USER);
+  expect(left.map((b) => b.workId)).toEqual([null, null, null, null]);
+  expect(await books.remove(USER, alone.id)).toBe(true);
+  return left;
+}
+
 describe('검색 정규화', () => {
   it('띄어쓰기·대소문자·기호·전각·가타카나를 무시한다', () => {
     expect(normalizeSearch('진격의 거인')).toBe('진격의거인');
@@ -248,6 +295,7 @@ describe('미디어 기록 — SQLite 와 PostgreSQL(PGlite) 결과가 같다', 
     await sqlite.connect();
     await migrate(sqlite);
     const a = await scenario(sqlite);
+    const booksA = await bookScenario(sqlite);
     await sqlite.disconnect();
 
     const pg = await createTestPg();
@@ -255,9 +303,11 @@ describe('미디어 기록 — SQLite 와 PostgreSQL(PGlite) 결과가 같다', 
     await pdb.connect();
     await migrate(pdb);
     const b = await scenario(pdb);
+    const booksB = await bookScenario(pdb);
     await pg.close();
 
     expect(strip(a)).toEqual(strip(b));
+    expect(strip(booksA)).toEqual(strip(booksB));
     // 보존: 재시청(완료 2번)·후속작 대기 자리·보유/미보유·수량 미상
     const s1 = a.final!.entries.find((e) => e.label === '1기')!;
     expect(s1.completedCount).toBe(2);

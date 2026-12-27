@@ -26,7 +26,8 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-media-import-'));
 afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
 interface Item { key: string; titleKo: string; origin: string; classification: string; selected: boolean }
-interface Preview { importId: string; fileName: string; counts: Record<string, number>; items: Item[] }
+interface Book { id: string; workId: string | null; title: string; ownedVolumes: number | null; totalVolumes: number | null }
+interface Preview { importId: string; fileName: string; counts: Record<string, number>; items: Item[]; bookCounts: Record<string, number>; books: (Book & Item & { target: string })[] }
 interface Work { id: string; titleKo: string; reviewCount: number }
 
 async function start(db: DbProvider) {
@@ -127,11 +128,41 @@ async function scenario(db: DbProvider): Promise<void> {
     expect(r3.data).toMatchObject({ updated: 0, kept: 1, reviewsKept: 1 });
     expect((await s.call<{ reviews: { body: string }[] }>('GET', `/works/${work.id}`)).data.reviews.map((r) => r.body)).toEqual(['화면에서 고침']);
 
+    // 도서: 이미 가져온 애니에 나중에 붙이고, 다시 넣어도 늘지 않는다
+    const p4 = await preview(fakeNotionExport());
+    expect(p4.bookCounts).toMatchObject({ total: 9, new: 8, duplicate: 1 });
+    const cat = p4.books.find((b) => b.title === '고양이 탐정단')!;
+    expect(cat.target).toMatch(/^work:/);
+    const alone = p4.books.find((b) => b.title === '가짜 만화책')!;
+    const bookKeys = p4.books.filter((b) => b.selected).map((b) => b.key);
+    expect((await s.call('POST', '/import/notion/apply', { importId: p4.importId, keys: bookKeys, bookTargets: { [cat.key]: 'nonsense' } })).status).toBe(400);
+    const r4 = await s.call<{ books: { created: number } }>('POST', '/import/notion/apply', { importId: p4.importId, keys: bookKeys, bookTargets: { [alone.key]: cat.target } });
+    expect(r4).toMatchObject({ status: 200, data: { created: 0, books: { created: 8, waiting: 0 } } });
+    const p5 = await preview(fakeNotionExport());
+    expect(p5.bookCounts).toMatchObject({ new: 0, duplicate: 1, unchanged: 8 });
+    await s.call('POST', '/import/notion/apply', { importId: p5.importId, keys: p5.books.filter((b) => b.classification === 'unchanged').map((b) => b.key) });
+    const shelf = (await s.call<Book[]>('GET', '/books')).data;
+    expect(shelf).toHaveLength(8);
+    expect(await totals()).toEqual(first);
+    const catBooks = (await s.call<{ books: Book[] }>('GET', `/works/${cat.target.slice(5)}`)).data.books;
+    expect(catBooks.map((b) => [b.title, b.ownedVolumes, b.totalVolumes])).toEqual([['고양이 탐정단', 2, 8], ['가짜 만화책', 2, null], ['고양이 탐정단 소설 앤솔로지', 0, 2]]);
+
+    // 도서 API
+    const made = await s.call<Book>('POST', '/books', { title: '직접 적은 책', totalVolumes: 3, ownedVolumes: 1 });
+    expect(made).toMatchObject({ status: 201, data: { workId: null, ownership: 'owned', ownedVolumes: 1 } });
+    expect((await s.call('PUT', `/books/${made.data.id}`, { ownedVolumes: 9 })).code).toBe('INVALID_INPUT');
+    expect((await s.call('PUT', `/books/${made.data.id}`, { ownedVolumes: 2 })).data).toMatchObject({ ownedVolumes: 2, totalVolumes: 3 });
+    expect((await s.call<Book[]>('GET', `/books?q=${encodeURIComponent('직접적은')}`)).data).toHaveLength(1);
+    expect((await s.call<Book[]>('GET', '/books', undefined, OTHER)).data).toEqual([]);
+    expect((await s.call('DELETE', `/books/${made.data.id}`, undefined, OTHER)).status).toBe(404);
+    expect((await s.call('DELETE', `/books/${made.data.id}`)).status).toBe(200);
+    expect((await s.call('POST', '/books', { title: ' ' })).status).toBe(400);
+
     // 이력 — 본인 것만
     const history = (await s.call<{ id: string; created: number }[]>('GET', '/import/history')).data;
-    expect(history.map((h) => h.created)).toEqual([0, 9]);
-    expect((await s.call<unknown[]>('GET', `/import/history/${history[1]!.id}`)).data).toHaveLength(9);
-    expect((await s.call('GET', `/import/history/${history[1]!.id}`, undefined, OTHER)).status).toBe(404);
+    expect(history.map((h) => h.created)).toEqual([8, 0, 9]);
+    expect((await s.call<unknown[]>('GET', `/import/history/${history[2]!.id}`)).data).toHaveLength(9);
+    expect((await s.call('GET', `/import/history/${history[2]!.id}`, undefined, OTHER)).status).toBe(404);
     expect((await s.call('GET', '/import/history/not-a-uuid')).status).toBe(404);
     expect((await s.call<unknown[]>('GET', '/import/history', undefined, OTHER)).data).toEqual([]);
     expect(await s.call('POST', '/import/notion/apply', { importId: p3.importId, keys: ['0'] }, OTHER)).toMatchObject({ status: 410, code: 'IMPORT_EXPIRED' });

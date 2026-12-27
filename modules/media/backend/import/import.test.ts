@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FileMigrationRunner, SqliteProvider, type DbProvider } from '@fieldstack/core';
 
 import type { ImportApplyResult, ImportPreview, ImportPreviewItem } from '../../types/import.js';
+import { BookService } from '../books.js';
 import { MediaError, MediaService } from '../service.js';
+import { interpretBookCell } from './books.js';
 import { interpretOwned, interpretWatch, parseDate, parseEntryNames } from './interpret.js';
 import { readNotionExport } from './notion-files.js';
 import { listIntent, parseTitles, readRecords, titleKeys } from './records.js';
@@ -113,6 +115,23 @@ describe('원문 읽기 규칙', () => {
     expect(of('❌│총 10권 중 0권 구매')).toEqual([]);
   });
 
+  it('도서 보유 칸: 종이·전자를 한 도서로, 권수 미상은 null, 아는 것이 없으면 만들지 않는다', () => {
+    const of = (t: string) => interpretBookCell(t).drafts.map((d) => [d.label, d.bookType, d.ownership, d.owned, d.total, d.paper, d.ebook]);
+    expect(of('✅│(도서) 총 8권 중 2권 보유\n│(ebook) 총 8권 중 1권 보유')).toEqual([[null, null, 'owned', 2, 8, 2, 1]]);
+    expect(of('❌│(도서) 총 -권 중 0권 보유\n│(ebook) 총 -권 중 0권 보유')).toEqual([]);
+    expect(of('❌│(도서) 총 14(JP 16)권 중 0권 보유 / 소설 앤솔로지 3권(JP) 중 0권')).toEqual([
+      [null, null, 'none', 0, 14, 0, null],
+      ['소설 앤솔로지', 'novel', 'none', 0, 3, 0, null],
+    ]);
+    expect(of('✅│(도서) 소설 보유 / 만화책 1~6권 보유\n│(ebook) 총 -권 중 0권 보유')).toEqual([
+      [null, 'novel', 'owned', null, null, null, null],
+      [null, 'manga', 'owned', 6, null, 6, null],
+    ]);
+    expect(of('[ 만화, 소설 구매 예정 / 전자책 구매 안 함 ]\n❌│(도서) 총 -권 중 0권 보유').map((d) => d.slice(0, 3))).toEqual([[null, 'manga', 'planned'], [null, 'novel', 'planned']]);
+    expect(of('❌│(도서) 총 4권 중 0권 보유 [ 소설 ]')).toEqual([[null, 'novel', 'none', 0, 4, 0, null]]);
+    expect(of('❌│이 작품에 관련한 도서는 없음')).toEqual([]);
+  });
+
   it('제목·목록 제목', () => {
     expect(parseTitles('별빛 우체국 (星あかり郵便局 / Starlight Post)')).toEqual({ titleKo: '별빛 우체국', titleJa: '星あかり郵便局', titleEn: 'Starlight Post', aliases: [] });
     expect(titleKeys(parseTitles('고양이 탐정단 시리즈'))).toEqual(titleKeys(parseTitles('고양이탐정단')));
@@ -125,7 +144,7 @@ describe('파일 읽기', () => {
     const ex = readNotionExport(fakeNotionExport());
     expect(ex.pages.map((p) => p.title)).toEqual(['가짜 시청 기록', '잡담']);
     expect(ex.pages[0]!.id).toBe(PAGE_ID);
-    expect(ex.databases.map((d) => [d.title, d.rows.length])).toEqual([['애니 기록', 4], ['가짜 도서 DB', 2]]);
+    expect(ex.databases.map((d) => [d.title, d.rows.length])).toEqual([['애니 기록', 4], ['별빛 우체국 도서 DB', 6]]);
     expect(ex.databases[0]!.rows.map((r) => r.pageId)).toEqual(ROW_IDS);
     expect(ex.databases[0]!.rows[0]!.body).toContain('둘째 문단.');
   });
@@ -134,13 +153,26 @@ describe('파일 읽기', () => {
     const { unsupported } = readRecords(readNotionExport(fakeNotionExport()));
     expect(unsupported.map((u) => [u.reason, u.count])).toEqual([
       ['excluded', 1],
-      ['book', 1],
       ['section', 1],
       ['section', 1],
       ['page', 1],
       ['empty_rows', 1],
-      ['book_database', 1],
       ['attachments', 1],
+    ]);
+  });
+
+  it('도서: 애니 표·목록·도서 DB 를 애니에 잇고, 이름만 같은 연결은 확인하게 한다', () => {
+    const { books } = readRecords(readNotionExport(fakeNotionExport()));
+    expect(books.map((b) => [b.title, b.bookType, b.isOriginal, b.ownership, b.ownedVolumes, b.totalVolumes, b.link && `${b.link.reason}:${b.link.title}`, b.notes.map((n) => n.code).join()])).toEqual([
+      ['별빛 우체국', 'novel', true, 'owned', 3, null, 'record:별빛 우체국', ''],
+      ['고양이 탐정단', null, true, 'owned', 2, 8, 'record:고양이 탐정단', ''],
+      ['고양이 탐정단 소설 앤솔로지', 'novel', false, 'none', 0, 2, 'record:고양이 탐정단', ''],
+      ['모래시계 기사', null, true, 'planned', 0, null, 'record:모래시계 기사', ''],
+      ['가짜 만화책', 'manga', true, 'owned', 2, null, null, ''],
+      ['달 아래 온실', 'light_novel', true, 'none', 0, null, 'title:달 아래 온실', 'link_guess'],
+      ['별빛 우체국', 'manga', true, 'owned', 2, 3, 'database:별빛 우체국', ''],
+      ['별빛 우체국 앤솔로지', 'manga', false, 'none', 0, 1, 'database:별빛 우체국', ''],
+      ['별빛 우체국 겨울 편지', 'novel', false, 'none', 0, 1, 'database:별빛 우체국', 'owned_mismatch'],
     ]);
   });
 
@@ -215,7 +247,7 @@ async function scenario(db: DbProvider) {
   const postId = one.items[0]!.workId!;
   const made = (await media.getWork(USER, postId))!;
   expect(made.entries.map((e) => [e.label, e.status, e.runs.length])).toEqual([['1기', 'completed', 1], ['2기', 'completed', 1], ['3기', 'waiting_sequel', 0]]);
-  expect(made.owned.map((o) => [o.itemType, o.quantity, o.entryId === made.entries[0]!.id])).toEqual([['episodes', null, true], ['paper_book', 3, false]]);
+  expect(made.owned.map((o) => [o.itemType, o.quantity, o.entryId === made.entries[0]!.id])).toEqual([['episodes', null, true]]);
   expect(made.links.map((l) => [l.linkType, l.label, l.version])).toEqual([['wiki', '나무위키', null], ['ott', '가짜티비', '자막'], ['ott', '가짜티비', '더빙']]);
   expect(made.reviews[0]).toMatchObject({ body: '편지를 배달하는 장면이 오래 남았다.\n마지막 화가 특히 좋았다.', userEditedAt: null });
   expect((await media.listCategories(USER)).map((c) => c.name)).toEqual(['TOP Pick', 'Middle Pick', 'HOT']);
@@ -304,6 +336,82 @@ async function scenario(db: DbProvider) {
   return { counts: first.counts, history: history.map((h) => [h.created, h.updated, h.kept, h.skipped]), totals: await totals() };
 }
 
+// ── 도서: 작품과 따로 고르고, 애니를 나중에 가져와도 붙는다 ────────────────
+
+const BOOK_USER = '0b6f1b9e-5555-4222-8333-444455556666';
+
+async function bookScenario(db: DbProvider) {
+  const media = new MediaService(db, null);
+  const shelf = new BookService(db);
+  let clock = Date.parse('2026-02-01T00:00:00Z');
+  const svc = new ImportService(db, () => (clock += 1000));
+  const book = (p: ImportPreview, title: string, type: string | null) => p.books.find((b) => b.title === title && b.bookType === type)!;
+  const read = (o = {}) => svc.preview(BOOK_USER, fakeNotionExport(o), 'fake.zip');
+  const workId = async (title: string) => (await media.listWorks(BOOK_USER, { q: title })).find((w) => w.titleKo === title)!.id;
+
+  const first = await read();
+  expect(first.bookCounts).toEqual({ total: 9, new: 8, duplicate: 1, conflict: 0, unchanged: 0, unresolved: 2 });
+  expect(book(first, '별빛 우체국 겨울 편지', 'novel')).toMatchObject({ classification: 'duplicate', selected: false, matches: [{ title: '별빛 우체국', section: '애니메이션 부분' }] });
+  const recordKey = (title: string) => first.items.find((i) => i.titleKo === title)!.key;
+  expect(book(first, '별빛 우체국', 'manga').target).toBe(`record:${recordKey('별빛 우체국')}`);
+  expect(book(first, '가짜 만화책', 'manga').target).toBe('none');
+
+  // 애니는 '고양이 탐정단'만, 도서는 고른 신규 모두 → 나머지는 애니를 기다린다
+  const picked = first.books.filter((b) => b.selected).map((b) => b.key);
+  const one = await svc.apply(BOOK_USER, first.importId, [recordKey('고양이 탐정단'), ...picked], { [book(first, '달 아래 온실', 'light_novel').key]: 'none' });
+  expect([tally(one), one.books]).toEqual([[1, 0, 0, 10, 0], { created: 8, updated: 0, kept: 0, skipped: 1, waiting: 4 }]);
+  const catId = await workId('고양이 탐정단');
+  const cat = (await media.getWork(BOOK_USER, catId))!;
+  expect(cat.books.map((b) => [b.title, b.ownedVolumes, b.totalVolumes, b.ownedPaper, b.ownedEbook, b.userEditedAt])).toEqual([
+    ['고양이 탐정단', 2, 8, 2, 1, null],
+    ['고양이 탐정단 소설 앤솔로지', 0, 2, null, null, null],
+  ]);
+  expect((await shelf.list(BOOK_USER)).filter((b) => b.workId === null)).toHaveLength(6);
+
+  // 애니를 나중에 가져오면 기다리던 도서가 붙는다 ("따로"로 고른 것은 그대로)
+  const second = await read();
+  expect(second.bookCounts).toMatchObject({ new: 0, duplicate: 1, unchanged: 8 });
+  const two = await svc.apply(BOOK_USER, second.importId, selected(second));
+  expect([two.created, two.books.created]).toEqual([8, 0]);
+  const post = (await media.getWork(BOOK_USER, await workId('별빛 우체국')))!;
+  expect(post.books.map((b) => [b.title, b.bookType, b.isOriginal])).toEqual([
+    ['별빛 우체국', 'novel', true],
+    ['별빛 우체국', 'manga', true],
+    ['별빛 우체국 앤솔로지', 'manga', false],
+  ]);
+  expect((await shelf.list(BOOK_USER)).filter((b) => b.workId === null).map((b) => b.title)).toEqual(['가짜 만화책', '달 아래 온실']);
+
+  // 같은 파일을 다시, 모두 골라도 늘지 않는다
+  const third = await read();
+  const none = await svc.apply(BOOK_USER, third.importId, third.books.filter((b) => b.classification === 'unchanged').map((b) => b.key));
+  expect([none.historyId, none.books.created, (await shelf.list(BOOK_USER)).length]).toEqual([null, 0, 8]);
+
+  // 노션이 바뀜: 안 고친 도서는 바꾸고, 앱에서 고친 도서는 그대로
+  const v2 = { books: '✅│(도서) 총 9권 중 4권 보유' };
+  const changed = await read(v2);
+  expect(book(changed, '고양이 탐정단', null)).toMatchObject({ classification: 'conflict', keepsApp: false, selected: false, target: `work:${catId}` });
+  expect((await svc.apply(BOOK_USER, changed.importId, [book(changed, '고양이 탐정단', null).key])).books).toMatchObject({ updated: 1, kept: 0 });
+  const mine = (await media.getWork(BOOK_USER, catId))!.books[0]!;
+  expect([mine.ownedVolumes, mine.totalVolumes, mine.userEditedAt]).toEqual([4, 9, null]);
+  await shelf.update(BOOK_USER, mine.id, { ownedVolumes: 5, ownedPaper: 5 });
+  const again = await read({ books: '✅│(도서) 총 9권 중 6권 보유' });
+  expect(book(again, '고양이 탐정단', null)).toMatchObject({ classification: 'conflict', keepsApp: true });
+  expect((await svc.apply(BOOK_USER, again.importId, [book(again, '고양이 탐정단', null).key])).books).toMatchObject({ updated: 0, kept: 1 });
+  expect((await shelf.get(BOOK_USER, mine.id))!.ownedVolumes).toBe(5);
+
+  // 앱에서 지운 도서는 고르지 않은 채로 다시 물어본다
+  await shelf.remove(BOOK_USER, mine.id);
+  expect(book(await read(), '고양이 탐정단', null)).toMatchObject({ classification: 'new', importedBefore: true, selected: false });
+
+  // 없는 작품에 붙이려 하면 아무것도 저장하지 않는다
+  const bad = await read();
+  await expect(svc.apply(BOOK_USER, bad.importId, [book(bad, '고양이 탐정단', null).key], { [book(bad, '고양이 탐정단', null).key]: `work:${USER}` })).rejects.toMatchObject({ code: 'UNKNOWN_WORK' });
+  expect(await shelf.list(BOOK_USER)).toHaveLength(7);
+  const items = (await svc.historyItems(BOOK_USER, one.historyId!))!;
+  expect(items.filter((i) => i.isBook).map((i) => [i.title, i.deleted, i.workId !== null])).toContainEqual(['고양이 탐정단', true, false]);
+  return (await shelf.list(BOOK_USER)).map(({ title, bookType, ownership, ownedVolumes, totalVolumes, memo }) => ({ title, bookType, ownership, ownedVolumes, totalVolumes, memo }));
+}
+
 describe('가져오기 시나리오', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-import-'));
   let sqlite: SqliteProvider;
@@ -333,6 +441,10 @@ describe('가져오기 시나리오', () => {
   it('SQLite', async () => void results.push(await scenario(sqlite)));
   it('PostgreSQL (PGlite)', async () => void results.push(await scenario(pgdb)));
   it('두 DB 결과가 같다', () => expect(results[0]).toEqual(results[1]));
+
+  it('도서: SQLite 와 PostgreSQL 이 같다', async () => {
+    expect(await bookScenario(sqlite)).toEqual(await bookScenario(pgdb));
+  });
 
   it('저장하다 실패하면 하나도 남기지 않는다', async () => {
     const user = '0b6f1b9e-7777-4222-8333-444455556666';

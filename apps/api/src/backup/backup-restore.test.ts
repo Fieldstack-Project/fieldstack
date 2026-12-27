@@ -297,6 +297,12 @@ async function addMedia(db: DbProvider, storage: StorageService, userId: string,
   await svc.addReview(userId, work.id, { body: '가짜 후기 — 복원 대조용', memo: '메모' });
   await svc.addOwned(userId, work.id, { itemType: 'paper_book', quantity: 7, owned: true });
   await svc.addOwned(userId, work.id, { itemType: 'goods', quantity: 1, owned: false });
+  const { BookService } = (await import(path.join(DIRS.modulesDir, 'media', 'backend', 'books.ts'))) as {
+    BookService: new (db: DbProvider) => { create(userId: string, input: unknown): Promise<unknown> };
+  };
+  const books = new BookService(db);
+  await books.create(userId, { workId: work.id, title: '가짜 애니', bookType: 'manga', totalVolumes: 12, ownedPaper: 3, ownedEbook: 1 });
+  await books.create(userId, { title: '애니 없는 가짜 책', ownership: 'planned', isOriginal: false });
   const poster = crypto.randomBytes(3000);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(poster);
   await svc.setPoster(userId, work.id, poster, 'poster.png');
@@ -342,6 +348,10 @@ async function snapshot(db: DbProvider) {
   );
   const reviews = await db.query<{ body: string; memo: string }>('SELECT body, memo FROM media_reviews ORDER BY body');
   const owned = await db.query<{ item_type: string; quantity: unknown; owned: unknown }>('SELECT item_type, quantity, owned FROM media_owned ORDER BY item_type');
+  const books = await db.query<{ title: string; title_ko: string | null; book_type: string | null; is_original: unknown; ownership: string; total_volumes: unknown; owned_volumes: unknown; owned_paper: unknown }>(
+    `SELECT b.title, w.title_ko, b.book_type, b.is_original, b.ownership, b.total_volumes, b.owned_volumes, b.owned_paper
+       FROM media_books b LEFT JOIN media_works w ON w.id = b.work_id ORDER BY b.title`,
+  );
   const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
   return {
     ledger: ledger.map((r) => ({ date: day(r.date), amount: Number(r.amount).toFixed(2), type: r.type, description: r.description, receipt: r.receipt_path })),
@@ -352,6 +362,7 @@ async function snapshot(db: DbProvider) {
     oidc: oidc.map((o) => [o.email, o.issuer, o.subject, Boolean(o.password_set)]),
     media: media.map((r) => [r.title_ko, r.label, r.status, Number(r.run_number), r.run_status, Number(r.last_episode), r.finished_on]),
     reviews: reviews.map((r) => [r.body, r.memo]),
+    books: books.map((b) => [b.title, b.title_ko, b.book_type, Boolean(b.is_original), b.ownership, Number(b.total_volumes), Number(b.owned_volumes), Number(b.owned_paper)]),
     owned: owned.map((r) => [r.item_type, Number(r.quantity), Boolean(r.owned)]),
   };
 }
@@ -406,6 +417,10 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
     ]);
     expect(original.reviews).toEqual([['가짜 후기 — 복원 대조용', '메모']]);
     expect(original.owned).toEqual([['goods', 1, false], ['paper_book', 7, true]]);
+    expect(original.books).toEqual([
+      ['가짜 애니', '가짜 애니', 'manga', true, 'owned', 12, 3, 3],
+      ['애니 없는 가짜 책', null, null, false, 'planned', 0, 0, 0],
+    ]);
     expect(m.db.migrations.some((x) => x.module === 'ledger')).toBe(true);
     expect(m.files).toHaveLength(src.files.size);
     expect(new Set(m.files.map((f) => f.backendKind))).toEqual(new Set(['local', 'nas', 's3']));

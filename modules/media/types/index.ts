@@ -23,6 +23,14 @@ export type OwnedType = (typeof OWNED_TYPES)[number];
 export const LINK_TYPES = ['ott', 'original', 'wiki', 'official', 'other'] as const;
 export type LinkType = (typeof LINK_TYPES)[number];
 
+/** 도서 종류 (null = 종류 미상) */
+export const BOOK_TYPES = ['manga', 'light_novel', 'novel', 'webtoon', 'other'] as const;
+export type BookType = (typeof BOOK_TYPES)[number];
+
+/** 도서 보유: 보유·구매 예정·없음 */
+export const BOOK_OWNERSHIPS = ['owned', 'planned', 'none'] as const;
+export type BookOwnership = (typeof BOOK_OWNERSHIPS)[number];
+
 export interface MediaCategory {
   id: string;
   name: string;
@@ -99,6 +107,27 @@ export interface OwnedItem {
   updatedAt: string;
 }
 
+/** 원작·관련 도서. workId 가 null 이면 애니 없이 따로 적은 도서 */
+export interface MediaBook {
+  id: string;
+  workId: string | null;
+  title: string;
+  bookType: BookType | null;
+  /** 원작이면 true, 스핀오프·앤솔로지·팬북 같은 관련 도서면 false */
+  isOriginal: boolean;
+  totalVolumes: number | null;
+  ownership: BookOwnership;
+  /** 가진 권수 (종이·전자 어느 쪽이든). ownership 이 owned 인데 null 이면 권수 미상 */
+  ownedVolumes: number | null;
+  ownedPaper: number | null;
+  ownedEbook: number | null;
+  memo: string | null;
+  sourceRef: string | null;
+  userEditedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MediaLink {
   id: string;
   workId: string;
@@ -131,6 +160,8 @@ export interface MediaWorkSummary extends MediaWork {
   entries: MediaEntry[];
   reviewCount: number;
   ownedCount: number;
+  /** 원작이 먼저, 그다음 관련 도서 */
+  books: MediaBook[];
 }
 
 /** 상세: 작품 + 항목 + 후기 + 소장 + 링크 */

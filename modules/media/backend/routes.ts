@@ -1,20 +1,24 @@
 import express, { Router } from 'express';
 
+import type { BookService } from './books.js';
 import { handle, idOf, makeAuth, notFound, parseBody, uid, type JwtManager } from './http.js';
 import { createImportRouter } from './import/routes.js';
 import type { ImportService } from './import/service.js';
 import { POSTER_MAX_BYTES, type MediaService } from './service.js';
 import {
   categorySchema,
+  createBookSchema,
   createEntrySchema,
   createLinkSchema,
   createOwnedSchema,
   createRunSchema,
   createWorkSchema,
+  listBooksQuerySchema,
   listQuerySchema,
   nextEpisodeSchema,
   reviewSchema,
   setStatusSchema,
+  updateBookSchema,
   updateCategorySchema,
   updateEntrySchema,
   updateLinkSchema,
@@ -23,7 +27,7 @@ import {
   updateWorkSchema,
 } from './validation.js';
 
-export function createMediaRouter(service: MediaService, importer: ImportService, jwtManager: JwtManager): Router {
+export function createMediaRouter(service: MediaService, books: BookService, importer: ImportService, jwtManager: JwtManager): Router {
   const router = Router();
   router.use(makeAuth(jwtManager));
   // 개인 기록 — 브라우저·서비스 워커 공용 캐시에 남기지 않는다
@@ -237,6 +241,34 @@ export function createMediaRouter(service: MediaService, importer: ImportService
   router.delete('/owned/:id', handle('소장', async (req, res) => {
     const id = idOf(req);
     if (!id || !(await service.deleteChild(uid(req), 'media_owned', id))) return notFound(res, '소장 기록을 찾을 수 없습니다.');
+    res.json({ success: true });
+  }));
+
+  // ── 도서 (원작·관련 도서, 애니 없이 따로 적은 것도) ─────────────────
+  router.get('/books', handle('도서', async (req, res) => {
+    const q = listBooksQuerySchema.safeParse(req.query);
+    if (!q.success) {
+      res.status(400).json({ success: false, code: 'INVALID_INPUT', error: '검색 조건이 올바르지 않습니다.' });
+      return;
+    }
+    res.json({ success: true, data: await books.list(uid(req), q.data.q) });
+  }));
+  router.post('/books', handle('도서', async (req, res) => {
+    const body = parseBody(createBookSchema, req, res);
+    if (!body) return;
+    res.status(201).json({ success: true, data: await books.create(uid(req), body) });
+  }));
+  router.put('/books/:id', handle('도서', async (req, res) => {
+    const id = idOf(req);
+    const body = parseBody(updateBookSchema, req, res);
+    if (!body) return;
+    const b = id ? await books.update(uid(req), id, body) : null;
+    if (!b) return notFound(res, '도서를 찾을 수 없습니다.');
+    res.json({ success: true, data: b });
+  }));
+  router.delete('/books/:id', handle('도서', async (req, res) => {
+    const id = idOf(req);
+    if (!id || !(await books.remove(uid(req), id))) return notFound(res, '도서를 찾을 수 없습니다.');
     res.json({ success: true });
   }));
 
