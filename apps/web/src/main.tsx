@@ -14,7 +14,7 @@ import { clearDisplayPrefsCache, setDisplayPrefs } from "./lib/displayPrefs";
 import { setIdentityGrant } from "./lib/identityGrant";
 import type { PasskeySession } from "./lib/passkeys";
 import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
-import { finishSso, takeSsoReturn, type SsoNotice } from "./lib/sso";
+import { finishSso, takeSsoReturn, type SsoLogin, type SsoNotice } from "./lib/sso";
 import { detectLanguage, fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
 
 // i18n 초기화 — 다른 import보다 먼저 로드되어야 함
@@ -283,7 +283,8 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
   };
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    // 싱글 사인온에서 돌아온 직후에는 저장된 토큰이 예전 것일 수 있다 → 결과를 받은 뒤에 (아래 두 곳도 같음)
+    if (!isAuthenticated || ssoFinishing) return;
     setMfaSetupRequiredHandler(() => markMfaSetupRequired(true));
     // 새로 고침으로 세션이 이어질 때: 관리자 여부·2단계 인증 요구를 서버 기준으로 맞춘다
     void apiFetch("/auth/me")
@@ -299,7 +300,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
       .catch(() => { /* ignore */ });
     return () => setMfaSetupRequiredHandler(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated]);
+  }, [isAuthenticated, ssoFinishing]);
 
   const effectiveRoute = useMemo<RouteKey>(() => {
     // OTP 대기 중: login 화면 유지 (LoginView 내부에서 step 전환)
@@ -391,7 +392,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
   };
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || ssoFinishing) return;
     void refreshUnread();
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible") void refreshUnread();
@@ -403,11 +404,11 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
       document.removeEventListener("visibilitychange", onVisible);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, route]);
+  }, [isAuthenticated, route, ssoFinishing]);
 
   // 새로 고침으로 세션이 이어질 때도 개인 설정을 불러온다
   useEffect(() => {
-    if (!isAuthenticated || prefs !== null) return;
+    if (!isAuthenticated || ssoFinishing || prefs !== null) return;
     const chooseRoute = openedWithoutRoute.current;
     openedWithoutRoute.current = false; // 앱을 연 뒤 한 번만
     void loadServerPrefs().then((loaded) => {
@@ -416,7 +417,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
       if (chooseRoute && target !== "home" && window.location.hash === "#home") navigate(target);
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated]);
+  }, [isAuthenticated, ssoFinishing]);
 
   // ── 로그인 성공 시 공통 처리 ─────────────────────────────────
   const handleLoginSuccess = (
@@ -548,13 +549,29 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
     handleLoginSuccess(session.email, session.isAdmin, session.isTempPassword);
   };
 
+  /** 연결·본인 확인에서 돌아옴: 서버가 준 토큰으로 갔다 오기 전의 로그인을 이어 간다 (이 탭에 남은 값은 예전 것일 수 있음) */
+  const resumeLogin = (login: SsoLogin) => {
+    authSession.resume(login.tokens, login.remember);
+    authSession.set(SS.auth, "true");
+    authSession.set(SS.email, login.email);
+    if (login.isAdmin) authSession.set(SS.admin, "true");
+    else authSession.remove(SS.admin);
+    if (login.isTempPassword) authSession.set(SS.mustChangePw, "true");
+    else authSession.remove(SS.mustChangePw);
+    markMfaSetupRequired(login.mfaSetupRequired);
+    setIsAuthenticated(true);
+    setIsAdmin(login.isAdmin);
+    setCurrentUser({ email: login.email });
+    setMustChangePassword(login.isTempPassword);
+    // 로그인하지 않은 것으로 열렸으면 로그인 화면에 있다
+    if (getRouteFromHash(window.location.hash) === "login") navigate("home");
+  };
+
   // 싱글 사인온에서 돌아왔을 때 — 앱을 연 뒤 한 번만
   useEffect(() => {
     if (ssoReturn === null) return;
     void (async () => {
-      // 로그인한 채 시작한 일(연결·본인 확인)이면, 갔다 오는 사이에 지난 접근 토큰을 먼저 새로 받는다
-      if (isAuthenticated) await apiFetch("/auth/me").catch(() => undefined);
-      const result = await finishSso(t, isAuthenticated ? apiFetch : fetch, ssoReturn);
+      const result = await finishSso(t, ssoReturn, authSession.get("fs_token"));
       setSsoFinishing(false);
       /** 개인 설정(2단계 인증 등록 중이면 그 화면)에 결과를 보여 준다 */
       const backToSettings = (next: SsoNotice) => {
@@ -578,9 +595,11 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
           setPendingRemember(data.remember);
           break;
         case "linked":
+          resumeLogin(data.login);
           backToSettings({ ok: true, text: t("sso.linked") });
           break;
         case "confirmed":
+          resumeLogin(data.login);
           setIdentityGrant({ token: data.token, expiresAt: data.expiresAt });
           backToSettings({ ok: true, text: t("sso.confirmed") });
           break;

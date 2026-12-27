@@ -114,23 +114,60 @@ export class JwtSessionManagerImpl implements JwtSessionManager {
       await this.db.query('DELETE FROM sessions WHERE id = $1', [session.id]);
       throw new Error('Account is disabled');
     }
+    const payload = { userId: session.user_id, sessionId: session.id };
+    const tokens = await this.replaceTokens(payload, Boolean(session.remember), oldHash);
+    if (!tokens) throw new Error('Invalid refresh token');
+    return tokens;
+  }
 
-    // 같은 세션 줄의 해시만 바꾼다. 예전 해시일 때만 바꾸므로 같은 리프레시 토큰을 동시에 두 번 써도 한 번만 통한다.
-    const nextToken = crypto.randomBytes(48).toString('base64url');
-    const nextHash = sha256(nextToken);
-    const remember = Boolean(session.remember);
+  /** 같은 세션 줄의 해시만 바꾼다. 예전 해시일 때만 바꾸므로 같은 리프레시 토큰을 동시에 두 번 써도 한 번만 통한다. */
+  private async replaceTokens(
+    payload: JwtSessionPayload,
+    remember: boolean,
+    oldHash: string,
+  ): Promise<SessionToken | null> {
+    const refreshToken = crypto.randomBytes(48).toString('base64url');
+    const nextHash = sha256(refreshToken);
     await this.db.query(
       'UPDATE sessions SET refresh_token_hash = $1, expires_at = $2 WHERE id = $3 AND refresh_token_hash = $4',
-      [nextHash, this.expiresAt(remember), session.id, oldHash],
+      [nextHash, this.expiresAt(remember), payload.sessionId, oldHash],
     );
     const [updated] = await this.db.query<{ id: string }>(
       'SELECT id FROM sessions WHERE id = $1 AND refresh_token_hash = $2',
-      [session.id, nextHash],
+      [payload.sessionId, nextHash],
     );
-    if (!updated) throw new Error('Invalid refresh token');
+    return updated ? { accessToken: this.signAccess(payload, remember), refreshToken } : null;
+  }
 
-    const payload = { userId: session.user_id, sessionId: session.id };
-    return { accessToken: this.signAccess(payload, remember), refreshToken: nextToken };
+  private async liveSession(payload: JwtSessionPayload): Promise<{ hash: string; remember: boolean } | null> {
+    type Row = { refresh_token_hash: string; expires_at: string; remember: boolean; is_active: boolean };
+    const [row] = await this.db.query<Row>(
+      'SELECT s.refresh_token_hash, s.expires_at, s.remember, u.is_active FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1 AND s.user_id = $2',
+      [payload.sessionId, payload.userId],
+    );
+    if (!row?.is_active || new Date(row.expires_at) < new Date()) return null;
+    return { hash: row.refresh_token_hash, remember: Boolean(row.remember) };
+  }
+
+  /** 세션이 아직 살아 있는지: 로그아웃·끊김·기간 지남·꺼진 계정이면 false */
+  public async isSessionAlive(payload: JwtSessionPayload): Promise<boolean> {
+    return (await this.liveSession(payload)) !== null;
+  }
+
+  /**
+   * 토큰 없이, 살아 있는 세션에 새 토큰을 준다 (새 세션은 만들지 않음 — 예전 리프레시 토큰은 못 쓰게 된다).
+   * 이 브라우저가 그 세션의 것이라는 확인은 부르는 쪽이 먼저 해야 한다. 지금은 싱글 사인온 연결·본인 확인에서
+   * 돌아왔을 때만 쓴다 (apps/api routes/oidc.ts). 세션이 살아 있지 않으면 null.
+   */
+  public async reissueTokens(payload: JwtSessionPayload): Promise<{ tokens: SessionToken; remember: boolean } | null> {
+    // 다른 탭이 그 사이에 리프레시했으면 해시가 바뀌어 있다 → 한 번 더
+    for (let i = 0; i < 2; i++) {
+      const session = await this.liveSession(payload);
+      if (!session) return null;
+      const tokens = await this.replaceTokens(payload, session.remember, session.hash);
+      if (tokens) return { tokens, remember: session.remember };
+    }
+    return null;
   }
 
   public async revokeSession(sessionId: string): Promise<void> {

@@ -92,6 +92,17 @@ export const authSession = {
     write(area, FS_REFRESH, tokens.refreshToken);
   },
 
+  /**
+   * 같은 로그인을 서버가 새 토큰으로 돌려줬을 때 (싱글 사인온 연결에서 돌아옴). 이 탭에 남은 값은 예전 것일 수 있어 모두 버린다.
+   * 이 브라우저의 토큰은 지우지 않고 덮어쓴다 — 잠깐이라도 지우면 다른 탭이 로그아웃으로 안다.
+   */
+  resume(tokens: { accessToken: string; refreshToken: string }, remember: boolean): void {
+    clear('tab');
+    const area: Area = remember ? 'browser' : 'tab';
+    write(area, FS_TOKEN, tokens.accessToken);
+    write(area, FS_REFRESH, tokens.refreshToken);
+  },
+
   /** 토큰을 새것으로 바꿀 때 (같은 로그인). 그사이 로그아웃했으면 되살리지 않는다 */
   renew(previousRefresh: string, tokens: { accessToken: string; refreshToken: string }): void {
     for (const area of ['tab', 'browser'] as const) {

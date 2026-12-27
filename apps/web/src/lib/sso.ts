@@ -25,19 +25,21 @@ export interface SsoOverview {
   confirmMethods: ConfirmMethods;
 }
 
+/** 연결·본인 확인에서 돌아왔을 때 서버가 이어 주는 로그인 (갔다 오기 전과 같은 세션) */
+export interface SsoLogin {
+  tokens: { accessToken: string; refreshToken: string };
+  email: string;
+  isAdmin: boolean;
+  isTempPassword: boolean;
+  mfaSetupRequired: boolean;
+  remember: boolean;
+}
+
 export type SsoResult =
-  | {
-      type: 'session';
-      tokens: { accessToken: string; refreshToken: string };
-      email: string;
-      isAdmin: boolean;
-      isTempPassword: boolean;
-      mfaSetupRequired: boolean;
-      remember: boolean;
-    }
+  | ({ type: 'session' } & SsoLogin)
   | { type: 'totp_required'; challengeId: string; email: string; remember: boolean }
-  | { type: 'linked' }
-  | ({ type: 'confirmed' } & IdentityGrant);
+  | { type: 'linked'; login: SsoLogin }
+  | ({ type: 'confirmed'; login: SsoLogin } & IdentityGrant);
 
 /** 개인 설정으로 돌아왔을 때 보여 줄 한 줄 */
 export interface SsoNotice {
@@ -168,8 +170,22 @@ export function takeSsoReturn(): string | null {
   return id;
 }
 
-export const finishSso = (t: TFunction, fetcher: Fetcher, id: string) =>
-  send<SsoResult>(t, fetcher, 'POST', '/auth/oidc/finish', { id });
+/**
+ * 결과를 꺼낸다. apiFetch를 쓰지 않는다 — 돌아온 직후 이 탭의 토큰은 예전 것일 수 있어, 그것으로 갱신하다 로그아웃되지 않게.
+ * 토큰이 있으면 그대로 보여 주기만 하고(다른 사람의 로그인이면 서버가 거절), 이어 갈 로그인은 답으로 받는다.
+ */
+export const finishSso = (t: TFunction, id: string, token: string | null) =>
+  send<SsoResult>(
+    t,
+    (url, init) => {
+      const headers = new Headers(init?.headers);
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      return fetch(url, { ...init, headers });
+    },
+    'POST',
+    '/auth/oidc/finish',
+    { id },
+  );
 
 export const unlinkSso = (t: TFunction, fetcher: Fetcher, identity: string) =>
   send<undefined>(t, fetcher, 'DELETE', '/auth/oidc', undefined, identity);

@@ -53,6 +53,22 @@ describe('authSession', () => {
     expect(authSession.get('fs_token')).toBe('a2');
   });
 
+  it('같은 로그인을 이어받으면 이 탭의 예전 값을 버리고, 다른 탭이 쓰는 토큰은 지우지 않고 덮어쓴다', () => {
+    authSession.start(T1, false);
+    authSession.set('fs_admin', 'true');
+    authSession.resume(T2, false);
+    expect(authSession.get('fs_refresh')).toBe('r2');
+    expect(authSession.get('fs_admin')).toBeNull();
+
+    authSession.end();
+    authSession.start(T1, true);
+    const removed = vi.spyOn(browser, 'removeItem');
+    authSession.resume(T2, true);
+    expect(removed).not.toHaveBeenCalled();
+    expect(browser.getItem('fs_token')).toBe('a2');
+    expect(tab.keys()).toEqual([]);
+  });
+
   it('로그아웃하면 두 곳 모두 지우고, 다른 값(언어 등)은 그대로', () => {
     browser.setItem('fs_language', 'ko');
     authSession.start(T1, true);

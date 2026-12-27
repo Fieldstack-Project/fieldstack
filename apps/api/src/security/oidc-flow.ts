@@ -15,9 +15,12 @@ import { oidcErrorSummary, type OidcClaims, type OidcService } from './oidc';
 //
 // 세션 토큰은 주소에 싣지 않는다. 돌아온 주소(#sso/<번호>)에는 흐름 번호만 있고, 번호만으로는 결과를 꺼낼 수 없다 —
 // 시작한 브라우저의 HttpOnly 쿠키가 함께 있어야 한다. 남이 시작한 로그인을 내 브라우저에서 마치게 하는 공격(로그인 CSRF)도 이 쿠키로 막는다.
+// 로그인한 채 시작한 흐름(연결·본인 확인)은 마칠 때 그 로그인의 새 토큰도 준다(routes/oidc.ts) — 돌아온 뒤 2분 안에만 꺼낼 수 있다.
 // 흐름은 메모리에만 10분. 서버를 다시 켜면 다시 누르면 된다 (DB·백업에 남지 않음).
 
 export const OIDC_FLOW_TTL_MS = 10 * 60_000;
+/** 연결·본인 확인: 공급자에서 돌아온 뒤 화면이 결과를 꺼낼 수 있는 시간 (보통 바로 꺼낸다) */
+export const OIDC_RESULT_TTL_MS = 2 * 60_000;
 const MAX_FLOWS = 10_000;
 const COOKIE_PATH = '/auth/oidc';
 
@@ -156,6 +159,7 @@ export class OidcFlowService {
     }
     flow.returned = true;
     flow.outcome = await this.exchange(flow, query);
+    if (flow.session) flow.expiresAt = Math.min(flow.expiresAt, this.now() + OIDC_RESULT_TTL_MS);
     return flowId;
   }
 

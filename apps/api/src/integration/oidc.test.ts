@@ -9,7 +9,7 @@ import { runLocalAdminReset } from '../cli/mode1-local-reset';
 import { getSettings } from '../config/settings';
 import { defaultRuntimeDeps } from '../runtime';
 import { LAST_LOGIN_METHOD_MESSAGE, OIDC_PRIVATE_HTTP_LOCKOUT_MESSAGE } from '../security/auth-policy';
-import { OIDC_FLOW_TTL_MS } from '../security/oidc-flow';
+import { OIDC_FLOW_TTL_MS, OIDC_RESULT_TTL_MS } from '../security/oidc-flow';
 import { FakeOidc, type NextLogin } from '../test-support/fake-oidc';
 import { startTestProvider } from '../test-support/oidc-provider';
 import {
@@ -529,9 +529,9 @@ describe('내 계정에서 연결·해제', () => {
     expect(
       (await call('POST', '/auth/oidc/link/start', { token: admin, body: {} })).body,
     ).toMatchObject({ code: 'IDENTITY_REQUIRED' });
-    expect((await linkMine(admin, ADMIN.password, { sub: 'a1', email: 'work@corp.test' })).body.data).toEqual(
-      { type: 'linked' },
-    );
+    expect(
+      (await linkMine(admin, ADMIN.password, { sub: 'a1', email: 'work@corp.test' })).body.data,
+    ).toMatchObject({ type: 'linked' });
     expect((await call('GET', '/auth/oidc', { token: admin })).body.data).toMatchObject({
       enabled: true,
       displayName: '우리집 계정',
@@ -588,6 +588,151 @@ describe('내 계정에서 연결·해제', () => {
     expect(idp.lastAuthorize.get('prompt')).toBe('login');
     expect(ok.body.data).toMatchObject({ type: 'confirmed', token: expect.any(String) as string });
   });
+});
+
+// 공급자에 갔다 오면 브라우저가 예전 sessionStorage를 돌려주는 일이 있다. 토큰이 없거나 예전 것이어도 시작한 로그인을 이어 준다.
+describe('연결·본인 확인에서 돌아왔을 때 로그인 잇기', () => {
+  interface Tokens {
+    accessToken: string;
+    refreshToken: string;
+  }
+  type Login = { tokens: Tokens; email: string; isAdmin: boolean; remember: boolean };
+  const loginOf = (r: Reply) => (r.body.data as { login: Login }).login;
+  const sessionOf = (token: string) =>
+    (JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as { sessionId: string }).sessionId;
+  const signIn = async (email: string, password: string, remember = false) =>
+    ((await call('POST', '/auth/login', { body: { email, password, remember } })).body.data as { tokens: Tokens })
+      .tokens;
+  const refresh = (refreshToken: string) => call('POST', '/auth/refresh', { body: { refreshToken } });
+  const sessions = async () => (await h.pg.query<{ id: string }>('SELECT id FROM sessions')).rows.length;
+
+  /** 개인 설정에서 연결을 눌러 공급자에 갔다가 돌아온 직후 */
+  async function linkReturn(token: string, password: string, sub: string) {
+    const grant = await identity(token, { password });
+    const { browser, callback } = await toCallback({ sub }, { path: '/auth/oidc/link/start', token, identity: grant });
+    return { browser, id: await returnTo(browser, callback) };
+  }
+
+  it('토큰이 없거나 예전 것이어도 같은 세션의 새 토큰을 주고, 두 번은 안 된다', async () => {
+    const admin = await installWithSso();
+    await createUser(admin);
+    const loggedOut = await signIn(MEMBER.email, MEMBER.password);
+    await call('POST', '/auth/logout', { token: loggedOut.accessToken });
+
+    let current = await signIn(MEMBER.email, MEMBER.password, true);
+    const session = sessionOf(current.accessToken);
+    const count = await sessions();
+    for (const stale of [undefined, 'not-a-token', loggedOut.accessToken, 'current']) {
+      const { browser, id } = await linkReturn(current.accessToken, MEMBER.password, 'm1');
+      const done = await finish(browser, id, stale === 'current' ? current.accessToken : stale);
+      expect(done.body.data, String(stale)).toMatchObject({
+        type: 'linked',
+        login: { email: MEMBER.email, isAdmin: false, isTempPassword: false, mfaSetupRequired: false, remember: true },
+      });
+      const next = loginOf(done).tokens;
+      expect(sessionOf(next.accessToken)).toBe(session);
+      expect((await call('GET', '/auth/me', { token: next.accessToken })).status).toBe(200);
+      expect((await refresh(current.refreshToken)).status).toBe(401); // 예전 리프레시 토큰은 끝
+      const renewed = await refresh(next.refreshToken);
+      expect(renewed.status).toBe(200);
+      current = renewed.body.data as unknown as Tokens;
+      expect(await sessions()).toBe(count); // 세션을 새로 만들지 않는다
+
+      const again = await finish(browser, id, current.accessToken);
+      expect(again).toMatchObject({ status: 400, body: { code: 'OIDC_EXPIRED' } });
+      expect(again.body.data).toBeUndefined();
+      const mine = await identity(current.accessToken, { password: MEMBER.password });
+      expect((await call('DELETE', '/auth/oidc', { token: current.accessToken, identity: mine })).status).toBe(200);
+    }
+
+    // 본인 확인도 같다. 받은 증표는 이어진 세션에서 통한다
+    await linkMine(admin, ADMIN.password, { sub: 'a1' });
+    const { browser, callback } = await toCallback({ sub: 'a1' }, { path: '/auth/oidc/confirm/start', token: admin });
+    const confirmed = await finish(browser, await returnTo(browser, callback));
+    expect(confirmed.body.data).toMatchObject({ type: 'confirmed', login: { email: ADMIN.email, isAdmin: true, remember: false } });
+    const token = loginOf(confirmed).tokens.accessToken;
+    const grant = (confirmed.body.data as { token: string }).token;
+    expect((await call('DELETE', '/auth/oidc', { token, identity: grant })).status).toBe(200);
+  }, 60_000);
+
+  it('다른 브라우저·늦은 요청·다른 로그인·끝난 로그인에는 주지 않는다', async () => {
+    const admin = await installWithSso();
+    const memberId = await createUser(admin);
+    const linked = async () =>
+      (await h.pg.query<{ id: string }>('SELECT id FROM oidc_identities')).rows.length;
+    const refused = async (r: Promise<Reply>) => {
+      const reply = await r;
+      expect(reply).toMatchObject({ status: 400, body: { code: 'OIDC_EXPIRED' } });
+      expect(reply.body.data).toBeUndefined();
+      expect(await linked()).toBe(0);
+    };
+    let token = await passwordLogin(MEMBER.email, MEMBER.password);
+    const start = () => linkReturn(token, MEMBER.password, 'm1');
+
+    // 번호를 알아도 쿠키가 없으면 안 된다 (맞는 토큰을 보내도)
+    let flow = await start();
+    await refused(finish(new Browser(), flow.id));
+    await refused(finish(new Browser(), flow.id, token));
+    // 다른 브라우저가 시작한 다른 흐름의 쿠키로도 안 된다
+    const other = await start();
+    await refused(finish(other.browser, flow.id));
+
+    // 돌아온 뒤 2분
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'], now: now + OIDC_RESULT_TTL_MS + 1000 });
+    await refused(finish(flow.browser, flow.id));
+    vi.useRealTimers();
+
+    // 이 브라우저가 지금은 다른 로그인이면 (다른 사람·같은 사람의 다른 세션)
+    flow = await start();
+    await refused(finish(flow.browser, flow.id, admin));
+    flow = await start();
+    await refused(finish(flow.browser, flow.id, await passwordLogin(MEMBER.email, MEMBER.password)));
+
+    // 그사이 로그아웃했거나 관리자가 계정을 껐으면 되살리지 않는다
+    flow = await start();
+    await call('POST', '/auth/logout', { token });
+    await refused(finish(flow.browser, flow.id));
+    token = await passwordLogin(MEMBER.email, MEMBER.password);
+    flow = await start();
+    await h.pg.query('UPDATE users SET is_active = FALSE WHERE id = $1', [memberId]);
+    await refused(finish(flow.browser, flow.id));
+    await h.pg.query('UPDATE users SET is_active = TRUE WHERE id = $1', [memberId]);
+
+    // 세션 기간이 지났으면
+    token = await passwordLogin(MEMBER.email, MEMBER.password);
+    flow = await start();
+    await h.pg.query("UPDATE sessions SET expires_at = '2020-01-01T00:00:00Z' WHERE user_id = $1", [memberId]);
+    await refused(finish(flow.browser, flow.id));
+  }, 60_000);
+
+  it('연결·본인 확인에 성공했을 때만: 취소·실패·로그인 흐름에는 주지 않는다', async () => {
+    const admin = await installWithSso();
+    const noTokens = (r: Reply, code: string) => {
+      expect(r.body).toMatchObject({ success: false, code });
+      expect(JSON.stringify(r.body)).not.toMatch(/token/i);
+    };
+    // 공급자에서 취소
+    const grant = await identity(admin, { password: ADMIN.password });
+    const cancelled = await toCallback({ sub: 'a1' }, { path: '/auth/oidc/link/start', token: admin, identity: grant });
+    const back = new URL(cancelled.callback);
+    back.searchParams.delete('code');
+    back.searchParams.set('error', 'access_denied');
+    noTokens(await finish(cancelled.browser, await returnTo(cancelled.browser, back.href)), 'OIDC_CANCELLED');
+
+    // 본인 확인에서 다른 공급자 계정
+    await linkMine(admin, ADMIN.password, { sub: 'a1' });
+    const wrong = await toCallback({ sub: 'someone' }, { path: '/auth/oidc/confirm/start', token: admin });
+    noTokens(await finish(wrong.browser, await returnTo(wrong.browser, wrong.callback)), 'OIDC_CONFIRM_MISMATCH');
+
+    // 맞는 계정이면 된다
+    const again = await toCallback({ sub: 'a1' }, { path: '/auth/oidc/confirm/start', token: admin });
+    expect((await finish(again.browser, await returnTo(again.browser, again.callback))).status).toBe(200);
+
+    // 로그인 흐름은 로그인한 채 시작하고 마쳐도 그 로그인을 이어 주지 않는다
+    const login = await toCallback({ sub: 'stranger', email: 'stranger@example.test' }, { token: admin });
+    noTokens(await finish(login.browser, await returnTo(login.browser, login.callback), admin), 'OIDC_NOT_REGISTERED');
+  }, 60_000);
 });
 
 describe('2단계 인증', () => {
@@ -973,6 +1118,14 @@ describe('SQLite·실제 PostgreSQL에서도 같은 흐름 (싱글 사인온)', 
       expect((await policy(admin, { passwordLogin: true })).status).toBe(200);
       const grant = await identity(admin, { password: ADMIN.password });
       expect((await call('DELETE', '/auth/oidc', { token: admin, identity: grant })).status).toBe(200);
+
+      // 다시 연결하고 토큰 없이 돌아와도 같은 로그인이 이어진다
+      const again = await toCallback(adminClaims, { path: '/auth/oidc/link/start', token: admin, identity: grant });
+      const resumed = await finish(again.browser, await returnTo(again.browser, again.callback));
+      expect(resumed.body.data).toMatchObject({ type: 'linked', login: { email: ADMIN.email, isAdmin: true, remember: false } });
+      const { tokens } = (resumed.body.data as { login: { tokens: { accessToken: string; refreshToken: string } } }).login;
+      expect((await call('GET', '/auth/me', { token: tokens.accessToken })).status).toBe(200);
+      expect((await call('POST', '/auth/refresh', { body: { refreshToken: tokens.refreshToken } })).status).toBe(200);
     } finally {
       await s.close().catch(() => undefined);
       if (pgAdmin) {

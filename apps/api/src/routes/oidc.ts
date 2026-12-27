@@ -29,7 +29,8 @@ import { INVITE_REFUSALS } from './invites';
 //   POST /link/start     내 계정에 연결 시작 (로그인 + 본인 확인 증표)
 //   POST /confirm/start  본인 확인 시작 (로그인) — 비밀번호가 없는 계정이 패스키를 등록할 때 등
 //   GET  /callback       공급자가 돌려보내는 곳 → 화면(/#sso/<번호>)으로
-//   POST /finish         돌아온 화면이 결과를 꺼낸다. 로그인·가입·연결은 여기서 일어난다
+//   POST /finish         돌아온 화면이 결과를 꺼낸다. 로그인·가입·연결은 여기서 일어난다.
+//                        연결·본인 확인에 성공하면 시작한 로그인의 새 토큰도 함께 준다 (아래 resumeLogin)
 //   GET  /               내 연결 상태,  DELETE / 연결 해제 (본인 확인 증표)
 //
 // 처음 온 사람의 규칙 (남의 이메일로 먼저 가입해 두고 나중에 그 사람의 로그인을 가로채지 못하게):
@@ -248,16 +249,41 @@ export function createOidcRouter(deps: OidcRouterDeps): Router {
 
   // ── 마치기 ─────────────────────────────────────────────────
 
-  /** 로그인한 채로 시작한 흐름(연결·본인 확인)은 같은 사용자·같은 세션에서만 마칠 수 있다 */
-  const sameSession = async (req: Request, flow: FinishedFlow): Promise<boolean> => {
+  /**
+   * 로그인한 채로 시작한 흐름(연결·본인 확인)을 시작한 세션으로 이어 간다. 시작한 브라우저인지는 흐름 쿠키가 이미 확인했다.
+   *
+   * 화면이 보낸 토큰에 기대지 않는다: 공급자에 갔다 오면 브라우저가 예전 sessionStorage를 돌려주는 일이 있어
+   * (Chrome·Edge, 서비스 워커 + 뒤로 가기 캐시) 토큰이 없거나 예전 것일 수 있다.
+   * 그래도 토큰이 다른 세션의 것으로 확인되면 받지 않고, 시작한 세션이 그사이 끝났으면(로그아웃 등) 되살리지 않는다.
+   */
+  const continueSession = async (req: Request, flow: FinishedFlow): Promise<boolean> => {
+    if (!flow.session) return false;
     const header = req.headers.authorization;
-    if (!flow.session || !header?.startsWith('Bearer ')) return false;
-    try {
-      req.auth = await jwtManager.verifyAccessToken(header.slice(7));
-    } catch {
-      return false;
-    }
-    return req.auth.userId === flow.session.userId && req.auth.sessionId === flow.session.sessionId;
+    const sent = header?.startsWith('Bearer ')
+      ? await jwtManager.verifyAccessToken(header.slice(7)).catch(() => null)
+      : null;
+    if (sent && (sent.userId !== flow.session.userId || sent.sessionId !== flow.session.sessionId)) return false;
+    if (!(await jwtManager.isSessionAlive(flow.session))) return false;
+    req.auth = { ...flow.session };
+    return true;
+  };
+
+  /**
+   * 연결·본인 확인을 마친 화면에 시작한 세션의 새 토큰을 준다 (새 세션이 아님). 화면이 가진 토큰이 맞는지 서버는 알 수 없어
+   * (액세스 토큰은 통해도 리프레시 토큰은 예전 것일 수 있음) 늘 준다. 실패한 흐름에는 주지 않는다.
+   */
+  const resumeLogin = async (req: Request, policy: AuthPolicy) => {
+    const session = req.auth!;
+    const user = await userAuth.getUserSummary(session.userId);
+    const reissued = user && (await jwtManager.reissueTokens(session));
+    if (!reissued) return null;
+    return {
+      ...reissued,
+      email: user.email,
+      isAdmin: user.isAdmin,
+      isTempPassword: user.isTempPassword && (await userAuth.hasPassword(session.userId)),
+      mfaSetupRequired: policy.requireMfa && !(await hasSecondFactor(deps, policy, session.userId)),
+    };
   };
 
   router.post('/finish', async (req, res) => {
@@ -271,7 +297,7 @@ export function createOidcRouter(deps: OidcRouterDeps): Router {
         return refuse(res, REFUSALS.expired);
       }
       const { outcome, purpose } = flow;
-      if (purpose !== 'login' && !(await sameSession(req, flow))) return refuse(res, REFUSALS.expired);
+      if (purpose !== 'login' && !(await continueSession(req, flow))) return refuse(res, REFUSALS.expired);
       const policy = await authPolicy.get();
       // 공급자에 갔다 오는 사이에 관리자가 끄거나 공급자를 바꿨으면 받지 않는다
       const stale = !(await oidc.ready(policy)) || (outcome.ok && outcome.claims.issuer !== policy.oidcIssuer);
@@ -282,8 +308,8 @@ export function createOidcRouter(deps: OidcRouterDeps): Router {
         return refuse(res, refusal);
       }
       if (purpose === 'login') await finishLogin(req, res, flow, policy, outcome.claims);
-      else if (purpose === 'link') await finishLink(req, res, outcome.claims);
-      else await finishConfirm(req, res, outcome.claims);
+      else if (purpose === 'link') await finishLink(req, res, policy, outcome.claims);
+      else await finishConfirm(req, res, policy, outcome.claims);
     } catch (err) {
       fail(res, err);
     }
@@ -424,7 +450,7 @@ export function createOidcRouter(deps: OidcRouterDeps): Router {
     });
   };
 
-  const finishLink = async (req: Request, res: Response, who: OidcClaims): Promise<void> => {
+  const finishLink = async (req: Request, res: Response, policy: AuthPolicy, who: OidcClaims): Promise<void> => {
     const { userId } = req.auth!;
     const taken = await oidc.findBySubject(who.issuer, who.subject);
     const refusal =
@@ -439,17 +465,21 @@ export function createOidcRouter(deps: OidcRouterDeps): Router {
     }
     await oidc.link(db, userId, who);
     await audit.recordFor(req, { action: 'oidc.link', detail: `본인이 연결 (${who.email ?? '이메일 없음'})` });
-    res.json({ success: true, data: { type: 'linked' } });
+    const login = await resumeLogin(req, policy);
+    if (!login) return refuse(res, REFUSALS.expired);
+    res.json({ success: true, data: { type: 'linked', login } });
   };
 
-  const finishConfirm = async (req: Request, res: Response, who: OidcClaims): Promise<void> => {
+  const finishConfirm = async (req: Request, res: Response, policy: AuthPolicy, who: OidcClaims): Promise<void> => {
     const { userId, sessionId } = req.auth!;
     const linked = await oidc.findBySubject(who.issuer, who.subject);
     if (linked?.userId !== userId || !(await confirmMethods(deps, userId, null)).oidc) {
       await audit.recordFor(req, { action: 'passkey.confirm', result: 'failure', detail: `싱글 사인온 — ${REFUSALS.not_linked.audit}` });
       return refuse(res, REFUSALS.not_linked);
     }
-    res.json({ success: true, data: { type: 'confirmed', ...identityGrants.issue(userId, sessionId) } });
+    const login = await resumeLogin(req, policy);
+    if (!login) return refuse(res, REFUSALS.expired);
+    res.json({ success: true, data: { type: 'confirmed', ...identityGrants.issue(userId, sessionId), login } });
   };
 
   // ── 내 연결 ──────────────────────────────────────────────────
