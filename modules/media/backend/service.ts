@@ -258,6 +258,8 @@ export interface EntryInput {
   memo?: string | null;
   /** 가져오기용 출처 (화면에서는 쓰지 않음) */
   sourceRef?: string | null;
+  /** 가져오기용: 회차를 그대로 넣는다 (없으면 상태에 맞춰 1회차를 만들고, 빈 배열이면 만들지 않음) */
+  runs?: RunInput[];
 }
 
 export interface WorkInput {
@@ -707,6 +709,17 @@ export class MediaService {
         at,
       ],
     );
+    if (e.runs) {
+      let n = 0;
+      for (const r of e.runs) {
+        await db.query(
+          `INSERT INTO media_watch_runs (id, user_id, entry_id, run_number, status, started_on, finished_on, last_episode, memo, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
+          [randomUUID(), userId, id, ++n, r.status ?? 'completed', r.startedOn ?? null, r.finishedOn ?? null, r.lastEpisode ?? null, r.memo ?? null, at],
+        );
+      }
+      return id;
+    }
     const runStatus: RunStatus | null =
       status === 'watching' ? 'watching' : status === 'completed' || status === 'waiting_sequel' ? 'completed' : status === 'on_hold' ? 'on_hold' : null;
     if (runStatus) {
@@ -1064,17 +1077,19 @@ export class MediaService {
     });
   }
 
-  async updateReview(userId: string, id: string, input: ReviewInput): Promise<MediaReview | null> {
+  /** byUser: false = 가져오기가 바꿈 — "사용자가 고침" 표시를 하지 않는다 */
+  async updateReview(userId: string, id: string, input: ReviewInput, opts: { byUser?: boolean } = {}): Promise<MediaReview | null> {
     return this.db.transaction(async (tx) => {
       const row = await this.childRow(tx, 'media_reviews', userId, id);
       if (!row) return null;
       const workId = String(row['work_id']);
       if (input.entryId !== undefined) await this.checkEntryOfWork(tx, userId, workId, input.entryId);
       const at = nowIso();
-      await tx.query('UPDATE media_reviews SET entry_id = $1, body = $2, memo = $3, user_edited_at = $4, updated_at = $4 WHERE id = $5', [
+      await tx.query('UPDATE media_reviews SET entry_id = $1, body = $2, memo = $3, user_edited_at = $4, updated_at = $5 WHERE id = $6', [
         input.entryId === undefined ? str(row['entry_id']) : input.entryId,
         input.body === undefined ? str(row['body']) : input.body,
         input.memo === undefined ? str(row['memo']) : input.memo,
+        opts.byUser === false ? (row['user_edited_at'] ?? null) : at,
         at,
         id,
       ]);

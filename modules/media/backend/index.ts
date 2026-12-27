@@ -3,6 +3,7 @@ import type { Router } from 'express';
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import type { FileStore } from './file-store.js';
+import { ImportService } from './import/service.js';
 import { createMediaRouter } from './routes.js';
 import { MediaService } from './service.js';
 
@@ -55,7 +56,7 @@ export function createRouter(services: ModuleServices): Router {
   const library: MediaLibraryApi = { findWorks: (userId, q) => service.findWorks(userId, q) };
   services.serviceRegistry?.register('media.library', library);
 
-  return createMediaRouter(service, services.jwtManager);
+  return createMediaRouter(service, new ImportService(services.db), services.jwtManager);
 }
 
 export function shutdown(services: Pick<ModuleServices, 'serviceRegistry'>): void {
