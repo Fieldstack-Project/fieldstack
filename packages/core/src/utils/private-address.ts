@@ -5,7 +5,9 @@
 
 import { isLoopbackHostname } from './sso-address.js';
 
-const PRIVATE_SUFFIXES = ['.lan', '.local', '.home.arpa', '.internal'];
+// .ts.net: Tailscale이 기기에 붙이는 이름. 테일넷 안에서는 100.64.0.0/10이나 ULA로 풀리고, Funnel로 밖에 연 이름은
+// 공인 IP로 풀려 서버가 거절한다
+const PRIVATE_SUFFIXES = ['.lan', '.local', '.home.arpa', '.internal', '.ts.net'];
 
 function isPrivateIpv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
@@ -16,11 +18,12 @@ function isPrivateIpv4(ip: string): boolean {
     a === 127 ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) || // 100.64.0.0/10 — Tailscale
     (a === 169 && b === 254)
   );
 }
 
-/** 사설·루프백·링크 로컬 IP인지. IPv6는 대괄호가 있어도 없어도 된다 */
+/** 사설·루프백·링크 로컬·Tailscale IP인지. IPv6는 대괄호가 있어도 없어도 된다 */
 export function isPrivateIp(value: string): boolean {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) return isPrivateIpv4(value);
   let ip: string;
@@ -41,7 +44,7 @@ export function isPrivateIp(value: string): boolean {
   return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80;
 }
 
-/** URL의 hostname이 내부 주소 모양인지: 사설 IP, .lan·.local·.home.arpa·.internal, 점 없는 이름 */
+/** URL의 hostname이 내부 주소 모양인지: 사설·Tailscale IP, .lan·.local·.home.arpa·.internal·.ts.net, 점 없는 이름 */
 export function isPrivateHostname(hostname: string): boolean {
   if (isLoopbackHostname(hostname)) return true;
   if (hostname.startsWith('[') || /^[\d.]+$/.test(hostname)) return isPrivateIp(hostname);

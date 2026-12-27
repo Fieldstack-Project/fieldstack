@@ -9,6 +9,7 @@ import { runLocalAdminReset } from '../cli/mode1-local-reset';
 import { getSettings } from '../config/settings';
 import { defaultRuntimeDeps } from '../runtime';
 import { LAST_LOGIN_METHOD_MESSAGE, OIDC_PRIVATE_HTTP_LOCKOUT_MESSAGE } from '../security/auth-policy';
+import { assertAllowed } from '../security/oidc-fetch';
 import { OIDC_FLOW_TTL_MS, OIDC_RESULT_TTL_MS } from '../security/oidc-flow';
 import { FakeOidc, type NextLogin } from '../test-support/fake-oidc';
 import { startTestProvider } from '../test-support/oidc-provider';
@@ -956,6 +957,35 @@ describe('내부망 http 공급자 허용', () => {
       await real.close();
     }
   }, 60_000);
+
+  it('Tailscale: 100.64.0.0/10과 .ts.net 이름, 이 범위로 풀리는 이름', async () => {
+    const admin = await install();
+    // 시험에서 100.64.x에 실제로 연결할 수는 없으니 주소 규칙만 따로 본다
+
+    resolveTo({
+      [HOST]: ['100.100.1.2'],
+      'idp.tail1234.ts.net': ['100.100.1.2', 'fd7a:115c:a1e0::1'],
+      'funnel.tail1234.ts.net': ['203.0.113.5'],
+      'cgnat.lan': ['100.128.0.1'],
+    });
+    for (const host of ['100.64.0.1:9000', '100.127.255.254', HOST, 'idp.tail1234.ts.net']) {
+      await expect(assertAllowed(`http://${host}/authorize`, true), host).resolves.toBeUndefined();
+      await expect(assertAllowed(`http://${host}/authorize`, false), host).rejects.toMatchObject({ refusal: 'insecure' });
+    }
+    for (const host of ['funnel.tail1234.ts.net', 'cgnat.lan'])
+      await expect(assertAllowed(`http://${host}/authorize`, true), host).rejects.toMatchObject({ refusal: 'public_address' });
+    await expect(assertAllowed('http://100.128.0.1/authorize', true)).rejects.toMatchObject({ refusal: 'insecure' });
+
+    // 스위치가 꺼져 있으면 보안 탭도 내부망 주소로 알린다
+    const off = await policy(admin, { ...providerForm(), oidcIssuer: 'http://100.64.0.1:9000' });
+    expect(off.body['issues']).toEqual([{ field: 'issuer', issue: 'private_http' }]);
+
+    // 끝까지: 이름은 .ts.net, 연결은 이 컴퓨터의 가짜 공급자
+    resolveTo({ 'idp.tail1234.ts.net': ['127.0.0.1'] });
+    idp.moveTo('idp.tail1234.ts.net');
+    expect((await policy(admin, { ...providerForm(), ...allow, registration: true })).status).toBe(200);
+    expect((await sso(ALICE)).status).toBe(200);
+  });
 
   it('이름이 공인 IP로 풀리면(하나라도) 연결하지 않는다 — 저장할 때도, 나중에 바뀌어도', async () => {
     idp.moveTo(HOST);

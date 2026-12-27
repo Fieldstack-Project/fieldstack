@@ -534,7 +534,7 @@
       "discoveryUrl": "Discovery URL (선택)",
       "discoveryUrlHelp": "비워 두면 발급자 URL 뒤에 /.well-known/openid-configuration을 붙여 찾습니다.",
       "privateHttp": "내부망 http 공급자 허용",
-      "privateHttpDesc": "사설 IP나 .lan·.local 같은 내부 주소의 공급자를 http로도 씁니다. 공인 주소는 켜도 https만 됩니다 (기본 꺼짐).",
+      "privateHttpDesc": "사설 IP나 .lan·.local 이름, Tailscale 주소(100.64.0.0/10, .ts.net) 같은 내부 주소의 공급자를 http로도 씁니다. 공인 주소는 켜도 https만 됩니다 (기본 꺼짐).",
       "privateHttpWarning": "같은 망 안의 다른 기기가 로그인 응답을 가로채거나 바꿀 수 있습니다. 집이나 사무실처럼 믿을 수 있는 망에서만 켜세요.",
       "privateHttpCancel": "취소",
       "privateHttpConfirm": "켜기",

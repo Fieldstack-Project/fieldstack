@@ -12,6 +12,9 @@ describe('내부망 주소', () => {
       '172.31.255.254',
       '192.168.0.10:9000',
       '169.254.1.1',
+      '100.64.0.1:9000',
+      '100.127.255.254',
+      '[fd7a:115c:a1e0::1]',
       '[fd12:3456::1]',
       '[fc00::1]',
       '[fe80::1]',
@@ -22,6 +25,7 @@ describe('내부망 주소', () => {
       'AUTH.Local:9000',
       'sso.home.arpa',
       'sso.internal.',
+      'authentik.tail1234.ts.net',
       '0x0a000001',
     ])
       expect(kindOf(`http://${host}`), host).toBe('private');
@@ -34,7 +38,8 @@ describe('내부망 주소', () => {
       '172.32.0.1',
       '192.169.0.1',
       '169.253.0.1',
-      '100.64.0.1',
+      '100.63.255.255',
+      '100.128.0.1',
       '0.0.0.0',
       '[::]',
       '[2001:db8::1]',
@@ -44,6 +49,8 @@ describe('내부망 주소', () => {
       '192.168.0.10.example.test',
       'authentik.lan.example.test',
       'home.arpa.example.test',
+      'ts.net.example.test',
+      'evilts.net',
     ])
       expect(kindOf(`http://${host}`), host).toBe('public');
   });
@@ -54,7 +61,7 @@ describe('내부망 주소', () => {
   });
 
   it('DNS가 돌려주는 모양의 IP', () => {
-    for (const ip of ['127.0.0.1', '::1', 'fe80::1%eth0', '::ffff:10.0.0.1', 'FD00::1'])
+    for (const ip of ['127.0.0.1', '::1', 'fe80::1%eth0', '::ffff:10.0.0.1', '100.100.1.2', '::ffff:100.64.0.1', 'FD00::1'])
       expect(isPrivateIp(ip), ip).toBe(true);
     for (const ip of ['1.1.1.1', '::ffff:1.1.1.1', '2606:4700::1111', '', 'authentik.lan', '10.0.0.999'])
       expect(isPrivateIp(ip), ip).toBe(false);

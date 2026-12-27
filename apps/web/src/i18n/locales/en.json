@@ -534,7 +534,7 @@
       "discoveryUrl": "Discovery URL (optional)",
       "discoveryUrlHelp": "If empty, /.well-known/openid-configuration is added to the issuer URL.",
       "privateHttp": "Allow http providers on the local network",
-      "privateHttpDesc": "Also use http for providers at local addresses, such as private IPs or .lan and .local names. Public addresses still need https (off by default).",
+      "privateHttpDesc": "Also use http for providers at local addresses, such as private IPs, .lan and .local names, or Tailscale addresses (100.64.0.0/10, .ts.net). Public addresses still need https (off by default).",
       "privateHttpWarning": "Other devices on the same network could intercept or change sign-in responses. Turn this on only on a network you trust, such as your home or office.",
       "privateHttpCancel": "Cancel",
       "privateHttpConfirm": "Turn on",
