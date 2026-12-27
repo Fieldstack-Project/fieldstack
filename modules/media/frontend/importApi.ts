@@ -1,7 +1,7 @@
 import { apiFetch } from "../../../apps/web/src/lib/apiFetch";
 import { t } from "./i18n";
 
-import type { ImportApplyResult, ImportHistory, ImportHistoryItem, ImportPreview } from "../types/import";
+import type { ImportApplyResult, ImportBookTarget, ImportHistory, ImportHistoryItem, ImportPreview } from "../types/import";
 
 const BASE = "/api/media/import";
 
@@ -29,11 +29,11 @@ export const importApi = {
       headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
       body: file,
     }),
-  apply: (importId: string, keys: string[]) =>
+  apply: (importId: string, keys: string[], bookTargets: Record<string, ImportBookTarget>) =>
     send<ImportApplyResult>("/notion/apply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ importId, keys }),
+      body: JSON.stringify({ importId, keys, bookTargets }),
     }),
   history: () => send<ImportHistory[]>("/history"),
   historyItems: (id: string) => send<ImportHistoryItem[]>(`/history/${id}`),

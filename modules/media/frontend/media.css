@@ -303,6 +303,18 @@ a.media-row-main { color: var(--primary); }
 }
 .media-import-bar > span { flex: 1; min-width: 0; }
 
+/* ── 도서 ── */
+.media-card-books { display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; font-size: 0.78rem; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.media-book { align-items: flex-start; }
+.media-book-body { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.media-book-name { font-weight: 600; overflow-wrap: anywhere; }
+.media-book-count { font-variant-numeric: tabular-nums; font-size: 0.88rem; }
+.media-book-memo { margin: 0; font-size: 0.8rem; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.media-import-tabs { margin: 0.5rem 0 0.75rem; }
+.media-import-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; max-width: 100%; min-width: 0; }
+.media-import-target .media-hint { margin: 0; overflow-wrap: anywhere; }
+.media-import-target select { max-width: 100%; }
+
 /* ── 휴대폰 폭 ── */
 @media (max-width: 640px) {
   .media-header-actions { width: 100%; }

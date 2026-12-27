@@ -42,6 +42,58 @@
     "official": "공식",
     "other": "기타"
   },
+  "bookType": {
+    "manga": "만화",
+    "light_novel": "라이트 노벨",
+    "novel": "소설",
+    "webtoon": "웹툰",
+    "other": "기타"
+  },
+  "ownership": {
+    "owned": "보유",
+    "planned": "구매 예정",
+    "none": "미보유"
+  },
+  "book": {
+    "title": "도서",
+    "badge": "도서",
+    "section": "원작·관련 도서",
+    "original": "원작",
+    "originalTyped": "원작 {{type}}",
+    "related": "관련 도서",
+    "relatedCount_one": "관련 도서 {{count}}",
+    "relatedCount_other": "관련 도서 {{count}}",
+    "of": "{{owned}}/{{total}}권",
+    "owned": "보유 (권수 미상)",
+    "ownedOf": "보유 (권수 미상) · 전 {{total}}권",
+    "ownedCount_one": "{{count}}권 보유",
+    "ownedCount_other": "{{count}}권 보유",
+    "paper": "종이책 {{n}}권",
+    "ebook": "전자책 {{n}}권",
+    "add": "+ 도서",
+    "addTitle": "도서 추가",
+    "editTitle": "도서 고치기",
+    "hint": "애니의 원작 만화·라이트 노벨·소설과 가지고 있는 권수를 적습니다.",
+    "listHint": "애니의 원작·관련 도서와, 애니 없이 따로 적은 도서입니다.",
+    "empty": "아직 적은 도서가 없습니다.",
+    "noMatch": "찾는 도서가 없습니다.",
+    "search": "도서 제목 검색",
+    "standalone": "애니 없음",
+    "name": "제목",
+    "type": "종류",
+    "typeUnknown": "종류 미상",
+    "isOriginal": "애니의 원작 (끄면 스핀오프·앤솔로지·팬북 같은 관련 도서)",
+    "total": "총 권수 (모르면 비움)",
+    "ownership": "보유",
+    "ownedVolumes": "보유 권수 (모르면 비움)",
+    "ownedPaper": "그중 종이책 (선택)",
+    "ownedEbook": "그중 전자책 (선택)",
+    "work": "붙일 작품",
+    "noWork": "애니 없이 따로",
+    "needTitle": "제목을 적어 주세요.",
+    "countInvalid": "권수는 0 이상의 정수로 적어 주세요 (모르면 비워 두기).",
+    "confirmDelete": "\"{{title}}\" 도서 기록을 지울까요?"
+  },
   "untitled": "(제목 없음)",
   "entryNumbered": "{{type}} {{n}}",
   "progress": {
@@ -183,7 +235,7 @@
     "links": "링크",
     "addLink": "+ 링크",
     "linksHint": "OTT별 시청 링크, 일반판·무삭제판 같은 버전, 원작·위키 링크.",
-    "confirmDeleteWork": "\"{{title}}\"을(를) 지울까요? 항목·시청 기록·후기·소장·링크·포스터가 모두 지워집니다.",
+    "confirmDeleteWork": "\"{{title}}\"을(를) 지울까요? 항목·시청 기록·후기·소장·링크·포스터가 모두 지워집니다. 원작·관련 도서는 도서 목록에 남습니다.",
     "deleteWork": "작품 지우기",
     "workUpdated": "작품 정보를 고쳤습니다.",
     "confirmDeleteEntry": "{{name}}을(를) 지울까요? 이 항목의 회차 기록도 지워집니다.",
@@ -199,7 +251,7 @@
   "import": {
     "open": "가져오기",
     "title": "노션 가져오기",
-    "intro": "노션에서 내보낸 ZIP 파일을 읽어 작품·후기·소장·링크로 옮깁니다. 먼저 미리보기를 보여 주고, 고른 것만 저장합니다.",
+    "intro": "노션에서 내보낸 ZIP 파일을 읽어 작품·후기·소장·링크·도서로 옮깁니다. 먼저 미리보기를 보여 주고, 고른 것만 저장합니다.",
     "howTo": "노션 페이지 오른쪽 위 ⋯ → 내보내기 → 형식 \"Markdown & CSV\", \"하위 페이지 포함\"을 켜고 받은 ZIP을 그대로 고르세요 (압축을 풀지 않음).",
     "formats": "HTML·PDF 내보내기는 읽지 않습니다. 100MB까지. 그림·동영상은 가져오지 않습니다.",
     "choose": "ZIP 파일 고르기",
@@ -285,12 +337,13 @@
       "not_watched": "보지 않기로 한 것이라 항목을 만들지 않습니다.",
       "toc_only": "나왔다고만 적혀 있어 항목을 만들지 않습니다.",
       "toc_mismatch": "목차 표시와 본문이 다릅니다. 본문을 따릅니다.",
-      "shared_link": "다른 작품과 링크가 같습니다. 잘못 붙은 링크일 수 있습니다."
+      "shared_link": "다른 작품과 링크가 같습니다. 잘못 붙은 링크일 수 있습니다.",
+      "link_guess": "이름이 같아 이 애니의 도서로 짐작했습니다.",
+      "owned_mismatch": "애니의 표에는 보유라고 적혀 있는데 도서 표에는 아닙니다.",
+      "count_mismatch": "보유 권수가 총 권수보다 많아 총 권수를 미상으로 둡니다."
     },
     "skip": {
       "excluded": "작성 제외 목록",
-      "book": "도서·웹툰",
-      "book_database": "도서 데이터베이스",
       "unknown_database": "무슨 기록인지 알 수 없는 데이터베이스",
       "empty_database": "빈 데이터베이스",
       "empty_rows": "제목이 없는 행",
@@ -312,7 +365,9 @@
       "skipped_other": "가져오지 않음 {{count}}",
       "reviewsKept_one": "고친 후기 {{count}}개는 덮어쓰지 않음",
       "reviewsKept_other": "고친 후기 {{count}}개는 덮어쓰지 않음",
-      "open": "미디어 목록 보기"
+      "open": "미디어 목록 보기",
+      "waiting_one": "애니를 기다리는 도서 {{count}}",
+      "waiting_other": "애니를 기다리는 도서 {{count}}"
     },
     "itemResult": {
       "created": "새로 만듦",
@@ -321,7 +376,7 @@
     },
     "history": "가져온 기록",
     "noHistory": "아직 가져온 적이 없습니다.",
-    "deletedWork": "지운 작품",
+    "deletedWork": "앱에서 지움",
     "error": {
       "NOT_ZIP": "ZIP 파일이 아니거나 깨진 파일입니다.",
       "ZIP_UNSUPPORTED": "읽을 수 없는 ZIP입니다 (암호·ZIP64 등).",
@@ -332,6 +387,32 @@
       "FILE_TOO_LARGE": "파일이 너무 큽니다 (100MB까지).",
       "NO_FILE": "파일을 받지 못했습니다.",
       "IMPORT_EXPIRED": "미리보기가 만료됐습니다. 파일을 다시 골라 주세요."
+    },
+    "tab": {
+      "label": "작품·도서",
+      "works": "작품",
+      "books": "도서"
+    },
+    "book": {
+      "help": "애니와 원작 도서의 연결을 확인하세요. 다르면 '바꾸기'로 고칠 수 있습니다.",
+      "target": "붙일 애니",
+      "targetOf": "{{title}} 도서를 붙일 애니",
+      "change": "바꾸기",
+      "none": "애니 없이 따로",
+      "same": "같은 도서일 수 있음:",
+      "waits": "이 애니를 함께 고르지 않아 우선 따로 둡니다. 나중에 애니를 가져오면 저절로 붙습니다.",
+      "reason": {
+        "record": "이 애니의 표에 적힌 도서",
+        "database": "이 애니에 링크된 도서 표",
+        "title": "이름이 같아 짐작함"
+      }
+    },
+    "bookFilterHelp": {
+      "new": "앱에 없는 도서입니다.",
+      "duplicate": "같은 애니의 같은 종류 도서가 앱이나 이 파일 안에 이미 있습니다. 합치지 않습니다 — 고르면 따로 만듭니다.",
+      "conflict": "전에 가져온 도서인데 노션 내용이 바뀌었습니다. 앱에서 고친 도서는 덮어쓰지 않습니다.",
+      "unresolved": "연결이나 보유 여부를 확실히 알 수 없는 도서입니다. 원문을 보고 확인하세요.",
+      "unchanged": "전에 가져왔고 노션 내용도 그대로입니다. 다시 저장하지 않습니다."
     }
   }
 }

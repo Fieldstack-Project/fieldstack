@@ -42,6 +42,58 @@
     "official": "Official",
     "other": "Other"
   },
+  "bookType": {
+    "manga": "Manga",
+    "light_novel": "Light novel",
+    "novel": "Novel",
+    "webtoon": "Webtoon",
+    "other": "Other"
+  },
+  "ownership": {
+    "owned": "Owned",
+    "planned": "Planning to buy",
+    "none": "Not owned"
+  },
+  "book": {
+    "title": "Books",
+    "badge": "Book",
+    "section": "Source and related books",
+    "original": "Source",
+    "originalTyped": "Source {{type}}",
+    "related": "Related book",
+    "relatedCount_one": "{{count}} related book",
+    "relatedCount_other": "{{count}} related books",
+    "of": "{{owned}}/{{total}} vols",
+    "owned": "Owned (count unknown)",
+    "ownedOf": "Owned (count unknown) · {{total}} vols in total",
+    "ownedCount_one": "{{count}} vol owned",
+    "ownedCount_other": "{{count}} vols owned",
+    "paper": "Print: {{n}}",
+    "ebook": "E-book: {{n}}",
+    "add": "+ Book",
+    "addTitle": "Add book",
+    "editTitle": "Edit book",
+    "hint": "Record the source manga, light novel or novel and how many volumes you own.",
+    "listHint": "Source and related books of your titles, plus books recorded on their own.",
+    "empty": "No books recorded yet.",
+    "noMatch": "No matching books.",
+    "search": "Search book titles",
+    "standalone": "No linked title",
+    "name": "Title",
+    "type": "Type",
+    "typeUnknown": "Unknown type",
+    "isOriginal": "Source of the anime (turn off for spin-offs, anthologies, fan books)",
+    "total": "Total volumes (blank if unknown)",
+    "ownership": "Ownership",
+    "ownedVolumes": "Volumes owned (blank if unknown)",
+    "ownedPaper": "Of those, print (optional)",
+    "ownedEbook": "Of those, e-book (optional)",
+    "work": "Linked title",
+    "noWork": "On its own, no linked title",
+    "needTitle": "Enter a title.",
+    "countInvalid": "Volumes must be whole numbers of 0 or more (leave blank if unknown).",
+    "confirmDelete": "Delete the book record \"{{title}}\"?"
+  },
   "untitled": "(untitled)",
   "entryNumbered": "{{type}} {{n}}",
   "progress": {
@@ -183,7 +235,7 @@
     "links": "Links",
     "addLink": "+ Link",
     "linksHint": "Streaming links per service, versions such as regular or uncut, and links to the original work or wiki.",
-    "confirmDeleteWork": "Delete \"{{title}}\"? Its entries, watches, reviews, owned items, links and poster are all deleted.",
+    "confirmDeleteWork": "Delete \"{{title}}\"? Its entries, watches, reviews, owned items, links and poster are all deleted. Its books stay in the book list.",
     "deleteWork": "Delete title",
     "workUpdated": "Title details updated.",
     "confirmDeleteEntry": "Delete {{name}}? This entry's watches are deleted too.",
@@ -199,7 +251,7 @@
   "import": {
     "open": "Import",
     "title": "Import from Notion",
-    "intro": "Reads a ZIP exported from Notion and turns it into works, reviews, owned items and links. You see a preview first, and only what you select is saved.",
+    "intro": "Reads a ZIP exported from Notion and turns it into works, reviews, owned items, links and books. You see a preview first, and only what you select is saved.",
     "howTo": "In Notion, open the page's ⋯ menu → Export → format \"Markdown & CSV\", turn on \"Include subpages\", then choose the downloaded ZIP as is (don't unzip it).",
     "formats": "HTML and PDF exports aren't supported. Up to 100 MB. Images and videos aren't imported.",
     "choose": "Choose ZIP file",
@@ -285,12 +337,13 @@
       "not_watched": "Marked as not watching, so no entry is created.",
       "toc_only": "Only listed as released, so no entry is created.",
       "toc_mismatch": "The contents list and the text disagree. The text is used.",
-      "shared_link": "Has the same link as another work. It may be a wrong link."
+      "shared_link": "Has the same link as another work. It may be a wrong link.",
+      "link_guess": "Guessed as a book of this title because the names match.",
+      "owned_mismatch": "The title's table says owned, but the book table does not.",
+      "count_mismatch": "More volumes owned than the total, so the total is left unknown."
     },
     "skip": {
       "excluded": "Excluded list",
-      "book": "Books and webtoons",
-      "book_database": "Book database",
       "unknown_database": "Unrecognized database",
       "empty_database": "Empty database",
       "empty_rows": "Rows without a title",
@@ -312,7 +365,9 @@
       "skipped_other": "{{count}} not imported",
       "reviewsKept_one": "{{count}} edited review was not overwritten",
       "reviewsKept_other": "{{count}} edited reviews were not overwritten",
-      "open": "Go to media list"
+      "open": "Go to media list",
+      "waiting_one": "{{count}} book waiting for its title",
+      "waiting_other": "{{count}} books waiting for their titles"
     },
     "itemResult": {
       "created": "Created",
@@ -332,6 +387,32 @@
       "FILE_TOO_LARGE": "The file is too large (up to 100 MB).",
       "NO_FILE": "The file wasn't received.",
       "IMPORT_EXPIRED": "The preview has expired. Choose the file again."
+    },
+    "tab": {
+      "label": "Titles or books",
+      "works": "Titles",
+      "books": "Books"
+    },
+    "book": {
+      "help": "Check which title each book belongs to. Use \"Change\" if a link is wrong.",
+      "target": "Linked title",
+      "targetOf": "Linked title for {{title}}",
+      "change": "Change",
+      "none": "On its own, no linked title",
+      "same": "May be the same book:",
+      "waits": "That title is not selected, so the book stays on its own for now. It is linked automatically when you import the title.",
+      "reason": {
+        "record": "listed in this title's table",
+        "database": "book table linked from this title",
+        "title": "guessed from the same name"
+      }
+    },
+    "bookFilterHelp": {
+      "new": "Books that are not in the app yet.",
+      "duplicate": "The app or this file already has a book of the same type for the same title. They are not merged — selecting one creates a separate book.",
+      "conflict": "Imported before, but the Notion content has changed. Books you edited in the app are not overwritten.",
+      "unresolved": "The link or the ownership is not certain. Check the original text.",
+      "unchanged": "Imported before and unchanged in Notion. Not saved again."
     }
   }
 }

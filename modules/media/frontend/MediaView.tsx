@@ -7,8 +7,10 @@ import { Alert, Button, EmptyState, SearchInput, Spinner } from "@fieldstack/con
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
 
 import {
+  BOOK_TYPE_LABEL,
   KIND_LABEL,
   STATUS_LABEL,
+  bookCount,
   entryName,
   mainTitle,
   mediaApi,
@@ -20,6 +22,7 @@ import {
   type WorkKind,
 } from "./api";
 import { t } from "./i18n";
+import { MediaBooks } from "./MediaBooks";
 import { MediaDetail } from "./MediaDetail";
 import { MediaImport } from "./MediaImport";
 import { CategoryModal, PosterImg, UndoBar, WorkFormModal, type UndoState } from "./MediaParts";
@@ -36,6 +39,7 @@ export function MediaView({ subRoute }: { subRoute: string }) {
   const workId = UUID.test(subRoute) ? subRoute : null;
   if (workId) return <MediaDetail workId={workId} onBack={() => (window.location.hash = "#media")} />;
   if (subRoute === "import") return <MediaImport onBack={() => (window.location.hash = "#media")} />;
+  if (subRoute === "books") return <MediaBooks />;
   return <MediaList />;
 }
 
@@ -106,6 +110,9 @@ function MediaList() {
       <div className="media-header">
         <h2>{t("title")}</h2>
         <div className="media-header-actions">
+          <Button variant="ghost" size="sm" onClick={() => (window.location.hash = "#media/books")}>
+            {t("book.title")}
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => (window.location.hash = "#media/import")}>
             {t("import.open")}
           </Button>
@@ -218,6 +225,16 @@ function MediaList() {
                           </span>
                         ))}
                       </div>
+                      {w.books.length > 0 && (
+                        <div className="media-card-books">
+                          {w.books.filter((b) => b.isOriginal).map((b) => (
+                            <span key={b.id}>
+                              {b.bookType ? t("book.originalTyped", { type: BOOK_TYPE_LABEL[b.bookType] }) : t("book.original")} {bookCount(b)}
+                            </span>
+                          ))}
+                          {w.books.some((b) => !b.isOriginal) && <span>{t("book.relatedCount", { count: w.books.filter((b) => !b.isOriginal).length })}</span>}
+                        </div>
+                      )}
                       <div className="media-card-meta">
                         {w.reviewCount > 0 && <span>{t("list.reviews", { count: w.reviewCount })}</span>}
                         {w.ownedCount > 0 && <span>{t("list.owned", { count: w.ownedCount })}</span>}

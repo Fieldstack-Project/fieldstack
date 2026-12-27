@@ -3,8 +3,11 @@ import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
 import { t } from "./i18n";
 
 import type {
+  BookOwnership,
+  BookType,
   EntryType,
   LinkType,
+  MediaBook,
   MediaCategory,
   MediaEntry,
   MediaLink,
@@ -20,8 +23,11 @@ import type {
 } from "../types/index";
 
 export type {
+  BookOwnership,
+  BookType,
   EntryType,
   LinkType,
+  MediaBook,
   MediaCategory,
   MediaEntry,
   MediaLink,
@@ -53,6 +59,28 @@ export const KIND_LABEL: Record<WorkKind, string> = translatedLabels(t, "kind", 
 export const OWNED_TYPE_LABEL: Record<OwnedType, string> = translatedLabels(t, "ownedType", ["episodes", "paper_book", "ebook", "goods", "disc", "other"]);
 
 export const LINK_TYPE_LABEL: Record<LinkType, string> = translatedLabels(t, "linkType", ["ott", "original", "wiki", "official", "other"]);
+
+export const BOOK_TYPE_LABEL: Record<BookType, string> = translatedLabels(t, "bookType", ["manga", "light_novel", "novel", "webtoon", "other"]);
+
+export const OWNERSHIP_LABEL: Record<BookOwnership, string> = translatedLabels(t, "ownership", ["owned", "planned", "none"]);
+
+/** 보유 권수 (예: '3/12권', '3권 보유', '보유 · 전 12권', '0/12권 · 구매 예정') */
+export function bookCount(b: Pick<MediaBook, "ownership" | "ownedVolumes" | "totalVolumes">): string {
+  const total = b.totalVolumes;
+  if (b.ownership === "owned") {
+    if (b.ownedVolumes === null) return total !== null ? t("book.ownedOf", { total }) : t("book.owned");
+    return total !== null ? t("book.of", { owned: b.ownedVolumes, total }) : t("book.ownedCount", { count: b.ownedVolumes });
+  }
+  const of = total !== null ? t("book.of", { owned: 0, total }) : null;
+  if (b.ownership === "planned") return [of, t("ownership.planned")].filter(Boolean).join(" · ");
+  return of ?? t("ownership.none");
+}
+
+/** '원작 만화' · '관련 도서' (종류를 알면 종류까지) */
+export function bookRole(b: Pick<MediaBook, "isOriginal" | "bookType">): string {
+  const role = b.isOriginal ? t("book.original") : t("book.related");
+  return b.bookType ? `${role} · ${BOOK_TYPE_LABEL[b.bookType]}` : role;
+}
 
 /** 대표 제목 (한 → 일 → 영) */
 export function mainTitle(w: { titleKo: string | null; titleJa: string | null; titleEn: string | null }): string {
@@ -130,6 +158,11 @@ export const mediaApi = {
   addOwned: (workId: string, body: unknown) => send<OwnedItem>("POST", `/works/${workId}/owned`, body),
   updateOwned: (id: string, body: unknown) => send<OwnedItem>("PUT", `/owned/${id}`, body),
   deleteOwned: (id: string) => send<void>("DELETE", `/owned/${id}`),
+
+  listBooks: (q?: string) => send<MediaBook[]>("GET", `/books${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  addBook: (body: unknown) => send<MediaBook>("POST", "/books", body),
+  updateBook: (id: string, body: unknown) => send<MediaBook>("PUT", `/books/${id}`, body),
+  deleteBook: (id: string) => send<void>("DELETE", `/books/${id}`),
 
   addLink: (workId: string, body: unknown) => send<MediaLink>("POST", `/works/${workId}/links`, body),
   updateLink: (id: string, body: unknown) => send<MediaLink>("PUT", `/links/${id}`, body),

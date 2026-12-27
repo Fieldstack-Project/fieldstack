@@ -23,7 +23,7 @@ import { t } from "./i18n";
 
 // ── 공통: 저장·지우기 단추가 있는 창 ─────────────────────────────────
 
-function FormModal({
+export function FormModal({
   open,
   title,
   onClose,
@@ -80,7 +80,7 @@ function FormModal({
 }
 
 /** 빈 칸 = null(미상), 아니면 0 이상 정수 */
-function parseCount(text: string): number | null | "bad" {
+export function parseCount(text: string): number | null | "bad" {
   const t = text.trim();
   if (t === "") return null;
   const n = Number(t);

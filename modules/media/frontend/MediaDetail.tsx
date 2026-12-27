@@ -27,6 +27,7 @@ import {
   type WatchStatus,
 } from "./api";
 import { t } from "./i18n";
+import { BookSection } from "./MediaBooks";
 import { EntryFormModal, LinkFormModal, OwnedFormModal, RunFormModal } from "./MediaForms";
 import { PosterImg, UndoBar, WorkFormModal, type UndoState } from "./MediaParts";
 
@@ -311,6 +312,8 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
           )}
         </ul>
       </section>
+
+      <BookSection work={work} title={title} onChanged={load} />
 
       {/* ── 소장 ── */}
       <section className="media-section" aria-labelledby="media-sec-owned">

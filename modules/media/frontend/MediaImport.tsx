@@ -1,37 +1,44 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Alert, Button, Checkbox, Spinner } from "@fieldstack/controls";
+import { Alert, Button, Checkbox, Select, Spinner } from "@fieldstack/controls";
 
 import { formatDateTime } from "../../../apps/web/src/lib/displayPrefs";
 
-import { KIND_LABEL, LINK_TYPE_LABEL, OWNED_TYPE_LABEL, STATUS_LABEL, entryName, mainTitle, type WatchStatus } from "./api";
+import { KIND_LABEL, LINK_TYPE_LABEL, OWNED_TYPE_LABEL, STATUS_LABEL, bookCount, bookRole, entryName, mainTitle, mediaApi, type WatchStatus } from "./api";
 import { t } from "./i18n";
 import { importApi } from "./importApi";
 
 import { IMPORT_MAX_BYTES } from "../types/import";
 import type {
   ImportApplyResult,
+  ImportBookTarget,
   ImportChange,
   ImportHistory,
   ImportHistoryItem,
   ImportPreview,
+  ImportPreviewBook,
   ImportPreviewItem,
   ImportUnsupported,
 } from "../types/import";
 
 // ── 노션 가져오기 (#media/import) ─────────────────────────────────────
 // 파일 고르기 → 미리보기(신규·중복 후보·충돌·확인 필요 + 원문) → 고른 것만 저장 → 결과. 아래에 이력.
+// 작품과 도서는 따로 보고 따로 고른다. 도서는 붙일 애니(짐작한 연결)를 확인하고 바꿀 수 있다.
 
 type Filter = "all" | "new" | "duplicate" | "conflict" | "unresolved" | "unchanged" | "unsupported";
 const FILTERS: Filter[] = ["all", "new", "duplicate", "conflict", "unresolved", "unchanged", "unsupported"];
 
-const unresolvedOf = (i: ImportPreviewItem) => i.notes.filter((n) => n.level === "unresolved");
-const matchesFilter = (i: ImportPreviewItem, f: Filter) => f === "all" || (f === "unresolved" ? unresolvedOf(i).length > 0 : i.classification === f);
+const BOOK_FILTERS = FILTERS.filter((f) => f !== "unsupported");
+type Tab = "works" | "books";
+
+const unresolvedOf = (i: Pick<ImportPreviewItem, "notes">) => i.notes.filter((n) => n.level === "unresolved");
+const matchesFilter = (i: Pick<ImportPreviewItem, "notes" | "classification">, f: Filter) => f === "all" || (f === "unresolved" ? unresolvedOf(i).length > 0 : i.classification === f);
 
 export function MediaImport({ onBack }: { onBack: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [targets, setTargets] = useState<Record<string, ImportBookTarget>>({});
   const [filter, setFilter] = useState<Filter>("all");
   const [busy, setBusy] = useState<"read" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +52,8 @@ export function MediaImport({ onBack }: { onBack: () => void }) {
       if (file.size > IMPORT_MAX_BYTES) throw new Error(t("import.error.FILE_TOO_LARGE"));
       const p = await importApi.preview(file);
       setPreview(p);
-      setPicked(new Set(p.items.filter((i) => i.selected).map((i) => i.key)));
+      setPicked(new Set([...p.items, ...p.books].filter((i) => i.selected).map((i) => i.key)));
+      setTargets(Object.fromEntries(p.books.map((b) => [b.key, b.target])));
       setFilter("all");
     } catch (e) {
       setError((e as Error).message);
@@ -60,7 +68,7 @@ export function MediaImport({ onBack }: { onBack: () => void }) {
     setBusy("save");
     setError(null);
     try {
-      setResult(await importApi.apply(preview.importId, [...picked]));
+      setResult(await importApi.apply(preview.importId, [...picked], targets));
       setPreview(null);
     } catch (e) {
       setError((e as Error).message);
@@ -104,6 +112,8 @@ export function MediaImport({ onBack }: { onBack: () => void }) {
           onFilter={setFilter}
           picked={picked}
           onPick={setPicked}
+          targets={targets}
+          onTarget={(key, target) => setTargets({ ...targets, [key]: target })}
           saving={busy === "save"}
           onSave={() => void save()}
           onCancel={() => setPreview(null)}
@@ -134,10 +144,18 @@ function ResultPanel({ result }: { result: ImportApplyResult }) {
     t("import.result.skipped", { count: result.skipped }),
     result.reviewsKept > 0 ? t("import.result.reviewsKept", { count: result.reviewsKept }) : null,
   ].filter(Boolean);
+  const b = result.books;
+  const bookLines = [
+    b.created > 0 ? t("import.result.created", { count: b.created }) : null,
+    b.updated > 0 ? t("import.result.updated", { count: b.updated }) : null,
+    b.kept > 0 ? t("import.result.kept", { count: b.kept }) : null,
+    b.waiting > 0 ? t("import.result.waiting", { count: b.waiting }) : null,
+  ].filter(Boolean);
   return (
     <div className="media-import-result">
       <Alert variant="success" title={t("import.result.title")}>
-        {lines.join(" · ")}
+        <div>{t("import.tab.works")}: {lines.join(" · ")}</div>
+        {bookLines.length > 0 && <div>{t("import.tab.books")}: {bookLines.join(" · ")}</div>}
       </Alert>
       <a className="media-import-link" href="#media">
         {t("import.result.open")}
@@ -152,16 +170,35 @@ interface PreviewProps {
   onFilter: (f: Filter) => void;
   picked: Set<string>;
   onPick: (keys: Set<string>) => void;
+  targets: Record<string, ImportBookTarget>;
+  onTarget: (key: string, target: ImportBookTarget) => void;
   saving: boolean;
   onSave: () => void;
   onCancel: () => void;
 }
 
-function PreviewPanel({ preview, filter, onFilter, picked, onPick, saving, onSave, onCancel }: PreviewProps) {
-  const { counts } = preview;
-  const shown = useMemo(() => preview.items.filter((i) => matchesFilter(i, filter)), [preview, filter]);
+function PreviewPanel({ preview, filter, onFilter, picked, onPick, targets, onTarget, saving, onSave, onCancel }: PreviewProps) {
+  const [tab, setTab] = useState<Tab>("works");
+  const [works, setWorks] = useState<{ id: string; title: string }[]>([]);
+  const books = tab === "books";
+  const counts = books ? { ...preview.bookCounts, unsupported: 0 } : preview.counts;
+  const list: (ImportPreviewItem | ImportPreviewBook)[] = books ? preview.books : preview.items;
+  const shown = useMemo(() => list.filter((i) => matchesFilter(i, filter)), [list, filter]);
   const selectable = shown.filter((i) => i.classification !== "unchanged");
   const chosen = selectable.filter((i) => picked.has(i.key)).length;
+  useEffect(() => {
+    // 도서를 앱에 있는 작품에도 붙일 수 있게
+    if (preview.books.length > 0) mediaApi.listWorks().then((l) => setWorks(l.map((w) => ({ id: w.id, title: mainTitle(w) }))), () => undefined);
+  }, [preview]);
+  /** 도서를 붙일 곳의 이름 */
+  const targetOptions = useMemo(
+    () => [
+      { value: "none", label: t("import.book.none") },
+      ...works.map((w) => ({ value: `work:${w.id}`, label: `${w.title} (${t("import.inApp")})` })),
+      ...preview.items.filter((i) => i.classification !== "unchanged" && i.classification !== "conflict").map((i) => ({ value: `record:${i.key}`, label: `${mainTitle(i)} (${i.section})` })),
+    ],
+    [works, preview],
+  );
   const numberOf = (f: Filter) => (f === "all" ? counts.total : counts[f]);
 
   const toggle = (keys: string[], on: boolean) => {
@@ -176,14 +213,32 @@ function PreviewPanel({ preview, filter, onFilter, picked, onPick, saving, onSav
   return (
     <>
       <p className="media-hint">{t("import.previewOf", { name: preview.fileName })}</p>
+      <div className="media-seg media-import-tabs" role="radiogroup" aria-label={t("import.tab.label")}>
+        {(["works", "books"] as Tab[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={tab === k}
+            className={tab === k ? "on" : ""}
+            onClick={() => {
+              setTab(k);
+              onFilter("all");
+            }}
+          >
+            {t(`import.tab.${k}`)} {k === "books" ? preview.bookCounts.total : preview.counts.total}
+          </button>
+        ))}
+      </div>
+      {books && <p className="media-hint">{t("import.book.help")}</p>}
       <div className="media-filters" role="group" aria-label={t("import.filterLabel")}>
-        {FILTERS.map((f) => (
+        {(books ? BOOK_FILTERS : FILTERS).map((f) => (
           <button key={f} type="button" className={`media-chip ${filter === f ? "on" : ""}`} aria-pressed={filter === f} onClick={() => onFilter(f)}>
             {t(`import.filter.${f}`)} {numberOf(f)}
           </button>
         ))}
       </div>
-      <p className="media-hint">{t(`import.filterHelp.${filter}`)}</p>
+      <p className="media-hint">{t(books && filter !== "all" ? `import.bookFilterHelp.${filter}` : `import.filterHelp.${filter}`)}</p>
 
       {filter === "unsupported" ? (
         <ul className="media-import-list">
@@ -204,9 +259,22 @@ function PreviewPanel({ preview, filter, onFilter, picked, onPick, saving, onSav
           )}
           {shown.length === 0 && <p className="media-hint">{t("import.none")}</p>}
           <ul className="media-import-list">
-            {shown.map((i) => (
-              <PreviewRow key={i.key} item={i} checked={picked.has(i.key)} onCheck={(on) => toggle([i.key], on)} />
-            ))}
+            {shown.map((i) =>
+              "target" in i ? (
+                <BookPreviewRow
+                  key={i.key}
+                  book={i}
+                  checked={picked.has(i.key)}
+                  onCheck={(on) => toggle([i.key], on)}
+                  target={targets[i.key] ?? i.target}
+                  options={targetOptions}
+                  waits={/^record:/.test(targets[i.key] ?? i.target) && !picked.has((targets[i.key] ?? i.target).slice(7))}
+                  onTarget={(target) => onTarget(i.key, target)}
+                />
+              ) : (
+                <PreviewRow key={i.key} item={i} checked={picked.has(i.key)} onCheck={(on) => toggle([i.key], on)} />
+              ),
+            )}
           </ul>
         </>
       )}
@@ -286,6 +354,89 @@ function PreviewRow({ item, checked, onCheck }: { item: ImportPreviewItem; check
   );
 }
 
+interface BookRowProps {
+  book: ImportPreviewBook;
+  checked: boolean;
+  onCheck: (on: boolean) => void;
+  target: ImportBookTarget;
+  options: { value: string; label: string }[];
+  /** 붙일 애니를 이번에 고르지 않음 */
+  waits: boolean;
+  onTarget: (target: ImportBookTarget) => void;
+}
+
+function BookPreviewRow({ book, checked, onCheck, target, options, waits, onTarget }: BookRowProps) {
+  const [open, setOpen] = useState(false);
+  const [change, setChange] = useState(false);
+  const unresolved = unresolvedOf(book);
+  const done = book.classification === "unchanged" || book.classification === "conflict";
+  const name = options.find((o) => o.value === target)?.label ?? book.link?.title ?? t("import.book.none");
+  return (
+    <li className={`media-import-item ic-${book.classification}`}>
+      <Checkbox aria-label={t("import.pick", { title: book.title })} checked={checked} disabled={book.classification === "unchanged"} onChange={(e) => onCheck(e.target.checked)} />
+      <div className="media-import-body">
+        <div className="media-card-title">
+          <span className="media-card-name">{book.title}</span>
+          <span className="media-badge">{bookRole(book)}</span>
+          <span className={`media-import-class ic-${book.classification}`}>{t(`import.class.${book.classification}`)}</span>
+          {unresolved.length > 0 && <span className="media-import-class ic-unresolved">{t("import.unresolvedCount", { count: unresolved.length })}</span>}
+          {book.importedBefore && <span className="media-badge">{t("import.importedBefore")}</span>}
+        </div>
+        <div className="media-card-sub">{book.section}</div>
+        <div className="media-book-count">{bookCount(book)}</div>
+        <div className="media-import-target">
+          <span className="media-hint">
+            {t("import.book.target")}: {name}
+            {target !== "none" && target === book.target && book.link && ` — ${t(`import.book.reason.${book.link.reason}`)}`}
+          </span>
+          {!done && (
+            <button type="button" className="media-link-btn" aria-expanded={change} onClick={() => setChange(!change)}>
+              {change ? t("import.hideDetail") : t("import.book.change")}
+            </button>
+          )}
+          {change && !done && <Select aria-label={t("import.book.targetOf", { title: book.title })} value={target} onChange={(e) => onTarget(e.target.value)} options={options} />}
+        </div>
+        {waits && checked && !done && <p className="media-hint">{t("import.book.waits")}</p>}
+        {book.classification === "conflict" && <p className="media-hint">{t(book.keepsApp ? "import.keep.edited" : "import.action.update")}</p>}
+        {book.classification === "duplicate" && (
+          <p className="media-hint">
+            {t("import.book.same")} {book.matches.map((m) => (m.section ? t("import.inFile", { title: m.title, section: m.section }) : `${m.title} (${t("import.inApp")})`)).join(", ")}
+          </p>
+        )}
+        <button type="button" className="media-link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? t("import.hideDetail") : t("import.showDetail")}
+        </button>
+        {open && (
+          <div className="media-import-detail">
+            <NoteList notes={book.notes} />
+            {book.memo && (
+              <dl className="media-titles">
+                <Field name={t("form.memo")} value={book.memo} />
+              </dl>
+            )}
+            <h4>{t("import.raw")}</h4>
+            <pre className="media-import-pre">{book.raw}</pre>
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function NoteList({ notes }: { notes: ImportPreviewItem["notes"] }) {
+  if (notes.length === 0) return null;
+  return (
+    <ul className="media-import-notes">
+      {notes.map((n, i) => (
+        <li key={i} className={`in-${n.level}`}>
+          {t(`import.note.${n.code}`)}
+          <span className="media-import-raw">{n.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function ChangeRow({ change }: { change: ImportChange }) {
   const name = change.label ? `${t(`import.field.${change.field}`)} (${change.label})` : t(`import.field.${change.field}`);
   const show = (v: string | null) => (v !== null && change.field !== "review" ? STATUS_LABEL[v as WatchStatus] : v);
@@ -312,16 +463,7 @@ function ItemDetail({ item }: { item: ImportPreviewItem }) {
   const runs = item.entries.filter((e) => e.memo || e.runs.some((r) => r.memo || r.finishedOn || r.startedOn || r.lastEpisode !== null));
   return (
     <div className="media-import-detail">
-      {item.notes.length > 0 && (
-        <ul className="media-import-notes">
-          {item.notes.map((n, i) => (
-            <li key={i} className={`in-${n.level}`}>
-              {t(`import.note.${n.code}`)}
-              <span className="media-import-raw">{n.text}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <NoteList notes={item.notes} />
       <dl className="media-titles">
         {item.titleJa && item.titleKo && <Field name={t("form.titleJa")} value={item.titleJa} />}
         {item.titleEn && item.titleKo && <Field name={t("form.titleEn")} value={item.titleEn} />}
@@ -463,8 +605,8 @@ function HistoryItems({ items }: { items: ImportHistoryItem[] }) {
     <ul className="media-import-changes">
       {items.map((i) => (
         <li key={i.sourceRef}>
-          {i.workId ? (
-            <a className="media-import-link" href={`#media/${i.workId}`}>
+          {!i.deleted ? (
+            <a className="media-import-link" href={i.workId ? `#media/${i.workId}` : "#media/books"}>
               {i.title}
             </a>
           ) : (
@@ -472,7 +614,7 @@ function HistoryItems({ items }: { items: ImportHistoryItem[] }) {
               {i.title} ({t("import.deletedWork")})
             </span>
           )}{" "}
-          · {t(`import.itemResult.${i.result}`)}
+          {i.isBook && <span className="media-badge">{t("book.badge")}</span>} · {t(`import.itemResult.${i.result}`)}
           {i.raw && (
             <details>
               <summary className="media-link-btn">{t("import.raw")}</summary>
