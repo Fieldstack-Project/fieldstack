@@ -195,5 +195,143 @@
     "review": "Review",
     "reviewPlaceholder": "Write freely",
     "memoPlaceholder": "Notes (optional)"
+  },
+  "import": {
+    "open": "Import",
+    "title": "Import from Notion",
+    "intro": "Reads a ZIP exported from Notion and turns it into works, reviews, owned items and links. You see a preview first, and only what you select is saved.",
+    "howTo": "In Notion, open the page's ⋯ menu → Export → format \"Markdown & CSV\", turn on \"Include subpages\", then choose the downloaded ZIP as is (don't unzip it).",
+    "formats": "HTML and PDF exports aren't supported. Up to 100 MB. Images and videos aren't imported.",
+    "choose": "Choose ZIP file",
+    "reading": "Reading…",
+    "previewOf": "Preview of {{name}} — nothing has been saved yet.",
+    "filterLabel": "Filter preview",
+    "filter": {
+      "all": "All",
+      "new": "New",
+      "duplicate": "Possible duplicates",
+      "conflict": "Conflicts",
+      "unresolved": "Needs review",
+      "unchanged": "Already imported",
+      "unsupported": "Can't import"
+    },
+    "class": {
+      "new": "New",
+      "duplicate": "Possible duplicate",
+      "conflict": "Conflict",
+      "unchanged": "Already imported"
+    },
+    "filterHelp": {
+      "all": "Only new works are selected. Check possible duplicates and conflicts, then select them yourself.",
+      "new": "Works that aren't in the app yet.",
+      "duplicate": "A work with the same title or review is already in the app or in this file. It may be a different season or movie, so they aren't merged — selecting one creates a separate work.",
+      "conflict": "Imported before, but changed in Notion since. If selected, the changes listed below are made. Reviews you edited in the app are never overwritten.",
+      "unresolved": "Some text couldn't be read with certainty. Unknown values are left unknown and the original text is shown. You can fix them in the app after importing.",
+      "unchanged": "Imported before and unchanged in Notion. These aren't saved again.",
+      "unsupported": "These can't be turned into media records. Check what will be left out."
+    },
+    "selectShown": "Select all shown ({{chosen}} / {{total}})",
+    "none": "No matching records.",
+    "pick": "Select {{title}}",
+    "pickedCount_one": "{{count}} selected",
+    "pickedCount_other": "{{count}} selected",
+    "save": "Import selected",
+    "unresolvedCount_one": "{{count}} to review",
+    "unresolvedCount_other": "{{count}} to review",
+    "importedBefore": "Imported before, deleted in the app",
+    "statusUnknown": "Status unknown",
+    "dateUnknown": "date unknown",
+    "sameTitle": "Same title or review:",
+    "inFile": "{{title}} (in this file: {{section}})",
+    "showDetail": "Details and original text",
+    "hideDetail": "Hide",
+    "showItems": "Show imported works",
+    "inApp": "App",
+    "inNotion": "Notion",
+    "raw": "Original Notion text",
+    "field": {
+      "review": "Review",
+      "entry": "Entry",
+      "entry_status": "Watch status",
+      "other": "Titles, notes, owned items, links"
+    },
+    "action": {
+      "update": "replaced with the Notion text",
+      "add": "added",
+      "keep": "kept"
+    },
+    "keep": {
+      "edited": "kept, because you edited it in the app",
+      "deleted": "not added, because you deleted it in the app",
+      "app_record": "the app's record is kept"
+    },
+    "note": {
+      "status_unknown": "Watch status is unclear, so it's set to Planned.",
+      "unread": "This text couldn't be read.",
+      "partial": "Seems partly watched, so it's set to On hold.",
+      "gaps": "Some episodes in between are missing.",
+      "version_unknown": "It's unclear which version was watched.",
+      "except": "Some titles were excluded, but it's unclear which.",
+      "assumed_all": "No season was given, so it's applied to all of them.",
+      "date_no_year": "No year given, so the date is left unknown.",
+      "bad_date": "The date couldn't be read, so it's left unknown.",
+      "bad_number": "The number couldn't be read, so it's left unknown.",
+      "date_unassigned": "It's unclear which entry these dates or episodes belong to.",
+      "owned_unclear": "It's unclear whether you own this.",
+      "bad_url": "An unusable link was left out.",
+      "memo_truncated": "The text was too long, so the end was cut.",
+      "repeat_unknown": "The number of rewatches is unknown, so the original text is kept as a note.",
+      "skipped_parts": "Watched while skipping parts.",
+      "not_watched": "Marked as not watching, so no entry is created.",
+      "toc_only": "Only listed as released, so no entry is created.",
+      "toc_mismatch": "The contents list and the text disagree. The text is used.",
+      "shared_link": "Has the same link as another work. It may be a wrong link."
+    },
+    "skip": {
+      "excluded": "Excluded list",
+      "book": "Books and webtoons",
+      "book_database": "Book database",
+      "unknown_database": "Unrecognized database",
+      "empty_database": "Empty database",
+      "empty_rows": "Rows without a title",
+      "page": "Page without watch records",
+      "section": "Section without watch records",
+      "attachments": "Attachments"
+    },
+    "countItems_one": "{{count}} item",
+    "countItems_other": "{{count}} items",
+    "result": {
+      "title": "Import finished",
+      "created_one": "{{count}} created",
+      "created_other": "{{count}} created",
+      "updated_one": "{{count}} updated",
+      "updated_other": "{{count}} updated",
+      "kept_one": "{{count}} kept as is",
+      "kept_other": "{{count}} kept as is",
+      "skipped_one": "{{count}} not imported",
+      "skipped_other": "{{count}} not imported",
+      "reviewsKept_one": "{{count}} edited review was not overwritten",
+      "reviewsKept_other": "{{count}} edited reviews were not overwritten",
+      "open": "Go to media list"
+    },
+    "itemResult": {
+      "created": "Created",
+      "updated": "Updated",
+      "kept": "Kept as is"
+    },
+    "history": "Import history",
+    "noHistory": "Nothing has been imported yet.",
+    "deletedWork": "deleted",
+    "error": {
+      "NOT_ZIP": "This isn't a ZIP file, or it's damaged.",
+      "ZIP_UNSUPPORTED": "This ZIP can't be read (password, ZIP64, etc.).",
+      "ZIP_TOO_LARGE": "The unzipped size or number of files is too large.",
+      "HTML_EXPORT": "This is an HTML export. Export again from Notion as \"Markdown & CSV\".",
+      "NO_NOTION_FILES": "This isn't a Notion \"Markdown & CSV\" export.",
+      "BAD_CSV": "A database (CSV) couldn't be read. Export it again from Notion.",
+      "FILE_TOO_LARGE": "The file is too large (up to 100 MB).",
+      "NO_FILE": "The file wasn't received.",
+      "IMPORT_EXPIRED": "The preview has expired. Choose the file again."
+    }
   }
 }

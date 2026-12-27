@@ -250,6 +250,59 @@ a.media-row-main { color: var(--primary); }
 .media-cat-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
 .media-modal-delete { margin-right: auto; }
 
+/* ── 노션 가져오기 ── */
+.media-import-start { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; color: var(--text); }
+.media-import-start p { margin: 0; overflow-wrap: anywhere; }
+.media-import-start .fs-btn { margin-top: 0.5rem; }
+.media-import-all { margin-bottom: 0.6rem; font-size: 0.86rem; color: var(--text); }
+.media-import-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.media-import-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+  color: var(--text);
+  min-width: 0;
+}
+.media-import-item.ic-unchanged { opacity: 0.7; }
+.media-import-body { min-width: 0; flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; }
+.media-import-class { font-size: 0.7rem; border: 1px solid currentColor; border-radius: 4px; padding: 0 0.35rem; white-space: nowrap; color: var(--text-muted); }
+.media-import-class.ic-new { color: var(--ok); }
+.media-import-class.ic-duplicate, .media-import-class.ic-unresolved { color: var(--warn); }
+.media-import-class.ic-conflict { color: var(--err); }
+.media-import-link { color: var(--primary); overflow-wrap: anywhere; }
+.media-import-changes { margin: 0; padding-left: 1.1rem; font-size: 0.82rem; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.media-import-action.ia-keep { color: var(--text-muted); }
+.media-import-action.ia-update { color: var(--warn); }
+.media-import-action.ia-add { color: var(--ok); }
+.media-import-raw { display: block; margin: 0.1rem 0; font-size: 0.8rem; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.media-import-detail { width: 100%; min-width: 0; border-top: 1px dashed var(--border-subtle); padding-top: 0.5rem; }
+.media-import-detail dd { white-space: pre-wrap; }
+.media-import-detail h4 { margin: 0.75rem 0 0.25rem; font-size: 0.82rem; color: var(--text-muted); }
+.media-import-notes { margin: 0 0 0.6rem; padding-left: 1.1rem; font-size: 0.82rem; }
+.media-import-notes .in-unresolved { color: var(--warn); }
+.media-import-notes .in-info { color: var(--text-muted); }
+.media-import-pre { margin: 0; padding: 0.5rem 0.65rem; background: var(--bg-elevated); border-radius: 8px; font-size: 0.78rem; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow-y: auto; }
+.media-import-result { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
+.media-import-bar {
+  position: sticky;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.86rem;
+  color: var(--text);
+}
+.media-import-bar > span { flex: 1; min-width: 0; }
+
 /* ── 휴대폰 폭 ── */
 @media (max-width: 640px) {
   .media-header-actions { width: 100%; }

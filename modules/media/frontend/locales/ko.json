@@ -195,5 +195,143 @@
     "review": "후기",
     "reviewPlaceholder": "자유롭게 적어 주세요",
     "memoPlaceholder": "메모 (선택)"
+  },
+  "import": {
+    "open": "가져오기",
+    "title": "노션 가져오기",
+    "intro": "노션에서 내보낸 ZIP 파일을 읽어 작품·후기·소장·링크로 옮깁니다. 먼저 미리보기를 보여 주고, 고른 것만 저장합니다.",
+    "howTo": "노션 페이지 오른쪽 위 ⋯ → 내보내기 → 형식 \"Markdown & CSV\", \"하위 페이지 포함\"을 켜고 받은 ZIP을 그대로 고르세요 (압축을 풀지 않음).",
+    "formats": "HTML·PDF 내보내기는 읽지 않습니다. 100MB까지. 그림·동영상은 가져오지 않습니다.",
+    "choose": "ZIP 파일 고르기",
+    "reading": "읽는 중…",
+    "previewOf": "{{name}} 미리보기 — 아직 저장하지 않았습니다.",
+    "filterLabel": "미리보기 거르기",
+    "filter": {
+      "all": "전체",
+      "new": "신규",
+      "duplicate": "중복 후보",
+      "conflict": "충돌",
+      "unresolved": "확인 필요",
+      "unchanged": "이미 가져옴",
+      "unsupported": "가져올 수 없음"
+    },
+    "class": {
+      "new": "신규",
+      "duplicate": "중복 후보",
+      "conflict": "충돌",
+      "unchanged": "이미 가져옴"
+    },
+    "filterHelp": {
+      "all": "신규만 골라 두었습니다. 중복 후보와 충돌은 내용을 보고 직접 고르세요.",
+      "new": "앱에 없는 작품입니다.",
+      "duplicate": "제목이나 후기가 같은 작품이 앱이나 이 파일 안에 있습니다. 시즌·극장판이 다를 수 있어 합치지 않습니다 — 고르면 따로 만듭니다.",
+      "conflict": "전에 가져온 작품인데 노션 내용이 바뀌었습니다. 고르면 아래에 적은 대로 합니다. 앱에서 고친 후기는 덮어쓰지 않습니다.",
+      "unresolved": "글의 뜻을 확실히 알 수 없는 곳이 있습니다. 모르는 것은 미상으로 두고 원문을 보여 줍니다. 가져온 뒤 앱에서 고칠 수 있습니다.",
+      "unchanged": "전에 가져왔고 노션 내용도 그대로입니다. 다시 저장하지 않습니다.",
+      "unsupported": "미디어 기록으로 옮길 수 없는 것입니다. 무엇이 빠지는지 확인하세요."
+    },
+    "selectShown": "보이는 것 모두 고르기 ({{chosen}} / {{total}})",
+    "none": "해당하는 기록이 없습니다.",
+    "pick": "{{title}} 고르기",
+    "pickedCount_one": "{{count}}개 고름",
+    "pickedCount_other": "{{count}}개 고름",
+    "save": "고른 것 가져오기",
+    "unresolvedCount_one": "확인 필요 {{count}}",
+    "unresolvedCount_other": "확인 필요 {{count}}",
+    "importedBefore": "가져왔다가 앱에서 지움",
+    "statusUnknown": "상태 미상",
+    "dateUnknown": "날짜 미상",
+    "sameTitle": "같은 제목·후기:",
+    "inFile": "{{title}} (이 파일의 {{section}})",
+    "showDetail": "자세히·원문 보기",
+    "hideDetail": "접기",
+    "showItems": "가져온 작품 보기",
+    "inApp": "앱",
+    "inNotion": "노션",
+    "raw": "노션 원문",
+    "field": {
+      "review": "후기",
+      "entry": "항목",
+      "entry_status": "시청 상태",
+      "other": "제목·메모·소장·링크"
+    },
+    "action": {
+      "update": "노션 내용으로 바꿈",
+      "add": "새로 넣음",
+      "keep": "그대로 둠"
+    },
+    "keep": {
+      "edited": "앱에서 고친 것이라 그대로 둠",
+      "deleted": "앱에서 지운 것이라 넣지 않음",
+      "app_record": "앱의 기록을 그대로 둠"
+    },
+    "note": {
+      "status_unknown": "시청 상태를 알 수 없어 '예정'으로 둡니다.",
+      "unread": "읽지 못한 글입니다.",
+      "partial": "일부만 본 것으로 보여 '보류'로 둡니다.",
+      "gaps": "중간에 빠진 화가 있습니다.",
+      "version_unknown": "어느 버전으로 봤는지 알 수 없습니다.",
+      "except": "제외한 작품이 있는데 어느 것인지 가르지 못했습니다.",
+      "assumed_all": "어느 시즌인지 적혀 있지 않아 모두에 적용했습니다.",
+      "date_no_year": "연도가 없어 날짜를 미상으로 둡니다.",
+      "bad_date": "날짜를 읽지 못해 미상으로 둡니다.",
+      "bad_number": "숫자를 읽지 못해 미상으로 둡니다.",
+      "date_unassigned": "날짜·화수가 어느 항목 것인지 알 수 없습니다.",
+      "owned_unclear": "가지고 있는지 분명하지 않습니다.",
+      "bad_url": "쓸 수 없는 링크라 뺐습니다.",
+      "memo_truncated": "글이 길어 뒷부분을 잘랐습니다.",
+      "repeat_unknown": "몇 번 봤는지 알 수 없어 원문을 메모로 남깁니다.",
+      "skipped_parts": "건너뛰며 본 기록입니다.",
+      "not_watched": "보지 않기로 한 것이라 항목을 만들지 않습니다.",
+      "toc_only": "나왔다고만 적혀 있어 항목을 만들지 않습니다.",
+      "toc_mismatch": "목차 표시와 본문이 다릅니다. 본문을 따릅니다.",
+      "shared_link": "다른 작품과 링크가 같습니다. 잘못 붙은 링크일 수 있습니다."
+    },
+    "skip": {
+      "excluded": "작성 제외 목록",
+      "book": "도서·웹툰",
+      "book_database": "도서 데이터베이스",
+      "unknown_database": "무슨 기록인지 알 수 없는 데이터베이스",
+      "empty_database": "빈 데이터베이스",
+      "empty_rows": "제목이 없는 행",
+      "page": "시청 기록이 아닌 페이지",
+      "section": "시청 기록이 아닌 부분",
+      "attachments": "첨부 파일"
+    },
+    "countItems_one": "{{count}}개",
+    "countItems_other": "{{count}}개",
+    "result": {
+      "title": "가져왔습니다",
+      "created_one": "새로 만듦 {{count}}",
+      "created_other": "새로 만듦 {{count}}",
+      "updated_one": "바꿈 {{count}}",
+      "updated_other": "바꿈 {{count}}",
+      "kept_one": "그대로 둠 {{count}}",
+      "kept_other": "그대로 둠 {{count}}",
+      "skipped_one": "가져오지 않음 {{count}}",
+      "skipped_other": "가져오지 않음 {{count}}",
+      "reviewsKept_one": "고친 후기 {{count}}개는 덮어쓰지 않음",
+      "reviewsKept_other": "고친 후기 {{count}}개는 덮어쓰지 않음",
+      "open": "미디어 목록 보기"
+    },
+    "itemResult": {
+      "created": "새로 만듦",
+      "updated": "바꿈",
+      "kept": "그대로 둠"
+    },
+    "history": "가져온 기록",
+    "noHistory": "아직 가져온 적이 없습니다.",
+    "deletedWork": "지운 작품",
+    "error": {
+      "NOT_ZIP": "ZIP 파일이 아니거나 깨진 파일입니다.",
+      "ZIP_UNSUPPORTED": "읽을 수 없는 ZIP입니다 (암호·ZIP64 등).",
+      "ZIP_TOO_LARGE": "압축을 푼 크기나 파일 수가 너무 큽니다.",
+      "HTML_EXPORT": "HTML 내보내기입니다. 노션에서 \"Markdown & CSV\" 형식으로 다시 내보내 주세요.",
+      "NO_NOTION_FILES": "노션 \"Markdown & CSV\" 내보내기가 아닙니다.",
+      "BAD_CSV": "데이터베이스(CSV)를 읽지 못했습니다. 노션에서 다시 내보내 주세요.",
+      "FILE_TOO_LARGE": "파일이 너무 큽니다 (100MB까지).",
+      "NO_FILE": "파일을 받지 못했습니다.",
+      "IMPORT_EXPIRED": "미리보기가 만료됐습니다. 파일을 다시 골라 주세요."
+    }
   }
 }
