@@ -28,7 +28,28 @@ export interface FakeTitle {
   watch?: FakeWatch;
   /** 일본에서 볼 수 있는 곳 */
   watchJp?: FakeWatch;
+  /** TMDB 시즌 목록 (시즌 번호 0 은 스페셜) */
+  seasonList?: { n: number; ko: string; en: string; date: string | null; episodes: number }[];
+  /** TMDB 컬렉션 번호 (영화) */
+  collection?: number;
+  /** MAL 의 관련 작품: 번호와 관계 */
+  related?: [mal: number, relation: string][];
+  /** MAL 의 media_type (없으면 kind) */
+  malType?: string;
+  /** Wikidata: 시리즈(P179), 앞 작품(P155), 원작(P144) */
+  series?: string;
+  follows?: string;
+  basedOn?: string[];
 }
+
+/** 지어낸 책과 사람 (Wikidata) */
+export const FAKE_BOOKS: Record<string, { type: string; ko?: string; ja: string; authors?: string[]; artists?: string[]; malManga?: number; date?: string }> = {
+  Q9900: { type: 'Q21198342', ko: '가짜 만화', ja: 'ニセ星の漫画', authors: ['Q9801'], artists: ['Q9802', 'Q9801'], date: '2015-03-01' },
+  Q9901: { type: 'Q104213567', ja: 'ニセ星の小説', authors: ['Q9802'] },
+  Q9902: { type: 'Q7889', ko: '가짜 게임', ja: 'ニセゲーム', authors: ['Q9801'] },
+  Q9903: { type: 'Q999', ja: '作者も番号もない何か' },
+};
+export const FAKE_PEOPLE: Record<string, { ko?: string; ja: string }> = { Q9801: { ko: '가짜 작가', ja: 'ニセ作家' }, Q9802: { ja: 'ニセ絵師' } };
 
 export const FAKE_TMDB_KEY = 'fake-tmdb-read-access-token';
 export const FAKE_MAL_KEY = 'fake-mal-client-id';
@@ -37,7 +58,7 @@ export const FAKE_MAL_KEY = 'fake-mal-client-id';
 export const FAKE_SERVICES: Record<number, string> = { 901: '가짜플릭스', 902: 'Fakeving', 903: '가짜웨이브', 904: 'Fake Play', 905: '가짜디즈', 906: 'Fake Store', 907: 'ニセNEXT' };
 
 export const FAKE_TITLES: FakeTitle[] = [
-  { kind: 'tv', ko: '가짜 별의 노래', en: 'Song of Fake Stars', ja: 'ニセ星の歌', date: '2023-04-08', seasons: 2, episodes: 24, anime: true, poster: true, tmdb: 1001, wikidata: 'Q9001', watch: { flatrate: [902, 901], buy: [906] }, watchJp: { flatrate: [907] } },
+  { kind: 'tv', ko: '가짜 별의 노래', en: 'Song of Fake Stars', ja: 'ニセ星の歌', date: '2023-04-08', seasons: 2, episodes: 24, anime: true, poster: true, tmdb: 1001, wikidata: 'Q9001', watch: { flatrate: [902, 901], buy: [906] }, watchJp: { flatrate: [907] }, basedOn: ['Q9900', 'Q9901', 'Q9902', 'Q9903'] },
   { kind: 'tv', ko: '가짜 별의 노래 (애니메이션 1기)', en: 'Song of Fake Stars Season 1', ja: 'ニセ星の歌 第1期', date: '2023-04-08', episodes: 12, anime: true, poster: true, mal: 5001, wikidata: 'Q9002' },
   { kind: 'tv', ko: '가짜 별의 노래', en: 'Fake Star Song (Drama)', ja: '가짜 별의 노래', date: '2019-02-01', seasons: 1, episodes: 16, anime: false, poster: true, tmdb: 1003 },
   { kind: 'tv', ko: '두 번 만든 가짜', en: 'Twice Made Fake', ja: '二度目のニセモノ', date: '1999-10-01', seasons: 1, episodes: 50, anime: true, poster: true, tmdb: 1010 },
@@ -108,6 +129,10 @@ function tmdb(titles: FakeTitle[], url: URL, headers: Headers): Response {
     const results = titles.filter((t) => t.tmdb && t.kind === second && matches([t.ko, t.en, t.ja], q)).map((t) => ({ ...listed(t), genre_ids: [t.anime ? 16 : 18] }));
     return json({ page: 1, results, total_pages: 1, total_results: results.length });
   }
+  if (head === 'collection') {
+    const parts = titles.filter((x) => x.kind === 'movie' && x.tmdb && String(x.collection) === second);
+    return json({ id: Number(second), name: '가짜 컬렉션', parts: parts.map((x) => ({ ...listed(x), media_type: 'movie' })) });
+  }
   const t = titles.find((x) => x.kind === head && String(x.tmdb) === second);
   if (!t) return json({ success: false, status_code: 34 }, 404);
   if (third === 'watch') {
@@ -120,7 +145,15 @@ function tmdb(titles: FakeTitle[], url: URL, headers: Headers): Response {
   return json({
     ...listed(t),
     genres: [{ id: 1, name: t.anime ? (lang === 'ko-KR' ? '애니메이션' : 'Animation') : 'Drama' }],
-    ...(t.kind === 'tv' ? { number_of_seasons: t.seasons, number_of_episodes: t.episodes } : { runtime: 100 }),
+    ...(t.kind === 'tv' ? {
+          number_of_seasons: t.seasons,
+          number_of_episodes: t.episodes,
+          seasons: (t.seasonList ?? []).map((x) => ({
+            id: Number(t.tmdb) * 100 + x.n, season_number: x.n, name: lang === 'ko-KR' ? x.ko : x.en, air_date: x.date, episode_count: x.episodes,
+            overview: '', poster_path: x.n > 0 ? `/fake${t.tmdb}s${x.n}.png` : null,
+          })),
+        }
+      : { runtime: 100, belongs_to_collection: t.collection ? { id: t.collection, name: '가짜 컬렉션', poster_path: null } : null }),
   });
 }
 
@@ -134,13 +167,17 @@ function mal(titles: FakeTitle[], url: URL, headers: Headers): Response {
     start_date: t.date,
     synopsis: 'user written text',
     num_episodes: t.episodes ?? (t.kind === 'movie' ? 1 : 0),
-    media_type: t.kind,
+    media_type: t.malType ?? t.kind,
     genres: [{ id: 1, name: 'Fantasy' }],
   });
   const id = url.pathname.split('/')[3];
   if (id !== undefined) {
     const t = titles.find((x) => String(x.mal) === id);
-    return t || id === '1' ? json(t ? node(t) : { id: 1 }) : json({ message: '', error: 'not_found' }, 404);
+    const related = (t?.related ?? []).flatMap(([other, relation]) => {
+      const o = titles.find((x) => x.mal === other);
+      return { node: { id: other, title: o?.en ?? `Gone ${other}`, main_picture: o ? node(o).main_picture : undefined }, relation_type: relation, relation_type_formatted: relation };
+    });
+    return t || id === '1' ? json(t ? { ...node(t), ...(url.searchParams.get('fields')?.includes('related_anime') ? { related_anime: related } : {}) } : { id: 1 }) : json({ message: '', error: 'not_found' }, 404);
   }
   const q = url.searchParams.get('q') ?? '';
   if (q.length < 3) return json({ message: 'invalid q', error: 'bad_request' }, 400);
@@ -158,14 +195,30 @@ function wikidata(titles: FakeTitle[], p: URLSearchParams, headers: Headers): Re
     return json({ search: [...(hits.length > 0 ? [{ id: 'Q9900' }] : []), ...hits.map((t) => ({ id: t.wikidata }))], success: 1 });
   }
   if (p.get('action') === 'query') {
-    const malId = /^haswbstatement:P4086=(\d+)$/.exec(p.get('srsearch') ?? '')?.[1];
-    return json({ query: { search: all.filter((t) => String(t.mal) === malId).map((t) => ({ ns: 0, title: t.wikidata })) } });
+    // 'haswbstatement:P4086=5001|P4086=5002'
+    const wanted = (p.get('srsearch') ?? '').replace(/^haswbstatement:/, '').split('|').map((x) => x.split('='));
+    const has = (t: FakeTitle, property: string, value: string): boolean =>
+      value === { P4086: String(t.mal), P4983: t.kind === 'tv' ? String(t.tmdb) : '', P4947: t.kind === 'movie' ? String(t.tmdb) : '', P179: t.series }[property];
+    const hits = all.filter((t) => wanted.some(([property, value]) => has(t, property!, value!)));
+    return json({ query: { search: hits.slice(0, Number(p.get('srlimit') ?? 10)).map((t) => ({ ns: 0, title: t.wikidata })) } });
   }
   const claim = (value: unknown) => [{ mainsnak: { snaktype: 'value', datavalue: { value } } }];
   const entities: Record<string, unknown> = {};
   for (const id of (p.get('ids') ?? '').split('|')) {
     const t = all.find((x) => x.wikidata === id);
-    if (id === 'Q9900') entities[id] = { id, labels: { ko: { language: 'ko', value: '가짜 만화' } }, claims: { P31: claim({ id: 'Q21198342' }) } };
+    const names = (x: { ko?: string; ja: string }) => ({ ...(x.ko ? { ko: { language: 'ko', value: x.ko } } : {}), ja: { language: 'ja', value: x.ja } });
+    const items = (list: string[] = []) => list.flatMap((x) => claim({ id: x }));
+    const book = FAKE_BOOKS[id];
+    if (book) {
+      entities[id] = {
+        id,
+        labels: names(book),
+        claims: {
+          P31: claim({ id: book.type }), P1476: claim({ text: book.ja, language: 'ja' }), P50: items(book.authors), P110: items(book.artists),
+          ...(book.date ? { P577: claim({ time: `+${book.date}T00:00:00Z` }) } : {}),
+        },
+      };
+    } else if (FAKE_PEOPLE[id]) entities[id] = { id, labels: names(FAKE_PEOPLE[id]), claims: { P31: claim({ id: 'Q5' }) } };
     else if (!t) entities[id] = { id, missing: true };
     else {
       const [y, m = '00', d = '00'] = t.date.split('-');
@@ -178,6 +231,10 @@ function wikidata(titles: FakeTitle[], p: URLSearchParams, headers: Headers): Re
           ...(t.episodes ? { P1113: claim({ amount: `+${t.episodes}`, unit: '1' }) } : {}),
           ...(t.mal ? { P4086: claim(String(t.mal)) } : {}),
           ...(t.tmdb ? { [t.kind === 'movie' ? 'P4947' : 'P4983']: claim(String(t.tmdb)) } : {}),
+          ...(t.series ? { P179: claim({ id: t.series }) } : {}),
+          ...(t.follows ? { P155: claim({ id: t.follows }) } : {}),
+          P144: items(t.basedOn),
+          P156: items(all.filter((x) => x.follows === t.wikidata).map((x) => x.wikidata!)),
         },
       };
     }

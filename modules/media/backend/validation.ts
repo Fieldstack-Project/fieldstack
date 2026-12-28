@@ -150,6 +150,14 @@ const bookFields = {
   ownedVolumes: intOrNull(100000).optional(),
   ownedPaper: intOrNull(100000).optional(),
   ownedEbook: intOrNull(100000).optional(),
+  originalTitle: text(300).optional(),
+  author: text(300).optional(),
+  artist: text(300).optional(),
+  originId: z
+    .string()
+    .regex(/^Q[1-9]\d{0,11}$/)
+    .nullable()
+    .optional(),
   memo: longText(5000).optional(),
 };
 export const createBookSchema = z.object(bookFields);

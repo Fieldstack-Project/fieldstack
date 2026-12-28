@@ -14,15 +14,17 @@ import type {
   InfoSuggestion,
   WorkInfo,
 } from '../../types/info.js';
+import type { BookOriginCandidate } from '../../types/index.js';
 import { MediaError } from '../errors.js';
 import { detectImageType, type FileStore } from '../file-store.js';
 import { normalizeSearch } from '../search.js';
 import { mal } from './mal.js';
 import { download, type InfoDetails, type InfoProvider, type IntegrationDef } from './provider.js';
 import { infoRow, toInfo, type InfoRow } from './rows.js';
+import { dropSeries, SeriesService } from './series.js';
 import { serviceLogoUrl, tmdb, watchIn } from './tmdb.js';
 import { missesRegion, packWatch, saveWatchRegions, servicesOf, WATCH_REFRESH_DAYS, WatchLogos, watchRegions, type FoundWatch } from './watch.js';
-import { findItems, koreanTitleOfMal, wikidata, type WikidataHit } from './wikidata.js';
+import { findItems, itemsOf, koreanTitleOfMal, originsOf, wikidata, type WikidataHit } from './wikidata.js';
 
 // ── 작품 정보 찾기·연결 ──────────────────────────────────────────────────
 //
@@ -87,6 +89,8 @@ export class InfoService {
   private readonly thumbs = new Map<string, Buffer>();
   /** 볼 수 있는 곳의 서비스 로고 */
   readonly logos: WatchLogos;
+  /** 시리즈 구성 */
+  readonly series: SeriesService;
 
   constructor(
     private readonly db: DbProvider,
@@ -103,6 +107,7 @@ export class InfoService {
       { refresh: tmdb.refreshDays ?? 0, keep: tmdb.keepDays ?? 0 },
       now,
     );
+    this.series = new SeriesService(db, files, { call: (id, fn) => this.call(id, fn), states: () => this.states(), isExpected, now });
   }
 
   private call<T>(id: InfoProviderId, fn: (key: string) => Promise<T>): Promise<T> {
@@ -275,9 +280,23 @@ export class InfoService {
   async unlink(userId: string, workId: string): Promise<boolean> {
     const row = await infoRow(this.db, userId, workId);
     if (!row) return false;
-    await this.db.query('DELETE FROM media_work_info WHERE id = $1', [String(row['id'])]);
+    const refs = await this.db.transaction(async (tx) => {
+      await tx.query('DELETE FROM media_work_info WHERE id = $1', [String(row['id'])]);
+      return dropSeries(tx, workId);
+    });
     await this.removeFile(row['poster_ref']);
+    await this.series.removeFiles(refs);
     return true;
+  }
+
+  // ── 원작 도서 후보 ─────────────────────────────────────────────────────
+
+  /** 연결한 애니의 "원작"(Wikidata). 저장하지 않는다 — 사용자가 고른 것만 도서에 적는다. 연결이 없으면 null */
+  async origins(userId: string, workId: string): Promise<BookOriginCandidate[] | null> {
+    const row = await infoRow(this.db, userId, workId);
+    if (!row) return null;
+    const { provider, kind, externalId, lang } = targetOf(row);
+    return this.call('wikidata', async () => originsOf(await itemsOf(provider, kind, externalId), lang));
   }
 
   private async removeFile(ref: unknown): Promise<void> {
@@ -325,6 +344,7 @@ export class InfoService {
 
     const at = this.now().toISOString();
     let oldRef: unknown = null;
+    let oldSeries: string[] = [];
     let saved = false;
     try {
       saved = await this.db.transaction(async (tx) => {
@@ -342,6 +362,8 @@ export class InfoService {
           ],
         );
         oldRef = old?.['poster_ref'] ?? null;
+        // 다른 작품으로 바꾸면 앞 작품의 시리즈 구성은 지운다
+        if (old && !sameTarget(targetOf(old), target)) oldSeries = await dropSeries(tx, workId);
         return true;
       });
     } finally {
@@ -349,6 +371,7 @@ export class InfoService {
     }
     if (!saved) return null;
     await this.removeFile(oldRef);
+    await this.series.removeFiles(oldSeries);
     if (watch) await this.logos.ensure(servicesOf(watch));
     const row = await infoRow(this.db, userId, workId);
     return row ? toInfo(this.db, row) : null;
@@ -383,7 +406,7 @@ export class InfoService {
       }
       if (keepDays !== null) {
         const old = await this.db.query<InfoRow>(
-          'SELECT id, poster_ref FROM media_work_info WHERE provider = $1 AND title IS NOT NULL AND fetched_at < $2',
+          'SELECT id, work_id, poster_ref FROM media_work_info WHERE provider = $1 AND title IS NOT NULL AND fetched_at < $2',
           [id, before(keepDays)],
         );
         for (const row of old) await this.clear(row);
@@ -392,6 +415,7 @@ export class InfoService {
     }
     const watched = await this.refreshWatch();
     await this.logos.maintain();
+    await this.series.maintain();
     return { refreshed, watched, expired };
   }
 
@@ -447,12 +471,13 @@ export class InfoService {
       [String(row['id'])],
     );
     await this.removeFile(row['poster_ref']);
+    await this.series.removeFiles(await dropSeries(this.db, String(row['work_id'])));
   }
 
   /** 저장소 이동·백업이 쓰는 받은 포스터 목록 */
   async listPosterRefs(): Promise<string[]> {
     const rows = await this.db.query<{ poster_ref: string }>('SELECT poster_ref FROM media_work_info WHERE poster_ref IS NOT NULL');
-    return rows.map((r) => String(r.poster_ref));
+    return [...rows.map((r) => String(r.poster_ref)), ...(await this.series.listPosterRefs())];
   }
 }
 

@@ -80,6 +80,39 @@ export function createInfoRouter(info: InfoService): Router {
     if (!w) return notFound(res, '연결한 정보가 없습니다.');
     res.json({ success: true, data: w });
   }));
+  // 이 애니의 원작 후보 (Wikidata) — 도서에 채워 넣을 것을 고르는 데 씀
+  router.get('/works/:id/origins', handle('원작 찾기', async (req, res) => {
+    const id = idOf(req);
+    const list = id ? await info.origins(uid(req), id) : null;
+    if (!list) {
+      res.status(404).json({ success: false, code: 'INFO_NOT_LINKED', error: '먼저 이 애니에 작품 정보를 연결하세요.' });
+      return;
+    }
+    res.json({ success: true, data: list });
+  }));
+
+  // ── 시리즈 구성: GET 은 받아 둔 것, POST 는 공급자에서 새로 ──
+  router.get('/works/:id/series', handle('시리즈 구성', async (req, res) => {
+    const id = idOf(req);
+    const s = id ? await info.series.get(uid(req), id) : null;
+    if (!s) return notFound(res, '연결한 정보가 없습니다.');
+    res.json({ success: true, data: s });
+  }));
+  router.post('/works/:id/series', handle('시리즈 구성', async (req, res) => {
+    const id = idOf(req);
+    const s = id ? await info.series.fetch(uid(req), id) : null;
+    if (!s) return notFound(res, '연결한 정보가 없습니다.');
+    res.json({ success: true, data: s });
+  }));
+  router.get('/works/:id/series/:itemId/poster', handle('포스터를 열지 못했습니다', async (req, res) => {
+    const id = idOf(req);
+    const itemId = String(req.params['itemId']);
+    if (!id || !ID_PATTERN.test(itemId)) return notFound(res, '포스터가 없습니다.');
+    const p = await info.series.poster(uid(req), id, itemId);
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.type(p.mime).send(p.data);
+  }));
+
   router.delete('/works/:id/info', handle('작품 정보', async (req, res) => {
     const id = idOf(req);
     if (!id || !(await info.unlink(uid(req), id))) return notFound(res, '연결한 정보가 없습니다.');

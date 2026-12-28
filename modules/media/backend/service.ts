@@ -26,6 +26,7 @@ import { readBooks } from './book-rows.js';
 import { MediaError } from './errors.js';
 import { putImage, readImage, removeImage, type FileStore } from './file-store.js';
 import { infoBriefs, infoRow, toInfo } from './info/rows.js';
+import { dropSeries } from './info/series.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
 import { sortWorks } from './sort.js';
 
@@ -535,6 +536,7 @@ export class MediaService {
       const entryIds = (await tx.query<{ id: string }>('SELECT id FROM media_entries WHERE work_id = $1', [workId])).map((r) => String(r.id));
       await tx.query('UPDATE media_books SET work_id = NULL WHERE work_id = $1', [workId]);
       const info = await infoRow(tx, userId, workId);
+      const series = await dropSeries(tx, workId);
       for (const t of ['media_work_info', 'media_links', 'media_owned', 'media_reviews', 'media_work_categories']) {
         await tx.query(`DELETE FROM ${t} WHERE work_id = $1`, [workId]);
       }
@@ -544,7 +546,7 @@ export class MediaService {
       }
       await tx.query('DELETE FROM media_entries WHERE work_id = $1', [workId]);
       await tx.query('DELETE FROM media_works WHERE id = $1 AND user_id = $2', [workId, userId]);
-      return [str(row['poster_ref']), str(info?.['poster_ref'])];
+      return [str(row['poster_ref']), str(info?.['poster_ref']), ...series];
     });
     if (refs === undefined) return false;
     for (const ref of refs) await removeImage(this.files, ref);

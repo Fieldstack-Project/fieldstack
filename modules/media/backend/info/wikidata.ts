@@ -1,5 +1,7 @@
-import type { InfoCandidate, InfoKind, InfoLang } from '../../types/info.js';
+import type { InfoCandidate, InfoKind, InfoLang, InfoProviderId } from '../../types/info.js';
+import type { BookOriginCandidate, BookType } from '../../types/index.js';
 import { badAnswer, record, records, requestJson, text, yearOf, type InfoDetails, type InfoProvider, type Json } from './provider.js';
+import type { FoundItem } from './series.js';
 
 // ── Wikidata (https://www.wikidata.org/wiki/Wikidata:Data_access) — 키 없이 원제·한국어 제목 ─────────
 //
@@ -104,12 +106,113 @@ export async function findItems(query: string, kinds: InfoKind[], lang: InfoLang
   });
 }
 
+/** 이 속성 값을 가진 항목들 ('P4086=5001') */
+async function itemsWith(statements: string[], limit: number): Promise<Json[]> {
+  if (statements.length === 0) return [];
+  const body = await get({ action: 'query', list: 'search', srsearch: `haswbstatement:${statements.join('|')}`, srlimit: String(limit) });
+  return entities(records(record(body['query'])['search']).map((x) => String(x['title'])).filter((id) => ITEM.test(id)));
+}
+
 /** MyAnimeList 번호로 한국어 제목 찾기 */
 export async function koreanTitleOfMal(malId: string): Promise<string | null> {
-  const body = await get({ action: 'query', list: 'search', srsearch: `haswbstatement:P4086=${malId}`, srlimit: '1' });
-  const id = String(records(record(body['query'])['search'])[0]?.['title'] ?? '');
-  const [entity] = ITEM.test(id) ? await entities([id]) : [];
+  const [entity] = await itemsWith([`P4086=${malId}`], 1);
   return entity ? label(entity, 'ko') : null;
+}
+
+/** 연결한 작품의 Wikidata 항목 (시리즈와 시즌이 나뉘어 있으면 여럿) */
+export async function itemsOf(provider: InfoProviderId, kind: InfoKind, externalId: string): Promise<Json[]> {
+  if (provider === 'wikidata') return entities([externalId]);
+  return itemsWith([`${provider === 'mal' ? 'P4086' : kind === 'movie' ? 'P4947' : 'P4983'}=${externalId}`], 5);
+}
+
+/** 항목에 적힌 다른 공급자의 번호 */
+export function idsOf(items: Json[]): { mal: string[]; tmdb: { kind: InfoKind; id: string } | null } {
+  const mal = [...new Set(items.flatMap((e) => ids(e, 'P4086')))];
+  const [movie, tv] = [items.flatMap((e) => ids(e, 'P4947'))[0], items.flatMap((e) => ids(e, 'P4983'))[0]];
+  return { mal, tmdb: tv ? { kind: 'tv', id: tv } : movie ? { kind: 'movie', id: movie } : null };
+}
+
+const refs = (entity: Json, property: string): string[] => values(entity, property).map((v) => String(record(v)['id'])).filter((id) => ITEM.test(id));
+
+const MAX_SERIES = 20;
+
+/** 시리즈 구성: 같은 시리즈(P179)의 작품과 앞·뒤 작품(P155·P156), 그리고 MAL 번호가 있는 작품의 한국어 제목 */
+export async function wikidataSeries(items: Json[], malIds: string[], lang: InfoLang): Promise<FoundItem[]> {
+  const series = [...new Set(items.flatMap((e) => refs(e, 'P179')))].slice(0, 3);
+  const around = [...new Set(items.flatMap((e) => [...refs(e, 'P155'), ...refs(e, 'P156')]))].slice(0, MAX_SERIES);
+  const all = [
+    ...items,
+    ...(await itemsWith(series.map((id) => `P179=${id}`), MAX_SERIES)),
+    ...(await entities(around)),
+    ...(await itemsWith(malIds.slice(0, 50).map((id) => `P4086=${id}`), 50)),
+  ];
+  const before = new Set(items.flatMap((e) => refs(e, 'P155')));
+  const after = new Set(items.flatMap((e) => refs(e, 'P156')));
+  return [...new Map(all.map((e) => [String(e['id']), e])).values()].flatMap((e) => {
+    const p = parse(e, lang);
+    if (!p.anime || !p.details) return [];
+    const id = String(e['id']);
+    const movie = p.kind === 'movie';
+    return {
+      externalId: id,
+      type: movie ? ('movie' as const) : ('other' as const),
+      relation: before.has(id) ? ('prequel' as const) : after.has(id) ? ('sequel' as const) : null,
+      title: p.details.title,
+      titleLocal: null,
+      originalTitle: p.details.originalTitle,
+      releaseDate: p.details.releaseDate,
+      episodes: p.details.episodes,
+      poster: null,
+      // TMDB 의 시리즈 번호는 시즌 하나와 같지 않으므로 영화만
+      sameAs: [...p.malIds.map((x) => `mal:${x}`), ...(movie && p.tmdbId ? [`tmdb:movie:${p.tmdbId}`] : [])],
+    };
+  });
+}
+
+// ── 원작 도서 ────────────────────────────────────────────────────────
+
+/** 종류(P31) → 도서 종류. 여기 없으면 작가나 MAL 만화 번호가 있을 때만 책으로 본다 */
+const BOOK_KINDS: Record<string, BookType> = {
+  Q21198342: 'manga', // 만화 시리즈
+  Q8274: 'manga',
+  Q865484: 'manga', // 4컷 만화
+  Q74262765: 'manga', // 한국 만화 시리즈
+  Q137637896: 'manga', // 중국 만화 시리즈
+  Q14406742: 'manga', // 코믹북 시리즈
+  Q104213567: 'light_novel',
+  Q747381: 'light_novel',
+  Q1667921: 'novel', // 소설 시리즈
+  Q8261: 'novel',
+  Q7978994: 'webtoon',
+  Q213369: 'webtoon', // 웹코믹
+};
+const NOT_BOOKS = new Set(['Q7889', 'Q196600', ...ANIME_TYPES]); // 게임·미디어 프랜차이즈·애니
+const MAX_ORIGINS = 10;
+
+/** 애니의 "원작"(P144) 중 책인 것 — 원제·한국어 제목·글(P50)·그림(P110) */
+export async function originsOf(items: Json[], lang: InfoLang): Promise<BookOriginCandidate[]> {
+  const found = await entities([...new Set(items.flatMap((e) => refs(e, 'P144')))].slice(0, MAX_ORIGINS));
+  const books = found.flatMap((e) => {
+    const types = refs(e, 'P31');
+    const bookType = types.map((x) => BOOK_KINDS[x]).find((x) => x !== undefined) ?? null;
+    const [authors, artists] = [refs(e, 'P50'), refs(e, 'P110')];
+    const isBook = bookType !== null || (!types.some((x) => NOT_BOOKS.has(x)) && (authors.length > 0 || ids(e, 'P4087').length > 0));
+    return isBook ? [{ e, bookType, authors, artists }] : [];
+  });
+  const people = [...new Set(books.flatMap((b) => [...b.authors, ...b.artists]))].slice(0, 50);
+  const names = new Map((await entities(people)).map((e) => [String(e['id']), label(e, lang) ?? label(e, 'ja') ?? label(e, 'en') ?? label(e, 'ko')]));
+  const namesOf = (list: string[]) => list.flatMap((id) => names.get(id) ?? []);
+  return books.map(({ e, bookType, authors, artists }) => ({
+    originId: String(e['id']),
+    titleKo: label(e, 'ko'),
+    // 원제(P1476)가 있으면 그것, 없으면 일본어 이름
+    originalTitle: values(e, 'P1476').map((v) => text(record(v)['text'], 300)).find((x) => x !== null) ?? label(e, 'ja') ?? label(e, 'en'),
+    bookType,
+    authors: namesOf(authors),
+    // 글과 그림이 같은 사람이면 한 번만
+    artists: namesOf(artists.filter((x) => !authors.includes(x))),
+    year: yearOf(releaseDate(e)),
+  }));
 }
 
 export const wikidata: InfoProvider = {

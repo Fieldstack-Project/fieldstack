@@ -26,6 +26,10 @@ export interface BookInput {
   ownedVolumes?: number | null;
   ownedPaper?: number | null;
   ownedEbook?: number | null;
+  originalTitle?: string | null;
+  author?: string | null;
+  artist?: string | null;
+  originId?: string | null;
   memo?: string | null;
 }
 
@@ -58,6 +62,9 @@ export function settleCounts(c: BookCounts): BookCounts {
   }
   return { ...c, ownedVolumes: owned };
 }
+
+/** 제목·원제·작가 어느 것으로도 찾게 */
+const searchKey = (b: BookInput): string => buildSearchKey([b.title, b.originalTitle, b.author, b.artist]);
 
 export class BookService {
   /** files: 표지를 두는 곳 — 표지를 다루지 않는 가져오기에서는 없음 */
@@ -97,12 +104,13 @@ export class BookService {
       const at = nowIso();
       await tx.query(
         `INSERT INTO media_books (id, user_id, work_id, title, search_key, book_type, is_original, total_volumes, ownership, owned_volumes,
-                                  owned_paper, owned_ebook, memo, source_ref, link_ref, user_edited_at, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)`,
+                                  owned_paper, owned_ebook, memo, source_ref, link_ref, user_edited_at, created_at, updated_at, original_title, author, artist, origin_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18, $19, $20, $21)`,
         [
-          id, userId, input.workId ?? null, input.title, buildSearchKey([input.title]), input.bookType ?? null, input.isOriginal ?? true,
+          id, userId, input.workId ?? null, input.title, searchKey(input), input.bookType ?? null, input.isOriginal ?? true,
           c.totalVolumes, c.ownership, c.ownedVolumes, c.ownedPaper, c.ownedEbook, input.memo ?? null,
           origin.sourceRef ?? null, origin.linkRef ?? null, origin.byUser === false ? null : at, at,
+          input.originalTitle ?? null, input.author ?? null, input.artist ?? null, input.originId ?? null,
         ],
       );
     });
@@ -128,11 +136,13 @@ export class BookService {
       const at = nowIso();
       await tx.query(
         `UPDATE media_books SET work_id = $1, title = $2, search_key = $3, book_type = $4, is_original = $5, total_volumes = $6, ownership = $7,
-                                owned_volumes = $8, owned_paper = $9, owned_ebook = $10, memo = $11, user_edited_at = $12, updated_at = $13
-         WHERE id = $14 AND user_id = $15`,
+                                owned_volumes = $8, owned_paper = $9, owned_ebook = $10, memo = $11, user_edited_at = $12, updated_at = $13,
+                                original_title = $14, author = $15, artist = $16, origin_id = $17
+         WHERE id = $18 AND user_id = $19`,
         [
-          next.workId, next.title, buildSearchKey([next.title]), next.bookType, next.isOriginal, c.totalVolumes, c.ownership,
-          c.ownedVolumes, c.ownedPaper, c.ownedEbook, next.memo, origin.byUser === false ? cur.userEditedAt : at, at, id, userId,
+          next.workId, next.title, searchKey(next), next.bookType, next.isOriginal, c.totalVolumes, c.ownership,
+          c.ownedVolumes, c.ownedPaper, c.ownedEbook, next.memo, origin.byUser === false ? cur.userEditedAt : at, at,
+          next.originalTitle, next.author, next.artist, next.originId, id, userId,
         ],
       );
       // 연결을 직접 정했으면 가져오기의 짐작은 더 쓰지 않는다

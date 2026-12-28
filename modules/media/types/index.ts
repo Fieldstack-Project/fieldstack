@@ -123,6 +123,14 @@ export interface MediaBook {
   ownedVolumes: number | null;
   ownedPaper: number | null;
   ownedEbook: number | null;
+  /** 원제 */
+  originalTitle: string | null;
+  /** 글 작가 */
+  author: string | null;
+  /** 그림 작가 (글과 같으면 비움) */
+  artist: string | null;
+  /** 원제·작가를 채울 때 고른 Wikidata 항목 ('Q123') */
+  originId: string | null;
   memo: string | null;
   /** 올린 표지가 바뀌면 달라지는 값 (GET /books/:id/cover 로 봄), 표지가 없으면 null */
   coverVersion: string | null;
@@ -130,6 +138,18 @@ export interface MediaBook {
   userEditedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 애니의 원작 후보 (Wikidata) */
+export interface BookOriginCandidate {
+  originId: string;
+  /** 한국어 제목 (없으면 null) */
+  titleKo: string | null;
+  originalTitle: string | null;
+  bookType: BookType | null;
+  authors: string[];
+  artists: string[];
+  year: number | null;
 }
 
 /** 작품 목록의 정렬. updated: 최근에 기록하거나 고친 것부터 */

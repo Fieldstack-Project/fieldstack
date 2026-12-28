@@ -1,5 +1,6 @@
 import type { InfoKind, InfoLang } from '../../types/info.js';
-import { badAnswer, count, date, records, requestJson, text, yearOf, type InfoProvider, type Json } from './provider.js';
+import { badAnswer, count, date, record, records, requestJson, text, yearOf, type InfoProvider, type Json } from './provider.js';
+import type { FoundItem } from './series.js';
 import { parseWatch, type FoundWatch } from './watch.js';
 
 // ── TMDB (https://developer.themoviedb.org) — 포스터·한국어 제목·기본 정보·볼 수 있는 곳 ────
@@ -97,6 +98,34 @@ export const tmdb: InfoProvider = {
 /** 고른 나라에서 볼 수 있는 곳 (details 의 append_to_response 로 함께 받지 않고 문서에 있는 주소로) */
 export async function watchIn(key: string, kind: InfoKind, externalId: string, regions: string[]): Promise<FoundWatch> {
   return parseWatch(await get(key, `/${kind}/${externalId}/watch/providers`), regions, poster);
+}
+
+const found = (externalId: string, type: FoundItem['type'], r: Json): FoundItem | null => {
+  const title = text(r['name'], 300) ?? text(r['title'], 300);
+  return title
+    ? {
+        externalId, type, relation: null, title, titleLocal: null, sameAs: [],
+        originalTitle: text(r['original_title'], 300),
+        releaseDate: date(r['air_date']) ?? date(r['release_date']),
+        episodes: count(r['episode_count']),
+        poster: poster(r['poster_path']),
+      }
+    : null;
+};
+
+/** 시리즈 구성: 시리즈면 시즌(요청 하나), 영화면 컬렉션의 영화들(요청 하나나 둘) */
+export async function tmdbSeries(key: string, kind: InfoKind, externalId: string, lang: InfoLang): Promise<FoundItem[]> {
+  const params = { language: LANG[lang] };
+  const r = await get(key, `/${kind}/${externalId}`, params);
+  if (kind === 'tv') {
+    return records(r['seasons'])
+      .filter((s) => Number.isInteger(s['season_number']))
+      .flatMap((s) => found(`season:${externalId}:${String(s['season_number'])}`, s['season_number'] === 0 ? 'special' : 'season', s) ?? []);
+  }
+  const collection = count(record(r['belongs_to_collection'])['id']);
+  if (collection === null) return [];
+  const parts = records((await get(key, `/collection/${collection}`, params))['parts']);
+  return parts.flatMap((p) => (count(p['id']) === null ? [] : (found(`movie:${String(p['id'])}`, 'movie', p) ?? [])));
 }
 
 export const serviceLogoUrl = (logoPath: string): string => `https://image.tmdb.org/t/p/w92/${logoPath}`;
