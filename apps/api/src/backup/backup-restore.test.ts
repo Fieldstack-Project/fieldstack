@@ -298,11 +298,15 @@ async function addMedia(db: DbProvider, storage: StorageService, userId: string,
   await svc.addOwned(userId, work.id, { itemType: 'paper_book', quantity: 7, owned: true });
   await svc.addOwned(userId, work.id, { itemType: 'goods', quantity: 1, owned: false });
   const { BookService } = (await import(path.join(DIRS.modulesDir, 'media', 'backend', 'books.ts'))) as {
-    BookService: new (db: DbProvider) => { create(userId: string, input: unknown): Promise<unknown> };
+    BookService: new (db: DbProvider, files: StorageService) => { create(userId: string, input: unknown): Promise<{ id: string }>; setCover(userId: string, id: string, data: Buffer, name: string): Promise<unknown>; listCoverRefs(): Promise<string[]> };
   };
-  const books = new BookService(db);
+  const books = new BookService(db, storage);
   await books.create(userId, { workId: work.id, title: '가짜 애니', bookType: 'manga', totalVolumes: 12, ownedPaper: 3, ownedEbook: 1 });
-  await books.create(userId, { title: '애니 없는 가짜 책', ownership: 'planned', isOriginal: false });
+  const lone = await books.create(userId, { title: '애니 없는 가짜 책', ownership: 'planned', isOriginal: false });
+  const cover = crypto.randomBytes(1500);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(cover);
+  await books.setCover(userId, lone.id, cover, 'cover.png');
+  files.set((await books.listCoverRefs())[0]!, cover);
   const poster = crypto.randomBytes(3000);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(poster);
   await svc.setPoster(userId, work.id, poster, 'poster.png');
@@ -314,8 +318,8 @@ async function addMedia(db: DbProvider, storage: StorageService, userId: string,
   const { ref: infoRef } = await storage.put('media', 'poster', { data: infoPoster, originalName: 'tmdb-tv-1001.png', contentType: 'image/png' });
   files.set(infoRef, infoPoster);
   await db.query(
-    `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, original_title, release_date, seasons, episodes, genres, poster_ref, watch_kr, fetched_at, created_at)
-     VALUES ($1, $2, $3, 'tmdb', 'tv', '1001', 'ko', '가짜 애니', 'ニセアニメ', '2023-04-08', 2, 24, '["애니메이션"]', $4, $5, $6, $6)`,
+    `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, original_title, release_date, seasons, episodes, genres, poster_ref, watch_kr, watch_fetched_at, fetched_at, created_at)
+     VALUES ($1, $2, $3, 'tmdb', 'tv', '1001', 'ko', '가짜 애니', 'ニセアニメ', '2023-04-08', 2, 24, '["애니메이션"]', $4, $5, '2026-12-24T00:00:00.000Z', $6, $6)`,
     [crypto.randomUUID(), userId, work.id, infoRef, '{"link":null,"flatrate":[{"id":901,"name":"가짜플릭스"}],"rent":[],"buy":[]}', '2026-12-20T00:00:00.000Z'],
   );
   const logo = crypto.randomBytes(500);
@@ -362,12 +366,12 @@ async function snapshot(db: DbProvider) {
   );
   const reviews = await db.query<{ body: string; memo: string }>('SELECT body, memo FROM media_reviews ORDER BY body');
   const owned = await db.query<{ item_type: string; quantity: unknown; owned: unknown }>('SELECT item_type, quantity, owned FROM media_owned ORDER BY item_type');
-  const books = await db.query<{ title: string; title_ko: string | null; book_type: string | null; is_original: unknown; ownership: string; total_volumes: unknown; owned_volumes: unknown; owned_paper: unknown }>(
-    `SELECT b.title, w.title_ko, b.book_type, b.is_original, b.ownership, b.total_volumes, b.owned_volumes, b.owned_paper
+  const books = await db.query<{ title: string; title_ko: string | null; book_type: string | null; is_original: unknown; ownership: string; total_volumes: unknown; owned_volumes: unknown; owned_paper: unknown; cover_ref: string | null }>(
+    `SELECT b.title, w.title_ko, b.book_type, b.is_original, b.ownership, b.total_volumes, b.owned_volumes, b.owned_paper, b.cover_ref
        FROM media_books b LEFT JOIN media_works w ON w.id = b.work_id ORDER BY b.title`,
   );
-  const info = await db.query<{ title_ko: string; provider: string; external_id: string; original_title: string; release_date: string; episodes: unknown; genres: string; poster_ref: string; watch_kr: string; logo_ref: string }>(
-    `SELECT w.title_ko, i.provider, i.external_id, i.original_title, i.release_date, i.episodes, i.genres, i.poster_ref, i.watch_kr, l.logo_ref
+  const info = await db.query<{ title_ko: string; provider: string; external_id: string; original_title: string; release_date: string; episodes: unknown; genres: string; poster_ref: string; watch_kr: string; watch_fetched_at: unknown; logo_ref: string }>(
+    `SELECT w.title_ko, i.provider, i.external_id, i.original_title, i.release_date, i.episodes, i.genres, i.poster_ref, i.watch_kr, i.watch_fetched_at, l.logo_ref
        FROM media_work_info i JOIN media_works w ON w.id = i.work_id JOIN media_watch_logos l ON l.service_id = 901`,
   );
   const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
@@ -380,8 +384,8 @@ async function snapshot(db: DbProvider) {
     oidc: oidc.map((o) => [o.email, o.issuer, o.subject, Boolean(o.password_set)]),
     media: media.map((r) => [r.title_ko, r.label, r.status, Number(r.run_number), r.run_status, Number(r.last_episode), r.finished_on]),
     reviews: reviews.map((r) => [r.body, r.memo]),
-    books: books.map((b) => [b.title, b.title_ko, b.book_type, Boolean(b.is_original), b.ownership, Number(b.total_volumes), Number(b.owned_volumes), Number(b.owned_paper)]),
-    info: info.map((i) => [i.title_ko, i.provider, i.external_id, i.original_title, i.release_date, Number(i.episodes), i.genres, i.poster_ref, i.watch_kr, i.logo_ref]),
+    books: books.map((b) => [b.title, b.title_ko, b.book_type, Boolean(b.is_original), b.ownership, Number(b.total_volumes), Number(b.owned_volumes), Number(b.owned_paper), b.cover_ref]),
+    info: info.map((i) => [i.title_ko, i.provider, i.external_id, i.original_title, i.release_date, Number(i.episodes), i.genres, i.poster_ref, i.watch_kr, day(i.watch_fetched_at), i.logo_ref]),
     owned: owned.map((r) => [r.item_type, Number(r.quantity), Boolean(r.owned)]),
   };
 }
@@ -437,8 +441,8 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
     expect(original.reviews).toEqual([['가짜 후기 — 복원 대조용', '메모']]);
     expect(original.owned).toEqual([['goods', 1, false], ['paper_book', 7, true]]);
     expect(original.books).toEqual([
-      ['가짜 애니', '가짜 애니', 'manga', true, 'owned', 12, 3, 3],
-      ['애니 없는 가짜 책', null, null, false, 'planned', 0, 0, 0],
+      ['가짜 애니', '가짜 애니', 'manga', true, 'owned', 12, 3, 3, null],
+      ['애니 없는 가짜 책', null, null, false, 'planned', 0, 0, 0, expect.stringMatching(/^file:/)],
     ]);
     expect(m.db.migrations.some((x) => x.module === 'ledger')).toBe(true);
     expect(m.files).toHaveLength(src.files.size);

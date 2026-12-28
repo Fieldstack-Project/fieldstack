@@ -23,6 +23,7 @@ function toBook(r: Row): MediaBook {
     ownedPaper: int(r['owned_paper']),
     ownedEbook: int(r['owned_ebook']),
     memo: text(r['memo']),
+    coverVersion: text(r['cover_ref'])?.slice(-12) ?? null,
     sourceRef: text(r['source_ref']),
     userEditedAt: r['user_edited_at'] == null ? null : iso(r['user_edited_at']),
     createdAt: iso(r['created_at']),

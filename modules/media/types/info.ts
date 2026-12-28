@@ -49,6 +49,8 @@ export interface WatchService {
 
 /** 한국에서 볼 수 있는 곳 (TMDB, 자료 제공 JustWatch). flatrate: 구독 */
 export interface WatchInfo {
+  /** 작품 정보와 따로 한 달마다 새로 받는다 */
+  fetchedAt: string;
   /** TMDB 의 볼 수 있는 곳 페이지 */
   link: string | null;
   flatrate: WatchService[];

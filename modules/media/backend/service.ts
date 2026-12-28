@@ -23,7 +23,7 @@ import type {
 } from '../types/index.js';
 import { readBooks } from './book-rows.js';
 import { MediaError } from './errors.js';
-import { detectImageType, type FileStore } from './file-store.js';
+import { putImage, readImage, removeImage, type FileStore } from './file-store.js';
 import { infoBriefs, infoRow, toInfo } from './info/rows.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
 
@@ -59,8 +59,6 @@ const DEFAULT_CATEGORIES = [
 
 /** 되돌리기 기록은 항목마다 최근 것만 남긴다 */
 const LOG_KEEP = 30;
-/** 포스터 최대 크기 */
-export const POSTER_MAX_BYTES = 5 * 1024 * 1024;
 
 type Row = Record<string, unknown>;
 
@@ -545,7 +543,7 @@ export class MediaService {
       return [str(row['poster_ref']), str(info?.['poster_ref'])];
     });
     if (refs === undefined) return false;
-    for (const ref of refs) if (ref && this.files?.isManagedRef(ref)) await this.files.remove(ref).catch(() => undefined);
+    for (const ref of refs) await removeImage(this.files, ref);
     return true;
   }
 
@@ -1199,28 +1197,18 @@ export class MediaService {
 
   // ── 포스터 (Core 저장소 — 표에는 ref 만) ──────────────────────────
 
-  private fileStore(): FileStore {
-    if (!this.files) throw new MediaError(503, 'STORAGE_MISSING', '파일 저장소가 없습니다.');
-    return this.files;
-  }
-
   async setPoster(userId: string, workId: string, data: Buffer, originalName: string): Promise<MediaWork | null> {
     const row = await this.workRow(this.db, userId, workId);
     if (!row) return null;
-    if (data.length > POSTER_MAX_BYTES) throw new MediaError(413, 'POSTER_TOO_LARGE', '포스터는 5MB까지 넣을 수 있습니다.');
-    const type = detectImageType(data);
-    if (!type) throw new MediaError(400, 'NOT_AN_IMAGE', 'PNG·JPEG·GIF·WebP 그림만 넣을 수 있습니다.');
-    const files = this.fileStore();
-    const safeName = `${originalName.replace(/\.[^.]*$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60) || 'poster'}.${type.ext}`;
-    const { ref } = await files.put('media', 'poster', { data, originalName: safeName, contentType: type.mime });
+    const ref = await putImage(this.files, data, originalName);
     const old = str(row['poster_ref']);
     try {
       await this.db.query('UPDATE media_works SET poster_ref = $1, updated_at = $2 WHERE id = $3 AND user_id = $4', [ref, nowIso(), workId, userId]);
     } catch (err) {
-      await files.remove(ref).catch(() => undefined); // 표에 못 적었으면 방금 쓴 파일을 남기지 않음
+      await removeImage(this.files, ref); // 표에 못 적었으면 방금 쓴 파일을 남기지 않음
       throw err;
     }
-    if (old && old !== ref && files.isManagedRef(old)) await files.remove(old).catch(() => undefined);
+    await removeImage(this.files, old);
     const fresh = await this.workRow(this.db, userId, workId);
     return fresh ? toWork(fresh, []) : null;
   }
@@ -1228,10 +1216,7 @@ export class MediaService {
   async getPoster(userId: string, workId: string): Promise<{ data: Buffer; mime: string } | null> {
     const row = await this.workRow(this.db, userId, workId);
     const ref = row ? (str(row['poster_ref']) ?? str((await infoRow(this.db, userId, workId))?.['poster_ref'])) : null;
-    if (!ref) return null;
-    const { data } = await this.fileStore().read(ref);
-    const type = detectImageType(data);
-    return { data, mime: type?.mime ?? 'application/octet-stream' };
+    return ref ? readImage(this.files, ref) : null;
   }
 
   /** 사용자가 올린 포스터만 지운다 (받은 포스터는 연결을 끊을 때) */
@@ -1240,7 +1225,7 @@ export class MediaService {
     if (!row) return false;
     const ref = str(row['poster_ref']);
     await this.db.query('UPDATE media_works SET poster_ref = NULL, updated_at = $1 WHERE id = $2 AND user_id = $3', [nowIso(), workId, userId]);
-    if (ref && this.files?.isManagedRef(ref)) await this.files.remove(ref).catch(() => undefined);
+    await removeImage(this.files, ref);
     return true;
   }
 

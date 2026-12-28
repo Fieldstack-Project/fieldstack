@@ -30,11 +30,11 @@ afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
 interface Candidate { provider: string; kind: string; externalId: string; title: string; titleLocal: string | null; originalTitle: string; year: number; episodes: number | null; poster: string | null; isAnimation: boolean }
 interface Service { id: number; name: string; logo: string | null }
-interface Watch { link: string | null; flatrate: Service[]; rent: Service[]; buy: Service[] }
+interface Watch { fetchedAt: string; link: string | null; flatrate: Service[]; rent: Service[]; buy: Service[] }
 interface Info { provider: string; externalId: string; url: string; title: string | null; titleLocal: string | null; originalTitle: string | null; overview: string | null; releaseDate: string | null; seasons: number | null; episodes: number | null; genres: string[]; watch: Watch | null; hasPoster: boolean; expired: boolean }
 interface Work { id: string; titleKo: string | null; titleJa: string | null; memo: string | null; hasPoster: boolean; posterSource: string | null; posterVersion: string | null; infoBrief: { provider: string; originalTitle: string | null; year: number | null; streaming: Service[] } | null; info: Info | null; updatedAt: string }
 interface Search { candidates: Candidate[]; problems: { provider: string; code: string }[] }
-interface InfoServiceLike { maintain(): Promise<{ refreshed: number; expired: number }>; listPosterRefs(): Promise<string[]> }
+interface InfoServiceLike { maintain(): Promise<{ refreshed: number; watched: number; expired: number }>; listPosterRefs(): Promise<string[]> }
 
 let fake: FakeInfo;
 beforeEach(() => void (fake = installFakeInfo()));
@@ -239,11 +239,33 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     // ── 보관 기한: TMDB 는 멈춰서 다시 못 받으면 180일 뒤 지움, 5개월이 지나면 다시 받음 ──
     const seaRef = (await posterRef(sea.id))!;
     const oldLogos = await refsOf('service-logo');
-    expect(await at(170).maintain()).toEqual({ refreshed: 0, expired: 0 });
+    expect(await at(170).maintain()).toEqual({ refreshed: 0, watched: 0, expired: 0 });
     for (const id of ['tmdb', 'mal', 'wikidata']) await integrations.update(id, { paused: false });
-    expect(await at(20).maintain()).toEqual({ refreshed: 0, expired: 0 });
-    expect(await at(40).maintain()).toEqual({ refreshed: 1, expired: 0 }); // MAL 만 (30일)
-    expect(await at(160).maintain()).toEqual({ refreshed: 2, expired: 0 });
+    expect(await at(20).maintain()).toEqual({ refreshed: 0, watched: 0, expired: 0 });
+    // 40일: MAL 정보(30일)와, TMDB 는 볼 수 있는 곳만 — 요청은 하나, 정보·포스터·받은 때는 그대로
+    const seaInfo = (await work(sea.id)).info!;
+    const seaTitle = fake.titles.find((x) => x.tmdb === 2001)!;
+    const oldWatch = seaTitle.watch;
+    seaTitle.watch = { ...oldWatch, flatrate: [902] };
+    fake.requests.length = 0;
+    expect(await at(40).maintain()).toEqual({ refreshed: 1, watched: 1, expired: 0 });
+    expect(fake.requests.filter((r) => r.startsWith('api.themoviedb.org'))).toEqual([expect.stringContaining('/movie/2001/watch/providers')]);
+    const month = (await work(sea.id)).info!;
+    expect(places(seaInfo)).toBe(' / Fake Play,Fake Store / Fake Store');
+    expect(places(month)).toBe('Fakeving / Fake Play,Fake Store / Fake Store');
+    expect(month.watch!.fetchedAt.slice(0, 10)).toBe(new Date(Date.now() + 40 * DAY).toISOString().slice(0, 10));
+    expect({ ...month, watch: null }).toEqual({ ...seaInfo, watch: null });
+    expect(await posterRef(sea.id)).toBe(seaRef);
+    seaTitle.watch = oldWatch;
+    // 다음 달까지는 그대로, 못 받으면 앞의 것을 두고 다음에 다시
+    expect(await at(60).maintain()).toEqual({ refreshed: 0, watched: 0, expired: 0 });
+    fake.fail = [{ match: '/watch/providers', status: 500 }];
+    expect((await at(75).maintain()).watched).toBe(0);
+    expect((await work(sea.id)).info).toEqual(month);
+    fake.fail = [];
+    expect((await at(76).maintain()).watched).toBe(1);
+    // 160일: 정보와 함께 볼 수 있는 곳도 받으므로 따로 또 받지 않음
+    expect(await at(160).maintain()).toEqual({ refreshed: 2, watched: 0, expired: 0 });
     expect(await posterRef(sea.id)).not.toBe(seaRef);
     // 로고도 5개월이 지나면 다시 받고, 이제 쓰지 않는 가짜플릭스·Fakeving 은 지움
     const newLogos = await refsOf('service-logo');
@@ -252,21 +274,21 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     // MAL 에서 없어지면 바로 지움 (연결한 번호는 남음), TMDB 는 기한까지 둠
     fake.titles = fake.titles.filter((t) => t.mal !== 5001 && t.tmdb !== 2001);
     const goneRef = (await posterRef(star.id))!;
-    expect(await at(320).maintain()).toEqual({ refreshed: 0, expired: 1 });
+    expect(await at(320).maintain()).toEqual({ refreshed: 0, watched: 0, expired: 1 });
     await expect(storage.read(goneRef)).rejects.toThrow();
     w = await work(star.id);
     expect([w.hasPoster, w.titleKo, w.memo]).toEqual([false, '가짜 별의 노래', '내가 적은 메모']);
     expect(w.info).toMatchObject({ provider: 'mal', externalId: '5001', title: null, titleLocal: null, originalTitle: null, genres: [], hasPoster: false, expired: true });
     expect((await work(sea.id)).info!.expired).toBe(false);
-    expect(await at(345).maintain()).toEqual({ refreshed: 0, expired: 1 });
+    expect(await at(345).maintain()).toEqual({ refreshed: 0, watched: 0, expired: 1 });
     expect((await work(sea.id)).info).toMatchObject({ expired: true, watch: null });
     expect(await refsOf('service-logo')).toEqual([]); // 쓰는 작품이 없어진 로고도 지움
 
     // ── 이 기능 전에 연결한 작품(watch_kr 없음)은 다음 갱신 때 받음 ──
     await call('PUT', `/works/${twice.id}/info`, { provider: 'tmdb', kind: 'tv', externalId: '1001' });
-    await db.query('UPDATE media_work_info SET watch_kr = NULL WHERE work_id = $1', [twice.id]);
+    await db.query('UPDATE media_work_info SET watch_kr = NULL, watch_fetched_at = NULL WHERE work_id = $1', [twice.id]);
     expect((await work(twice.id)).info!.watch).toBeNull();
-    expect((await at(1).maintain()).refreshed).toBe(1);
+    expect(await at(1).maintain()).toEqual({ refreshed: 0, watched: 1, expired: 0 });
     expect(places((await work(twice.id)).info)).toBe('가짜플릭스,Fakeving /  / Fake Store');
     // 연동을 멈춰 다시 못 받으면 로고도 6개월 뒤 지움 (이때 작품 정보도 함께)
     await integrations.update('tmdb', { paused: true });

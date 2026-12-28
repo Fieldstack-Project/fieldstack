@@ -4,6 +4,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 
 import type { BookOwnership, BookType, MediaBook } from '../types/index.js';
 import { readBooks } from './book-rows.js';
+import { putImage, readImage, removeImage, type FileStore } from './file-store.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
 import { MediaError, nowIso } from './service.js';
 
@@ -58,7 +59,11 @@ export function settleCounts(c: BookCounts): BookCounts {
 }
 
 export class BookService {
-  constructor(private readonly db: DbProvider) {}
+  /** files: 표지를 두는 곳 — 표지를 다루지 않는 가져오기에서는 없음 */
+  constructor(
+    private readonly db: DbProvider,
+    private readonly files: FileStore | null = null,
+  ) {}
 
   async list(userId: string, q?: string): Promise<MediaBook[]> {
     const search = normalizeSearch(q);
@@ -137,9 +142,62 @@ export class BookService {
   }
 
   async remove(userId: string, id: string): Promise<boolean> {
-    if (!(await this.get(userId, id))) return false;
-    await this.db.query('DELETE FROM media_books WHERE id = $1 AND user_id = $2', [id, userId]);
+    const cover = await this.db.transaction(async (tx) => {
+      const ref = await this.coverRef(tx, userId, id);
+      if (ref !== undefined) await tx.query('DELETE FROM media_books WHERE id = $1 AND user_id = $2', [id, userId]);
+      return ref;
+    });
+    if (cover === undefined) return false;
+    await removeImage(this.files, cover);
     return true;
+  }
+
+  // ── 표지 (사용자가 올린 것만, 밖에서 받지 않음) ──────────────────────────
+  // 표지만 바꾼 것은 "앱에서 고친 도서"(user_edited_at)로 치지 않는다 — 가져오기는 표지를 건드리지 않으므로.
+
+  /** 없는 도서면 undefined, 표지가 없으면 null */
+  private async coverRef(db: DbProvider, userId: string, id: string): Promise<string | null | undefined> {
+    const rows = await db.query<{ cover_ref: string | null }>('SELECT cover_ref FROM media_books WHERE id = $1 AND user_id = $2', [id, userId]);
+    return rows[0] && (rows[0].cover_ref ?? null);
+  }
+
+  async getCover(userId: string, id: string): Promise<{ data: Buffer; mime: string } | null> {
+    const ref = await this.coverRef(this.db, userId, id);
+    return ref ? readImage(this.files, ref) : null;
+  }
+
+  /** 표지를 넣거나 바꾼다 */
+  async setCover(userId: string, id: string, data: Buffer, originalName: string): Promise<MediaBook | null> {
+    if ((await this.coverRef(this.db, userId, id)) === undefined) return null;
+    const ref = await putImage(this.files, data, originalName);
+    let ok: boolean;
+    try {
+      ok = await this.replaceCover(userId, id, ref);
+    } catch (err) {
+      await removeImage(this.files, ref); // 표에 못 적었으면 방금 쓴 파일을 남기지 않음
+      throw err;
+    }
+    return ok ? this.get(userId, id) : null;
+  }
+
+  async deleteCover(userId: string, id: string): Promise<MediaBook | null> {
+    return (await this.replaceCover(userId, id, null)) ? this.get(userId, id) : null;
+  }
+
+  private async replaceCover(userId: string, id: string, ref: string | null): Promise<boolean> {
+    const old = await this.db.transaction(async (tx) => {
+      const cur = await this.coverRef(tx, userId, id);
+      if (cur !== undefined) await tx.query('UPDATE media_books SET cover_ref = $1, updated_at = $2 WHERE id = $3 AND user_id = $4', [ref, nowIso(), id, userId]);
+      return cur;
+    });
+    await removeImage(this.files, old === undefined ? ref : old); // 그 사이 도서가 지워졌으면 새 파일을 지움
+    return old !== undefined;
+  }
+
+  /** 저장소 이동·백업이 쓰는 표지 목록 */
+  async listCoverRefs(): Promise<string[]> {
+    const rows = await this.db.query<{ cover_ref: string }>('SELECT cover_ref FROM media_books WHERE cover_ref IS NOT NULL');
+    return rows.map((r) => String(r.cover_ref));
   }
 
   /** 애니를 가져온 뒤: 이 애니를 기다리던 도서를 붙인다 */

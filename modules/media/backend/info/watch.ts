@@ -9,11 +9,14 @@ import { count, record, records, text, type Json } from './provider.js';
 //
 // 문서: https://developer.themoviedb.org/reference/tv-series-watch-providers — 출처를 JustWatch 로 꼭 밝혀야 한다(화면).
 // 바로 가기 주소는 주지 않는다. 광고·무료(ads·free) 구분은 쓰지 않는다 — 구독·대여·구매만.
+// 서비스는 자주 들어오고 빠지므로 작품 정보와 따로 한 달마다 새로 받는다.
 // 로고도 TMDB 에서 받은 것이라 같은 보관 기한을 지킨다.
 
 const REGION = 'KR';
 export const WATCH_TYPES = ['flatrate', 'rent', 'buy'] as const;
 type WatchType = (typeof WATCH_TYPES)[number];
+/** 볼 수 있는 곳을 새로 받는 때 (일) */
+export const WATCH_REFRESH_DAYS = 30;
 const MAX_SERVICES = 20;
 const DAY = 86_400_000;
 
@@ -59,7 +62,7 @@ export async function logoVersions(db: DbProvider): Promise<Map<number, string>>
   return new Map(rows.map((r) => [Number(r.service_id), String(r.logo_ref).slice(-12)]));
 }
 
-export function unpackWatch(packed: unknown, logos: Map<number, string>): WatchInfo | null {
+export function unpackWatch(packed: unknown, logos: Map<number, string>): Omit<WatchInfo, 'fetchedAt'> | null {
   if (packed == null) return null;
   const w = parsed(packed);
   const list = (type: WatchType): WatchService[] =>

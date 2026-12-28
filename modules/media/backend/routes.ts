@@ -1,12 +1,13 @@
-import express, { Router } from 'express';
+import express, { Router, type Request, type Response } from 'express';
 
 import type { BookService } from './books.js';
+import { IMAGE_MAX_BYTES } from './file-store.js';
 import { handle, idOf, makeAuth, notFound, parseBody, uid, type JwtManager } from './http.js';
 import { createImportRouter } from './import/routes.js';
 import type { ImportService } from './import/service.js';
 import { createInfoRouter } from './info/routes.js';
 import type { InfoService } from './info/service.js';
-import { POSTER_MAX_BYTES, type MediaService } from './service.js';
+import type { MediaService } from './service.js';
 import {
   categorySchema,
   createBookSchema,
@@ -102,16 +103,23 @@ export function createMediaRouter(service: MediaService, books: BookService, imp
   }));
 
   // ── 포스터 ──────────────────────────────────────────────────────
-  const rawImage = express.raw({ type: () => true, limit: POSTER_MAX_BYTES + 1024 });
+  const rawImage = express.raw({ type: () => true, limit: IMAGE_MAX_BYTES + 1024 });
+  /** 올린 그림과 파일 이름 (없으면 400) */
+  const uploaded = (req: Request, res: Response): { data: Buffer; name: string } | null => {
+    const data = req.body as unknown;
+    if (Buffer.isBuffer(data) && data.length > 0) return { data, name: decodeURIComponent(String(req.headers['x-filename'] ?? 'poster')) };
+    res.status(400).json({ success: false, code: 'NO_FILE', error: '그림 파일이 없습니다.' });
+    return null;
+  };
+  const sendImage = (res: Response, image: { data: Buffer; mime: string }): void => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.type(image.mime).send(image.data);
+  };
   router.post('/works/:id/poster', rawImage, handle('포스터를 저장하지 못했습니다', async (req, res) => {
     const id = idOf(req);
-    const buf = req.body as unknown;
-    if (!Buffer.isBuffer(buf) || buf.length === 0) {
-      res.status(400).json({ success: false, code: 'NO_FILE', error: '그림 파일이 없습니다.' });
-      return;
-    }
-    const name = decodeURIComponent(String(req.headers['x-filename'] ?? 'poster'));
-    const w = id ? await service.setPoster(uid(req), id, buf, name) : null;
+    const file = uploaded(req, res);
+    if (!file) return;
+    const w = id ? await service.setPoster(uid(req), id, file.data, file.name) : null;
     if (!w) return notFound(res, '작품을 찾을 수 없습니다.');
     res.json({ success: true, data: w });
   }));
@@ -119,8 +127,7 @@ export function createMediaRouter(service: MediaService, books: BookService, imp
     const id = idOf(req);
     const p = id ? await service.getPoster(uid(req), id) : null;
     if (!p) return notFound(res, '포스터가 없습니다.');
-    res.set('X-Content-Type-Options', 'nosniff');
-    res.type(p.mime).send(p.data);
+    sendImage(res, p);
   }));
   router.delete('/works/:id/poster', handle('포스터를 지우지 못했습니다', async (req, res) => {
     const id = idOf(req);
@@ -275,6 +282,27 @@ export function createMediaRouter(service: MediaService, books: BookService, imp
     const id = idOf(req);
     if (!id || !(await books.remove(uid(req), id))) return notFound(res, '도서를 찾을 수 없습니다.');
     res.json({ success: true });
+  }));
+
+  router.post('/books/:id/cover', rawImage, handle('표지를 저장하지 못했습니다', async (req, res) => {
+    const id = idOf(req);
+    const file = uploaded(req, res);
+    if (!file) return;
+    const b = id ? await books.setCover(uid(req), id, file.data, file.name) : null;
+    if (!b) return notFound(res, '도서를 찾을 수 없습니다.');
+    res.json({ success: true, data: b });
+  }));
+  router.get('/books/:id/cover', handle('표지를 열지 못했습니다', async (req, res) => {
+    const id = idOf(req);
+    const c = id ? await books.getCover(uid(req), id) : null;
+    if (!c) return notFound(res, '표지가 없습니다.');
+    sendImage(res, c);
+  }));
+  router.delete('/books/:id/cover', handle('표지를 지우지 못했습니다', async (req, res) => {
+    const id = idOf(req);
+    const b = id ? await books.deleteCover(uid(req), id) : null;
+    if (!b) return notFound(res, '도서를 찾을 수 없습니다.');
+    res.json({ success: true, data: b });
   }));
 
   // ── 링크 ────────────────────────────────────────────────────────

@@ -289,6 +289,50 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
       expect(r.json.data!.map((w) => w.id), q).toEqual([work.id]);
     }
 
+    // ── 도서 표지: 올리기·바꾸기·빼기, 그림만, 남의 도서는 404. 포스터와 같은 저장소 종류 ──
+    interface Book { id: string; title: string; coverVersion: string | null; totalVolumes: number | null; userEditedAt: string | null }
+    const none = Buffer.alloc(0);
+    const addBook = async (body: unknown) => (await s.call<Book>('POST', '/books', body)).json.data!;
+    const bookOf = async (id: string) => (await s.call<Book[]>('GET', '/books')).json.data!.find((b) => b.id === id)!;
+    const coverRef = async (id: string) => (await db.query<{ cover_ref: string | null }>('SELECT cover_ref FROM media_books WHERE id = $1', [id]))[0]!.cover_ref;
+    const manga = await addBook({ workId: work.id, title: '가짜 원작 만화', totalVolumes: 12, ownedPaper: 5 });
+    const alone = await addBook({ title: '애니 없는 가짜 책' });
+    expect([manga.coverVersion, (await s.raw('GET', `/books/${manga.id}/cover`, none)).status]).toEqual([null, 404]);
+    expect((await s.raw('POST', `/books/${manga.id}/cover`, Buffer.from('<svg onload="alert(1)"/>'))).status).toBe(400);
+    expect((await s.raw('POST', `/books/${manga.id}/cover`, none)).status).toBe(400);
+    // 크기 한도는 HTTP 로 보내지 않고 본다 — 큰 전송을 같은 프로세스에서 주고받으면 Node 가 가끔 멈춘다
+    const { putImage } = (await import(path.join(REPO, 'modules', 'media', 'backend', 'file-store.ts'))) as { putImage(files: StorageService, data: Buffer, name: string): Promise<string> };
+    await expect(putImage(s.storage, Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]), 'big.png')).rejects.toMatchObject({ status: 413 });
+    expect(await coverRef(manga.id)).toBeNull();
+    for (const id of [manga.id, alone.id]) expect((await s.raw('POST', `/books/${id}/cover`, PNG)).status).toBe(200);
+    const firstCover = (await coverRef(manga.id))!;
+    expect((await db.query<{ module: string; kind: string }>('SELECT module, kind FROM storage_files WHERE ref = $1', [firstCover]))[0]).toMatchObject({ module: 'media', kind: 'poster' });
+    const shown = await s.raw('GET', `/books/${manga.id}/cover`, none);
+    expect([shown.status, shown.headers.get('content-type'), shown.headers.get('x-content-type-options'), shown.body.equals(PNG)]).toEqual([200, 'image/png', 'nosniff', true]);
+    // 작품 상세와 도서 목록 양쪽에, 표지만 바꾼 것은 "고친 도서"로 치지 않음
+    const withCover = await bookOf(manga.id);
+    expect([withCover.coverVersion !== null, withCover.userEditedAt]).toEqual([true, manga.userEditedAt]);
+    expect((await s.call<{ books: Book[] }>('GET', `/works/${work.id}`)).json.data!.books.map((b) => b.coverVersion)).toEqual([withCover.coverVersion]);
+    // 바꾸면 앞 파일은 지움, 도서 내용을 고쳐도 표지는 그대로
+    const second = Buffer.concat([PNG, Buffer.from('2')]);
+    await s.raw('POST', `/books/${manga.id}/cover`, second);
+    await expect(s.storage.read(firstCover)).rejects.toThrow();
+    await s.call('PUT', `/books/${manga.id}`, { totalVolumes: 13 });
+    expect((await s.raw('GET', `/books/${manga.id}/cover`, none)).body.equals(second)).toBe(true);
+    expect((await bookOf(manga.id)).coverVersion).not.toBe(withCover.coverVersion);
+    for (const [method, body] of [['GET', none], ['POST', PNG], ['DELETE', none]] as const) {
+      expect((await s.raw(method, `/books/${manga.id}/cover`, body, OTHER)).status, method).toBe(404);
+    }
+    // 빼기: 파일도 지움. 도서를 지울 때도
+    const secondCover = (await coverRef(manga.id))!;
+    expect((await s.call<Book>('DELETE', `/books/${manga.id}/cover`)).json.data).toMatchObject({ coverVersion: null, totalVolumes: 13 });
+    await expect(s.storage.read(secondCover)).rejects.toThrow();
+    const aloneCover = (await coverRef(alone.id))!;
+    expect((await s.call('DELETE', `/books/${alone.id}`)).status).toBe(200);
+    await expect(s.storage.read(aloneCover)).rejects.toThrow();
+    // 작품을 지워도(아래) 도서와 표지는 남는지 보려고 하나 둔다
+    await s.raw('POST', `/books/${manga.id}/cover`, PNG);
+
     // ── 다시 띄우기 (새 라우터·저장소 인스턴스, 같은 DB·데이터 폴더) → 그대로 ──
     await s.close();
     s = await startServer(db, dataRoot);
@@ -303,6 +347,7 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     expect((await s.call('DELETE', `/works/${work.id}`)).status).toBe(200);
     expect(await db.query('SELECT id FROM media_entries WHERE work_id = $1', [work.id])).toEqual([]);
     await expect(s.storage.read(ref)).rejects.toThrow();
+    expect((await s.raw('GET', `/books/${manga.id}/cover`, none)).body.equals(PNG)).toBe(true);
   } finally {
     await s.close();
   }

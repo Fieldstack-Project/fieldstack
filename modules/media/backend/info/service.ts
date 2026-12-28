@@ -21,7 +21,7 @@ import { mal } from './mal.js';
 import { download, type InfoDetails, type InfoProvider, type IntegrationDef } from './provider.js';
 import { infoRow, toInfo, type InfoRow } from './rows.js';
 import { serviceLogoUrl, tmdb, watchInKorea } from './tmdb.js';
-import { packWatch, WatchLogos, type FoundWatch } from './watch.js';
+import { packWatch, WATCH_REFRESH_DAYS, WatchLogos, type FoundWatch } from './watch.js';
 import { findItems, koreanTitleOfMal, wikidata, type WikidataHit } from './wikidata.js';
 
 // ── 작품 정보 찾기·연결 ──────────────────────────────────────────────────
@@ -320,6 +320,7 @@ export class InfoService {
       }
     }
 
+    const at = this.now().toISOString();
     let oldRef: unknown = null;
     let saved = false;
     try {
@@ -330,11 +331,11 @@ export class InfoService {
         if (old) await tx.query('DELETE FROM media_work_info WHERE id = $1', [String(old['id'])]);
         await tx.query(
           `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, title_local, original_title, overview,
-             release_date, seasons, episodes, genres, poster_ref, watch_kr, fetched_at, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)`,
+             release_date, seasons, episodes, genres, poster_ref, watch_kr, watch_fetched_at, fetched_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $19)`,
           [
             randomUUID(), userId, workId, target.provider, target.kind, target.externalId, target.lang, d.title, d.titleLocal, d.originalTitle, d.overview,
-            d.releaseDate, d.seasons, d.episodes, JSON.stringify(d.genres), posterRef, watch && packWatch(watch), this.now().toISOString(),
+            d.releaseDate, d.seasons, d.episodes, JSON.stringify(d.genres), posterRef, watch && packWatch(watch), watch && at, at,
           ],
         );
         oldRef = old?.['poster_ref'] ?? null;
@@ -353,7 +354,7 @@ export class InfoService {
   // ── 보관 기간 (하루 한 번) ──────────────────────────────────────────────
 
   /** 오래된 정보를 다시 받고, 보관 기한이 지났거나 공급자에서 없어진 것은 내용과 포스터를 지운다 */
-  async maintain(): Promise<{ refreshed: number; expired: number }> {
+  async maintain(): Promise<{ refreshed: number; watched: number; expired: number }> {
     const before = (days: number) => new Date(this.now().getTime() - days * DAY).toISOString();
     let refreshed = 0;
     let expired = 0;
@@ -361,9 +362,7 @@ export class InfoService {
       const { refreshDays, keepDays, dropWhenGone } = PROVIDERS[id];
       if (refreshDays !== null) {
         const due = await this.db.query<InfoRow>(
-          // 볼 수 있는 곳을 아직 못 받은 것(이 기능 전에 연결했거나 그때 실패)도 함께
-          `SELECT * FROM media_work_info WHERE provider = $1 AND title IS NOT NULL
-              AND (fetched_at < $2${id === 'tmdb' ? ' OR watch_kr IS NULL' : ''}) ORDER BY fetched_at LIMIT 200`,
+          'SELECT * FROM media_work_info WHERE provider = $1 AND title IS NOT NULL AND fetched_at < $2 ORDER BY fetched_at LIMIT 200',
           [id, before(refreshDays)],
         );
         for (const row of due) {
@@ -388,14 +387,38 @@ export class InfoService {
         expired += old.length;
       }
     }
+    const watched = await this.refreshWatch(before(WATCH_REFRESH_DAYS));
     await this.logos.maintain();
-    return { refreshed, expired };
+    return { refreshed, watched, expired };
+  }
+
+  /** 볼 수 있는 곳만 새로 받는다 — 오래된 것과 아직 못 받은 것. 작품 정보와 그 보관 기한(fetched_at)은 그대로 둔다 */
+  private async refreshWatch(before: string): Promise<number> {
+    const due = await this.db.query<InfoRow>(
+      `SELECT * FROM media_work_info WHERE provider = 'tmdb' AND title IS NOT NULL AND (watch_fetched_at IS NULL OR watch_fetched_at < $1)
+        ORDER BY COALESCE(watch_fetched_at, fetched_at) LIMIT 200`,
+      [before],
+    );
+    let watched = 0;
+    for (const row of due) {
+      const { kind, externalId } = targetOf(row);
+      try {
+        const watch = await this.call('tmdb', (key) => watchInKorea(key, kind, externalId));
+        // 받는 사이에 연결을 바꾸거나 끊었으면 그 행이 없어 아무것도 고치지 않는다
+        await this.db.query('UPDATE media_work_info SET watch_kr = $1, watch_fetched_at = $2 WHERE id = $3', [packWatch(watch), this.now().toISOString(), String(row['id'])]);
+        await this.logos.ensure([...watch.flatrate, ...watch.rent, ...watch.buy]);
+        watched++;
+      } catch (err) {
+        if (!(err instanceof MediaError && err.code === 'INFO_NOT_FOUND')) break; // 멈춤·키·연결 문제면 내일 다시
+      }
+    }
+    return watched;
   }
 
   private async clear(row: InfoRow): Promise<void> {
     await this.db.query(
       `UPDATE media_work_info SET title = NULL, title_local = NULL, original_title = NULL, overview = NULL, release_date = NULL, seasons = NULL,
-         episodes = NULL, genres = '[]', poster_ref = NULL, watch_kr = NULL WHERE id = $1`,
+         episodes = NULL, genres = '[]', poster_ref = NULL, watch_kr = NULL, watch_fetched_at = NULL WHERE id = $1`,
       [String(row['id'])],
     );
     await this.removeFile(row['poster_ref']);

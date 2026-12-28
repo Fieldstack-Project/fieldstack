@@ -1,3 +1,5 @@
+import { MediaError } from './errors.js';
+
 // ── Core 파일 저장소 중 미디어 기록이 쓰는 부분 ───────────────────
 //
 // 모듈은 apps/api 코드를 import하지 않으므로(module-registry가 services로 넣어 줌) 필요한 모양만 적는다.
@@ -34,7 +36,10 @@ export function isStorageUnavailable(err: unknown): err is StorageUnavailableLik
   return err instanceof Error && err.name === 'StorageUnavailableError';
 }
 
-/** 포스터로 받는 그림 형식 — 내용 앞부분으로 판단 (파일 이름·보낸 형식은 믿지 않음, HTML 등은 거절) */
+/** 올리는 그림(포스터·도서 표지)의 크기 한도 */
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** 그림으로 받는 형식 — 내용 앞부분으로 판단 (파일 이름·보낸 형식은 믿지 않음, HTML 등은 거절) */
 export function detectImageType(buf: Buffer): { mime: string; ext: string } | null {
   if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
     return { mime: 'image/png', ext: 'png' };
@@ -47,4 +52,28 @@ export function detectImageType(buf: Buffer): { mime: string; ext: string } | nu
     return { mime: 'image/webp', ext: 'webp' };
   }
   return null;
+}
+
+/** 사용자가 올린 그림을 확인해 저장소(media:poster)에 넣고 ref 를 준다 */
+export async function putImage(files: FileStore | null, data: Buffer, originalName: string): Promise<string> {
+  if (data.length > IMAGE_MAX_BYTES) throw new MediaError(413, 'POSTER_TOO_LARGE', '그림은 5MB까지 넣을 수 있습니다.');
+  const type = detectImageType(data);
+  if (!type) throw new MediaError(400, 'NOT_AN_IMAGE', 'PNG·JPEG·GIF·WebP 그림만 넣을 수 있습니다.');
+  const safeName = `${originalName.replace(/\.[^.]*$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60) || 'poster'}.${type.ext}`;
+  return (await storeOf(files).put('media', 'poster', { data, originalName: safeName, contentType: type.mime })).ref;
+}
+
+export async function readImage(files: FileStore | null, ref: string): Promise<{ data: Buffer; mime: string }> {
+  const { data } = await storeOf(files).read(ref);
+  return { data, mime: detectImageType(data)?.mime ?? 'application/octet-stream' };
+}
+
+/** 표에서 뺀 그림의 파일을 지운다 (못 지워도 기록은 그대로) */
+export async function removeImage(files: FileStore | null, ref: string | null): Promise<void> {
+  if (ref && files?.isManagedRef(ref)) await files.remove(ref).catch(() => undefined);
+}
+
+function storeOf(files: FileStore | null): FileStore {
+  if (!files) throw new MediaError(503, 'STORAGE_MISSING', '파일 저장소가 없습니다.');
+  return files;
 }

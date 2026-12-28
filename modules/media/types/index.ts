@@ -124,6 +124,8 @@ export interface MediaBook {
   ownedPaper: number | null;
   ownedEbook: number | null;
   memo: string | null;
+  /** 올린 표지가 바뀌면 달라지는 값 (GET /books/:id/cover 로 봄), 표지가 없으면 null */
+  coverVersion: string | null;
   sourceRef: string | null;
   userEditedAt: string | null;
   createdAt: string;

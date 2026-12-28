@@ -10,6 +10,8 @@ export type InfoRow = Record<string, unknown>;
 const text = (v: unknown): string | null => (v == null ? null : String(v));
 const int = (v: unknown): number | null => (v == null ? null : Number(v));
 
+const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : String(v));
+
 const PAGE: Record<InfoProviderId, (kind: InfoKind, id: string) => string> = {
   tmdb: (kind, id) => `https://www.themoviedb.org/${kind}/${id}`,
   mal: (_kind, id) => `https://myanimelist.net/anime/${id}`,
@@ -20,6 +22,7 @@ export async function toInfo(db: DbProvider, r: InfoRow): Promise<WorkInfo> {
   const provider = String(r['provider']) as InfoProviderId;
   const kind = String(r['external_kind']) as InfoKind;
   const externalId = String(r['external_id']);
+  const watch = r['watch_kr'] == null ? null : unpackWatch(r['watch_kr'], await logoVersions(db));
   return {
     provider,
     kind,
@@ -33,9 +36,9 @@ export async function toInfo(db: DbProvider, r: InfoRow): Promise<WorkInfo> {
     seasons: int(r['seasons']),
     episodes: int(r['episodes']),
     genres: JSON.parse(String(r['genres'] ?? '[]')) as string[],
-    watch: r['watch_kr'] == null ? null : unpackWatch(r['watch_kr'], await logoVersions(db)),
+    watch: watch && { ...watch, fetchedAt: iso(r['watch_fetched_at'] ?? r['fetched_at']) },
     hasPoster: r['poster_ref'] != null,
-    fetchedAt: r['fetched_at'] instanceof Date ? r['fetched_at'].toISOString() : String(r['fetched_at']),
+    fetchedAt: iso(r['fetched_at']),
     expired: r['title'] == null,
   };
 }

@@ -56,15 +56,17 @@ export function createRouter(services: ModuleServices): Router {
     todayOf: services.prefs ? async (userId) => todayIn((await services.prefs!.get(userId)).timezone) : undefined,
   });
 
+  const books = new BookService(services.db, services.storage ?? null);
+
   if (services.integrations) registerIntegrations(services.integrations);
   const info = new InfoService(services.db, services.storage ?? null, services.integrations ?? null);
 
   services.storage?.registerKind({
     module: 'media',
     kind: 'poster',
-    label: '미디어 포스터',
+    label: '미디어 포스터·도서 표지',
     folder: 'posters',
-    listRefs: async () => [...(await service.listPosterRefs()), ...(await info.listPosterRefs())],
+    listRefs: async () => [...(await service.listPosterRefs()), ...(await info.listPosterRefs()), ...(await books.listCoverRefs())],
   });
 
   services.storage?.registerKind({
@@ -88,7 +90,7 @@ export function createRouter(services: ModuleServices): Router {
     startupTimer.unref();
   }
 
-  return createMediaRouter(service, new BookService(services.db), new ImportService(services.db), info, services.jwtManager);
+  return createMediaRouter(service, books, new ImportService(services.db), info, services.jwtManager);
 }
 
 export function shutdown(services: Pick<ModuleServices, 'serviceRegistry' | 'scheduler' | 'integrations'>): void {
