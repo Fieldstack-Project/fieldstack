@@ -31,6 +31,7 @@ import { BookSection } from "./MediaBooks";
 import { EntryFormModal, LinkFormModal, OwnedFormModal, RunFormModal } from "./MediaForms";
 import { InfoSection } from "./MediaInfo";
 import { UndoBar, WorkFormModal, WorkPoster, type UndoState } from "./MediaParts";
+import { WatchSection } from "./MediaWatch";
 
 type RunEdit = { entry: MediaEntry; run: WatchRun | null };
 
@@ -262,6 +263,8 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
           })}
         </ul>
       </section>
+
+      <WatchSection info={work.info} />
 
       <InfoSection work={work} title={title} onChanged={load} />
 

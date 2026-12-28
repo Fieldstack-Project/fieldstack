@@ -9,6 +9,7 @@ import { mainTitle, mediaApi, type MediaWorkDetail, type MediaWorkSummary, type 
 import { t } from "./i18n";
 import { infoApi, infoErrorText } from "./infoApi";
 import { BlobImg } from "./MediaParts";
+import { JustWatchCredit } from "./MediaWatch";
 import tmdbLogo from "./tmdb-logo.svg";
 
 import { INFO_PROVIDERS } from "../types/info";
@@ -30,7 +31,7 @@ function useInfoLang(): InfoLang {
 }
 
 /** 출처 표시 */
-export function InfoCredits({ providers }: { providers: InfoProviderId[] }) {
+export function InfoCredits({ providers, justWatch = false }: { providers: InfoProviderId[]; justWatch?: boolean }) {
   const shown = INFO_PROVIDERS.filter((p) => providers.includes(p));
   if (shown.length === 0) return null;
   const others = shown.filter((p) => p !== "tmdb");
@@ -43,6 +44,7 @@ export function InfoCredits({ providers }: { providers: InfoProviderId[] }) {
         </span>
       )}
       {others.length > 0 && <span>{t("info.source", { names: others.map((p) => (p === "wikidata" ? "Wikidata (CC0)" : PROVIDER_NAME[p])).join(" · ") })}</span>}
+      {justWatch && <JustWatchCredit />}
     </div>
   );
 }

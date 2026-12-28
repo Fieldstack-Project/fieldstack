@@ -490,5 +490,18 @@
       "INTEGRATION_KEY_MISSING": "There is no key. An admin needs to add one.",
       "INTEGRATION_KEY_UNREADABLE": "The saved key can't be read. An admin needs to enter it again."
     }
+  },
+  "watch": {
+    "title": "Where to watch (Korea)",
+    "type": {
+      "flatrate": "Stream",
+      "rent": "Rent",
+      "buy": "Buy"
+    },
+    "none": "No place to stream, rent or buy this in Korea was found.",
+    "notYet": "Not fetched yet. Select \"Fetch again\" under Title info below.",
+    "source": "Data from",
+    "asOf": "As of {{date}}",
+    "cardLabel": "Streaming on {{names}}"
   }
 }

@@ -272,7 +272,10 @@ function MediaList() {
               ))}
             </ul>
           )}
-          <InfoCredits providers={works.flatMap((w) => (w.infoBrief ? [w.infoBrief.provider] : []))} />
+          <InfoCredits
+            providers={works.flatMap((w) => (w.infoBrief ? [w.infoBrief.provider] : []))}
+            justWatch={view === "cards" && works.some((w) => w.infoBrief !== null && w.infoBrief.streaming.length > 0)}
+          />
         </>
       )}
 

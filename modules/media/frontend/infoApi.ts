@@ -37,4 +37,9 @@ export const infoApi = {
     const res = await apiFetch(`${BASE}/info/thumb?${new URLSearchParams({ provider, poster })}`);
     return res.ok ? URL.createObjectURL(await res.blob()) : null;
   },
+  /** 볼 수 있는 곳의 서비스 로고 (서버에 받아 둔 것) */
+  async logoUrl(id: number): Promise<string | null> {
+    const res = await apiFetch(`${BASE}/info/logo/${id}`);
+    return res.ok ? URL.createObjectURL(await res.blob()) : null;
+  },
 };

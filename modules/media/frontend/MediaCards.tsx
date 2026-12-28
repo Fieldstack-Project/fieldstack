@@ -1,8 +1,9 @@
 import { BOOK_TYPE_LABEL, KIND_LABEL, STATUS_LABEL, bookCount, entryName, mainTitle, originalLine, progressText, type MediaCategory, type MediaWorkSummary } from "./api";
 import { t } from "./i18n";
 import { WorkPoster } from "./MediaParts";
+import { StreamingLogos } from "./MediaWatch";
 
-// ── 카드 보기 (포스터 + 제목 + 상태 + 원작 보유) ─────────────────────────────
+// ── 카드 보기 (포스터 + 제목 + 상태 + 볼 수 있는 곳 + 원작 보유) ─────────────────────────────
 //
 // 넓은 화면은 한 줄 2~3개(포스터 왼쪽), 휴대폰 폭은 한 줄 2개(포스터 위). 칸 수는 media.css 가 정한다.
 
@@ -72,6 +73,7 @@ function MediaTile({ work: w, catById }: { work: MediaWorkSummary; catById: Map<
           ))}
           {more > 0 && <li className="media-tile-more">{t("cards.moreEntries", { count: more })}</li>}
         </ul>
+        {w.infoBrief && <StreamingLogos services={w.infoBrief.streaming} />}
         {originals.length > 0 && (
           <div className="media-tile-books">
             {originals.map((b) => (

@@ -394,6 +394,21 @@ a.media-row-main { color: var(--primary); }
 .media-info-ok { color: var(--ok); }
 .media-info-failed { margin: 0; font-size: 0.8rem; color: var(--err); }
 
+/* ── 볼 수 있는 곳 ── */
+.media-ott-logo { width: 28px; height: 28px; border-radius: 6px; flex: none; object-fit: cover; }
+.media-ott-letter { display: inline-flex; align-items: center; justify-content: center; background: var(--bg-elevated); border: 1px solid var(--border); box-sizing: border-box; font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
+.media-ott { margin: 0; display: flex; flex-direction: column; gap: 0.6rem; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 0.75rem; min-width: 0; }
+.media-ott > div { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: 0.5rem; align-items: center; }
+.media-ott dt { font-size: 0.82rem; color: var(--text-muted); }
+.media-ott dd { margin: 0; min-width: 0; }
+.media-ott ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; }
+.media-ott li { display: flex; align-items: center; gap: 0.4rem; min-width: 0; font-size: 0.86rem; color: var(--text); overflow-wrap: anywhere; }
+.media-ott-foot { display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; margin: 0.4rem 0 0; font-size: 0.75rem; color: var(--text-muted); }
+.media-ott-foot a, .media-info-credits a { color: var(--primary); }
+.media-tile-ott { display: flex; align-items: center; gap: 0.3rem; }
+.media-tile-ott .media-ott-logo { width: 20px; height: 20px; border-radius: 4px; }
+.media-tile-ott .media-ott-letter { font-size: 0.62rem; }
+
 /* ── 휴대폰 폭 ── */
 @media (max-width: 640px) {
   .media-header-actions { width: 100%; }
