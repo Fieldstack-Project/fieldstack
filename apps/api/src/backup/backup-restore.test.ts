@@ -308,6 +308,16 @@ async function addMedia(db: DbProvider, storage: StorageService, userId: string,
   await svc.setPoster(userId, work.id, poster, 'poster.png');
   const ref = (await db.query<{ poster_ref: string }>('SELECT poster_ref FROM media_works WHERE id = $1', [work.id]))[0]!.poster_ref;
   files.set(ref, poster);
+
+  // 밖에서 받아 연결한 정보와 그 포스터 (직접 올린 것과 따로)
+  const infoPoster = crypto.randomBytes(2000);
+  const { ref: infoRef } = await storage.put('media', 'poster', { data: infoPoster, originalName: 'tmdb-tv-1001.png', contentType: 'image/png' });
+  files.set(infoRef, infoPoster);
+  await db.query(
+    `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, original_title, release_date, seasons, episodes, genres, poster_ref, fetched_at, created_at)
+     VALUES ($1, $2, $3, 'tmdb', 'tv', '1001', 'ko', '가짜 애니', 'ニセアニメ', '2023-04-08', 2, 24, '["애니메이션"]', $4, $5, $5)`,
+    [crypto.randomUUID(), userId, work.id, infoRef, '2026-12-20T00:00:00.000Z'],
+  );
 }
 
 function ctxOf(src: Source, over: Partial<BackupContext> = {}): BackupContext {
@@ -352,6 +362,10 @@ async function snapshot(db: DbProvider) {
     `SELECT b.title, w.title_ko, b.book_type, b.is_original, b.ownership, b.total_volumes, b.owned_volumes, b.owned_paper
        FROM media_books b LEFT JOIN media_works w ON w.id = b.work_id ORDER BY b.title`,
   );
+  const info = await db.query<{ title_ko: string; provider: string; external_id: string; original_title: string; release_date: string; episodes: unknown; genres: string; poster_ref: string }>(
+    `SELECT w.title_ko, i.provider, i.external_id, i.original_title, i.release_date, i.episodes, i.genres, i.poster_ref
+       FROM media_work_info i JOIN media_works w ON w.id = i.work_id`,
+  );
   const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
   return {
     ledger: ledger.map((r) => ({ date: day(r.date), amount: Number(r.amount).toFixed(2), type: r.type, description: r.description, receipt: r.receipt_path })),
@@ -363,6 +377,7 @@ async function snapshot(db: DbProvider) {
     media: media.map((r) => [r.title_ko, r.label, r.status, Number(r.run_number), r.run_status, Number(r.last_episode), r.finished_on]),
     reviews: reviews.map((r) => [r.body, r.memo]),
     books: books.map((b) => [b.title, b.title_ko, b.book_type, Boolean(b.is_original), b.ownership, Number(b.total_volumes), Number(b.owned_volumes), Number(b.owned_paper)]),
+    info: info.map((i) => [i.title_ko, i.provider, i.external_id, i.original_title, i.release_date, Number(i.episodes), i.genres, i.poster_ref]),
     owned: owned.map((r) => [r.item_type, Number(r.quantity), Boolean(r.owned)]),
   };
 }

@@ -5,6 +5,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 import { BookService } from './books.js';
 import type { FileStore } from './file-store.js';
 import { ImportService } from './import/service.js';
+import { InfoService, registerIntegrations, unregisterIntegrations, type Integrations } from './info/service.js';
 import { createMediaRouter } from './routes.js';
 import { MediaService } from './service.js';
 
@@ -19,6 +20,12 @@ interface ModuleServices {
   jwtManager: { verifyAccessToken(token: string): Promise<{ userId: string; email: string }> };
   /** Core 파일 저장소 (포스터) — 없는 예전 Core 에서는 포스터만 안 됨 */
   storage?: FileStore;
+  /** 외부 API 연동 관리 — 없는 예전 Core 에서는 정보 찾기만 안 됨 */
+  integrations?: Integrations;
+  scheduler?: {
+    register(def: { name: string; cronExpr: string; handler: () => Promise<void> }): void;
+    unregister(name: string): boolean;
+  };
   prefs?: { get(userId: string): Promise<{ timezone: string | null }> };
   serviceRegistry?: {
     register(name: string, service: unknown): void;
@@ -40,26 +47,46 @@ function todayIn(timezone: string | null): string {
   }
 }
 
+const INFO_TASK = 'media-info-refresh';
+let startupTimer: NodeJS.Timeout | null = null;
+
 export function createRouter(services: ModuleServices): Router {
   const service = new MediaService(services.db, services.storage ?? null, {
     // "오늘"(시작·완료 날짜 기본값)은 사용자 시간대
     todayOf: services.prefs ? async (userId) => todayIn((await services.prefs!.get(userId)).timezone) : undefined,
   });
 
+  if (services.integrations) registerIntegrations(services.integrations);
+  const info = new InfoService(services.db, services.storage ?? null, services.integrations ?? null);
+
   services.storage?.registerKind({
     module: 'media',
     kind: 'poster',
     label: '미디어 포스터',
     folder: 'posters',
-    listRefs: () => service.listPosterRefs(),
+    listRefs: async () => [...(await service.listPosterRefs()), ...(await info.listPosterRefs())],
   });
 
   const library: MediaLibraryApi = { findWorks: (userId, q) => service.findWorks(userId, q) };
   services.serviceRegistry?.register('media.library', library);
 
-  return createMediaRouter(service, new BookService(services.db), new ImportService(services.db), services.jwtManager);
+  // 받은 정보의 보관 기간 — 하루 한 번 + 켜진 뒤 한 번 (오래 꺼져 있었거나 옛 백업을 복원했을 때)
+  if (services.scheduler) {
+    const maintain = async (): Promise<void> => {
+      await info.maintain();
+    };
+    services.scheduler.register({ name: INFO_TASK, cronExpr: '20 4 * * *', handler: maintain });
+    startupTimer = setTimeout(() => void maintain().catch(() => undefined), 60_000);
+    startupTimer.unref();
+  }
+
+  return createMediaRouter(service, new BookService(services.db), new ImportService(services.db), info, services.jwtManager);
 }
 
-export function shutdown(services: Pick<ModuleServices, 'serviceRegistry'>): void {
+export function shutdown(services: Pick<ModuleServices, 'serviceRegistry' | 'scheduler' | 'integrations'>): void {
+  if (startupTimer) clearTimeout(startupTimer);
+  startupTimer = null;
+  services.scheduler?.unregister(INFO_TASK);
+  if (services.integrations) unregisterIntegrations(services.integrations);
   services.serviceRegistry?.unregister('media.library');
 }

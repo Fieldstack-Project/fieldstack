@@ -2,6 +2,8 @@
 //
 // 날짜는 'YYYY-MM-DD' 글자, null 이면 "미상". 화수·수량도 null = 미상.
 
+import type { WorkInfo, WorkInfoBrief } from './info.js';
+
 export const WORK_KINDS = ['series', 'movie'] as const;
 export type WorkKind = (typeof WORK_KINDS)[number];
 
@@ -148,7 +150,12 @@ export interface MediaWork {
   aliases: string[];
   tags: string[];
   memo: string | null;
+  /** 올린 포스터든 받은 포스터든 */
   hasPoster: boolean;
+  /** own: 사용자가 올림 · info: 연결한 정보에서 받음 */
+  posterSource: 'own' | 'info' | null;
+  /** 포스터가 바뀌면 달라지는 값 (화면이 다시 받을 때를 앎) */
+  posterVersion: string | null;
   sourceRef: string | null;
   categoryIds: string[];
   createdAt: string;
@@ -158,6 +165,8 @@ export interface MediaWork {
 /** 목록 한 줄: 작품 + 항목(회차 포함) + 개수 */
 export interface MediaWorkSummary extends MediaWork {
   entries: MediaEntry[];
+  /** 밖에서 찾아 연결한 정보 (없으면 null) */
+  infoBrief: WorkInfoBrief | null;
   reviewCount: number;
   ownedCount: number;
   /** 원작이 먼저, 그다음 관련 도서 */
@@ -166,6 +175,7 @@ export interface MediaWorkSummary extends MediaWork {
 
 /** 상세: 작품 + 항목 + 후기 + 소장 + 링크 */
 export interface MediaWorkDetail extends MediaWorkSummary {
+  info: WorkInfo | null;
   reviews: MediaReview[];
   owned: OwnedItem[];
   links: MediaLink[];

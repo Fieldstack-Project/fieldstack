@@ -1,0 +1,60 @@
+import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+
+import type { InfoKind, InfoProviderId, WorkInfo, WorkInfoBrief } from '../../types/info.js';
+
+// ── 연결한 정보 행 읽기 (작품 목록·상세와 정보 서비스가 함께 씀) ─────────────────
+
+export type InfoRow = Record<string, unknown>;
+
+const text = (v: unknown): string | null => (v == null ? null : String(v));
+const int = (v: unknown): number | null => (v == null ? null : Number(v));
+
+const PAGE: Record<InfoProviderId, (kind: InfoKind, id: string) => string> = {
+  tmdb: (kind, id) => `https://www.themoviedb.org/${kind}/${id}`,
+  mal: (_kind, id) => `https://myanimelist.net/anime/${id}`,
+  wikidata: (_kind, id) => `https://www.wikidata.org/wiki/${id}`,
+};
+
+export function toInfo(r: InfoRow): WorkInfo {
+  const provider = String(r['provider']) as InfoProviderId;
+  const kind = String(r['external_kind']) as InfoKind;
+  const externalId = String(r['external_id']);
+  return {
+    provider,
+    kind,
+    externalId,
+    url: PAGE[provider](kind, externalId),
+    title: text(r['title']),
+    titleLocal: text(r['title_local']),
+    originalTitle: text(r['original_title']),
+    overview: text(r['overview']),
+    releaseDate: text(r['release_date']),
+    seasons: int(r['seasons']),
+    episodes: int(r['episodes']),
+    genres: JSON.parse(String(r['genres'] ?? '[]')) as string[],
+    hasPoster: r['poster_ref'] != null,
+    fetchedAt: r['fetched_at'] instanceof Date ? r['fetched_at'].toISOString() : String(r['fetched_at']),
+    expired: r['title'] == null,
+  };
+}
+
+export async function infoRow(db: DbProvider, userId: string, workId: string): Promise<InfoRow | null> {
+  const rows = await db.query<InfoRow>('SELECT * FROM media_work_info WHERE user_id = $1 AND work_id = $2', [userId, workId]);
+  return rows[0] ?? null;
+}
+
+/** 작품 ID → 목록에 쓰는 짧은 정보와 받은 포스터 ref */
+export async function infoBriefs(db: DbProvider, userId: string): Promise<Map<string, WorkInfoBrief & { posterRef: string | null }>> {
+  const rows = await db.query<InfoRow>('SELECT work_id, provider, original_title, release_date, poster_ref FROM media_work_info WHERE user_id = $1', [userId]);
+  return new Map(
+    rows.map((r) => [
+      String(r['work_id']),
+      {
+        provider: String(r['provider']) as InfoProviderId,
+        originalTitle: text(r['original_title']),
+        year: r['release_date'] == null ? null : Number(String(r['release_date']).slice(0, 4)),
+        posterRef: text(r['poster_ref']),
+      },
+    ]),
+  );
+}

@@ -1,0 +1,81 @@
+// ── 작품 정보 찾기 (밖의 공급자에서 받은 정보) 공통 타입 ─────────────────────
+
+export const INFO_PROVIDERS = ['tmdb', 'mal', 'wikidata'] as const;
+export type InfoProviderId = (typeof INFO_PROVIDERS)[number];
+
+export const INFO_KINDS = ['tv', 'movie'] as const;
+export type InfoKind = (typeof INFO_KINDS)[number];
+
+export const INFO_LANGS = ['ko', 'en'] as const;
+export type InfoLang = (typeof INFO_LANGS)[number];
+
+/** 찾은 후보 하나 */
+export interface InfoCandidate {
+  provider: InfoProviderId;
+  kind: InfoKind;
+  externalId: string;
+  title: string;
+  /** Wikidata 에서 보탠 한국어 제목 (MyAnimeList 후보) */
+  titleLocal: string | null;
+  originalTitle: string | null;
+  year: number | null;
+  overview: string | null;
+  isAnimation: boolean;
+  /** 공급자의 포스터 이름 — GET /info/thumb?provider=&poster= 로 봄 */
+  poster: string | null;
+  /** 모르면 null */
+  seasons: number | null;
+  episodes: number | null;
+}
+
+/** 답하지 못한 공급자 (나머지 결과는 그대로 씀) */
+export interface InfoProblem {
+  provider: InfoProviderId;
+  code: string;
+  error: string;
+}
+
+export interface InfoSearchResult {
+  candidates: InfoCandidate[];
+  problems: InfoProblem[];
+}
+
+/** 작품에 연결해 받아 둔 정보 — 사용자가 적은 값과 따로 */
+export interface WorkInfo {
+  provider: InfoProviderId;
+  kind: InfoKind;
+  externalId: string;
+  /** 공급자 페이지 */
+  url: string;
+  title: string | null;
+  titleLocal: string | null;
+  originalTitle: string | null;
+  overview: string | null;
+  /** 'YYYY-MM-DD' · 'YYYY-MM' · 'YYYY' */
+  releaseDate: string | null;
+  seasons: number | null;
+  episodes: number | null;
+  genres: string[];
+  hasPoster: boolean;
+  fetchedAt: string;
+  /** 보관 기간이 지났거나 공급자에서 없어져 내용을 지움 */
+  expired: boolean;
+}
+
+/** 목록에 함께 보내는 짧은 정보 */
+export interface WorkInfoBrief {
+  provider: InfoProviderId;
+  originalTitle: string | null;
+  year: number | null;
+}
+
+/** ready: 쓸 수 있음 · no_key: 관리자가 키를 넣어야 함 · blocked: 멈춤·한도·키를 못 읽음 · unavailable: 이 서버에 기능이 없음 */
+export type InfoState = 'ready' | 'no_key' | 'blocked' | 'unavailable';
+export type InfoStates = Record<InfoProviderId, InfoState>;
+
+/** 한꺼번에 찾기의 작품 하나 결과. certain: 제목이 똑같은 애니가 하나뿐 */
+export interface InfoSuggestion {
+  workId: string;
+  result: 'certain' | 'ambiguous' | 'none' | 'linked';
+  candidate: InfoCandidate | null;
+}

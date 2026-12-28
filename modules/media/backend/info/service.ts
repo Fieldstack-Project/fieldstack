@@ -1,0 +1,397 @@
+import { randomUUID } from 'node:crypto';
+
+import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
+
+import type {
+  InfoCandidate,
+  InfoKind,
+  InfoLang,
+  InfoProblem,
+  InfoProviderId,
+  InfoSearchResult,
+  InfoState,
+  InfoStates,
+  InfoSuggestion,
+  WorkInfo,
+} from '../../types/info.js';
+import { MediaError } from '../errors.js';
+import { detectImageType, type FileStore } from '../file-store.js';
+import { normalizeSearch } from '../search.js';
+import { mal } from './mal.js';
+import { download, type InfoDetails, type InfoProvider, type IntegrationDef } from './provider.js';
+import { infoRow, toInfo, type InfoRow } from './rows.js';
+import { tmdb } from './tmdb.js';
+import { findItems, koreanTitleOfMal, wikidata, type WikidataHit } from './wikidata.js';
+
+// ── 작품 정보 찾기·연결 ──────────────────────────────────────────────────
+//
+// 사용자가 "찾기"를 눌렀을 때만 제목을 공급자로 보낸다. 고른 후보의 정보·포스터는 서버에 받아
+// media_work_info 에 따로 두고, 사용자가 적은 값(media_works)은 건드리지 않는다.
+// 브라우저는 공급자에 직접 연결하지 않는다 — 후보의 작은 포스터도 서버를 거친다.
+// 공급자마다 약관이 다르다(각 파일 머리말). 보관 기한은 maintain 이 지키고,
+// 받은 정보는 AI 연결·media.library 로 내보내지 말 것 (TMDB 약관이 AI 용도를 금지).
+
+/** 앞에 있는 것이 먼저 (한꺼번에 찾기, 후보 순서) */
+const PROVIDERS: Record<InfoProviderId, InfoProvider> = { tmdb, mal, wikidata };
+const ORDER: InfoProviderId[] = ['tmdb', 'mal', 'wikidata'];
+
+const DAY = 86_400_000;
+const MAX_PER_PROVIDER = 8;
+/** 화수까지 받아 볼 TMDB 후보 수, Wikidata 가 알려 준 MAL 번호로 더 받아 볼 수 (하나마다 요청 하나) */
+const EXTRA_DETAILS = 5;
+const THUMB_CACHE = 200;
+
+/** Core 연동 서비스 중 여기서 쓰는 부분 (apps/api/src/integrations/service.ts) */
+export interface Integrations {
+  register(def: IntegrationDef): void;
+  unregister(id: string): void;
+  call<T>(id: string, fn: (ctx: { key: string | null }) => Promise<T>): Promise<T>;
+  status(id: string): Promise<{ state: string }>;
+}
+
+export function registerIntegrations(integrations: Integrations): void {
+  for (const id of ORDER) integrations.register(PROVIDERS[id].integration);
+}
+export function unregisterIntegrations(integrations: Integrations): void {
+  for (const id of ORDER) integrations.unregister(id);
+}
+
+/** 관리자가 멈춤·한도·키 없음 — 요청을 보내지 않음 */
+export function isIntegrationBlocked(err: unknown): err is Error & { code: string } {
+  return err instanceof Error && err.name === 'IntegrationBlockedError';
+}
+
+function problemOf(provider: InfoProviderId, err: unknown): InfoProblem {
+  if (err instanceof MediaError || isIntegrationBlocked(err)) return { provider, code: err.code, error: err.message };
+  throw err;
+}
+
+export interface InfoTarget {
+  provider: InfoProviderId;
+  kind: InfoKind;
+  externalId: string;
+  lang: InfoLang;
+}
+
+const hasHangul = (s: string): boolean => /[가-힣]/.test(s);
+
+export class InfoService {
+  private readonly thumbs = new Map<string, Buffer>();
+
+  constructor(
+    private readonly db: DbProvider,
+    private readonly files: FileStore | null,
+    private readonly integrations: Integrations | null,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  private call<T>(id: InfoProviderId, fn: (key: string) => Promise<T>): Promise<T> {
+    if (!this.integrations) throw new MediaError(503, 'INFO_UNAVAILABLE', '이 서버에서는 정보 찾기를 쓸 수 없습니다.');
+    return this.integrations.call(id, ({ key }) => fn(key ?? ''));
+  }
+
+  async states(): Promise<InfoStates> {
+    const one = async (id: InfoProviderId): Promise<InfoState> => {
+      if (!this.integrations) return 'unavailable';
+      const { state } = await this.integrations.status(id);
+      if (state === 'no_key') return 'no_key';
+      return state === 'paused' || state === 'limited' || state === 'key_unreadable' ? 'blocked' : 'ready';
+    };
+    return { tmdb: await one('tmdb'), mal: await one('mal'), wikidata: await one('wikidata') };
+  }
+
+  // ── 찾기 ────────────────────────────────────────────────────────────
+
+  /**
+   * 켜진 공급자 모두에서 후보를 찾는다. 하나가 실패해도 나머지는 보여 준다(problems).
+   * MyAnimeList 는 한국어를 모르므로, 한국어 검색어면 다른 공급자가 준 원제와 Wikidata 의 MAL 번호로 찾는다.
+   */
+  async search(query: string, kinds: InfoKind[], lang: InfoLang): Promise<InfoSearchResult> {
+    const states = await this.states();
+    const problems: InfoProblem[] = [];
+    const attempt = async <T>(id: InfoProviderId, fn: () => Promise<T[]>): Promise<T[]> => {
+      if (states[id] !== 'ready') return [];
+      try {
+        return await fn();
+      } catch (err) {
+        problems.push(problemOf(id, err));
+        return [];
+      }
+    };
+
+    const [fromTmdb, fromWikidata] = await Promise.all([
+      attempt('tmdb', () => this.searchTmdb(query, kinds, lang)),
+      attempt('wikidata', () => this.call('wikidata', () => findItems(query, kinds, lang))),
+    ]);
+    const native = hasHangul(query) ? [...fromWikidata, ...fromTmdb.filter((c) => c.isAnimation)].find((c) => c.originalTitle && !hasHangul(c.originalTitle))?.originalTitle : query;
+    const fromMal = await attempt('mal', () => this.searchMal(native ?? null, fromWikidata, kinds, lang));
+
+    // 같은 작품이 TMDB·MAL 후보에 있으면 Wikidata 쪽은 뺀다
+    const seen = new Set([...fromTmdb, ...fromMal].map((c) => `${c.provider}:${c.externalId}`));
+    const rest = fromWikidata.filter((h) => !(h.tmdbId && seen.has(`tmdb:${h.tmdbId}`)) && !h.malIds.some((x) => seen.has(`mal:${x}`)));
+    return { candidates: [...fromTmdb, ...fromMal, ...rest.slice(0, MAX_PER_PROVIDER).map(plain)], problems };
+  }
+
+  /** 애니메이션이 먼저, 앞쪽 시리즈는 화수까지 */
+  private async searchTmdb(query: string, kinds: InfoKind[], lang: InfoLang): Promise<InfoCandidate[]> {
+    const found = (await Promise.all(kinds.map((kind) => this.call('tmdb', (key) => tmdb.search(key, query, kind, lang))))).flat();
+    const sorted = [...found.filter((c) => c.isAnimation), ...found.filter((c) => !c.isAnimation)].slice(0, MAX_PER_PROVIDER);
+    await Promise.all(
+      sorted
+        .filter((c) => c.kind === 'tv')
+        .slice(0, EXTRA_DETAILS)
+        .map(async (c) => {
+          try {
+            const d = await this.call('tmdb', (key) => tmdb.details(key, c.kind, c.externalId, lang));
+            c.seasons = d.seasons;
+            c.episodes = d.episodes;
+          } catch {
+            /* 화수는 없어도 고를 수 있음 */
+          }
+        }),
+    );
+    return sorted;
+  }
+
+  private async searchMal(query: string | null, hits: WikidataHit[], kinds: InfoKind[], lang: InfoLang): Promise<InfoCandidate[]> {
+    const found = query ? (await Promise.all(kinds.map((kind) => this.call('mal', (key) => mal.search(key, query, kind, lang))))).flat() : [];
+    const known = new Set(found.map((c) => c.externalId));
+    const missing = hits.flatMap((h) => h.malIds.map((id) => ({ id, kind: h.kind }))).filter((x) => !known.has(x.id));
+    const extra = await Promise.all(
+      missing.slice(0, EXTRA_DETAILS).map(async ({ id, kind }): Promise<InfoCandidate[]> => {
+        try {
+          const d = await this.call('mal', (key) => mal.details(key, kind, id, lang));
+          const { releaseDate, genres: _genres, ...rest } = d;
+          return [{ ...rest, provider: 'mal', kind, externalId: id, year: releaseDate ? Number(releaseDate.slice(0, 4)) : null, isAnimation: true }];
+        } catch {
+          return []; // Wikidata 의 번호가 낡았을 수 있음
+        }
+      }),
+    );
+    // Wikidata 가 아는 작품이 먼저 (한국어 제목으로 찾은 것), 한국어 제목을 보탠다
+    const korean = new Map(hits.flatMap((h) => h.malIds.map((id) => [id, hasHangul(h.title) ? h.title : null] as const)));
+    const all = [...extra.flat(), ...found].map((c) => ({ ...c, titleLocal: korean.get(c.externalId) ?? null }));
+    return [...all.filter((c) => korean.has(c.externalId)), ...all.filter((c) => !korean.has(c.externalId))].slice(0, MAX_PER_PROVIDER);
+  }
+
+  /** 후보의 작은 포스터 (메모리에만 잠깐 둠) */
+  async thumb(id: InfoProviderId, poster: string): Promise<{ data: Buffer; mime: string }> {
+    const provider = PROVIDERS[id];
+    if (!provider.isPoster(poster)) throw new MediaError(404, 'INFO_NOT_FOUND', '포스터가 없습니다.');
+    const cacheKey = `${id}:${poster}`;
+    let data = this.thumbs.get(cacheKey);
+    if (!data) {
+      data = await this.call(id, () => download(provider.name, provider.posterUrl(poster, 'small')));
+      if (this.thumbs.size >= THUMB_CACHE) this.thumbs.delete(this.thumbs.keys().next().value!);
+      this.thumbs.set(cacheKey, data);
+    }
+    const type = detectImageType(data);
+    if (!type) throw new MediaError(502, 'INFO_UNAVAILABLE', '포스터를 읽지 못했습니다.');
+    return { data, mime: type.mime };
+  }
+
+  /**
+   * 여러 작품을 한꺼번에 — 저장하지 않고 제안만 한다.
+   * 확실한 것(certain): 종류가 맞고, 애니메이션이고, 제목이 똑같은 후보가 한 공급자에 딱 하나. 나머지는 사용자가 직접 고른다.
+   */
+  async suggest(userId: string, workIds: string[], lang: InfoLang): Promise<InfoSuggestion[]> {
+    const states = await this.states();
+    const ready = ORDER.filter((id) => states[id] === 'ready');
+    if (ready.length === 0) throw new MediaError(503, 'INFO_UNAVAILABLE', '쓸 수 있는 공급자가 없습니다. 관리자가 키를 넣어야 합니다.');
+    const out: InfoSuggestion[] = [];
+    for (const workId of workIds) {
+      const w = (await this.db.query<Record<string, unknown>>('SELECT * FROM media_works WHERE id = $1 AND user_id = $2', [workId, userId]))[0];
+      if (!w) continue;
+      if (await infoRow(this.db, userId, workId)) out.push({ workId, result: 'linked', candidate: null });
+      else out.push({ workId, ...(await this.suggestOne(w, ready, lang)) });
+    }
+    return out;
+  }
+
+  private async suggestOne(w: Record<string, unknown>, ready: InfoProviderId[], lang: InfoLang): Promise<Omit<InfoSuggestion, 'workId'>> {
+    const titles = [w['title_ko'], w['title_ja'], w['title_en']].filter((x): x is string => typeof x === 'string' && x !== '');
+    const mine = new Set([...titles, ...(JSON.parse(String(w['aliases'] ?? '[]')) as string[])].map(normalizeSearch).filter((x) => x !== ''));
+    const kind: InfoKind = w['kind'] === 'movie' ? 'movie' : 'tv';
+    let any = false;
+    let answered = false;
+    let failure: unknown = null;
+    for (const id of ready) {
+      const queries = id === 'mal' ? titles.filter((x) => !hasHangul(x)) : titles;
+      try {
+        let found: InfoCandidate[] = [];
+        for (const q of queries) {
+          found = await this.call(id, (key) => PROVIDERS[id].search(key, q, kind, lang));
+          if (found.length > 0) break;
+        }
+        answered = true;
+        any ||= found.length > 0;
+        const same = found.filter((c) => c.isAnimation && [c.title, c.originalTitle].some((x) => x !== null && mine.has(normalizeSearch(x))));
+        if (same.length === 1) return { result: 'certain', candidate: plain(same[0]!) };
+        if (same.length > 1) return { result: 'ambiguous', candidate: null };
+      } catch (err) {
+        problemOf(id, err); // 알 수 없는 오류면 여기서 던짐
+        failure = err;
+      }
+    }
+    if (!answered && failure) throw failure;
+    return { result: any ? 'ambiguous' : 'none', candidate: null };
+  }
+
+  // ── 연결 ────────────────────────────────────────────────────────────
+
+  /** 고른 후보의 정보와 포스터를 받아 연결한다 (이미 있으면 바꿈). 포스터만 못 받았으면 정보는 저장한다. */
+  async link(userId: string, workId: string, target: InfoTarget): Promise<WorkInfo | null> {
+    const work = await this.db.query('SELECT id FROM media_works WHERE id = $1 AND user_id = $2', [workId, userId]);
+    return work.length > 0 ? this.fetchAndSave(userId, workId, target, false) : null;
+  }
+
+  /** 다시 받기 */
+  async refresh(userId: string, workId: string): Promise<WorkInfo | null> {
+    const row = await infoRow(this.db, userId, workId);
+    return row ? this.fetchAndSave(userId, workId, targetOf(row), true) : null;
+  }
+
+  /** 연결 끊기 — 받은 정보와 받은 포스터만 지운다 */
+  async unlink(userId: string, workId: string): Promise<boolean> {
+    const row = await infoRow(this.db, userId, workId);
+    if (!row) return false;
+    await this.db.query('DELETE FROM media_work_info WHERE id = $1', [String(row['id'])]);
+    await this.removeFile(row['poster_ref']);
+    return true;
+  }
+
+  private async removeFile(ref: unknown): Promise<void> {
+    if (typeof ref === 'string' && this.files?.isManagedRef(ref)) await this.files.remove(ref).catch(() => undefined);
+  }
+
+  private async fetchDetails(target: InfoTarget): Promise<InfoDetails> {
+    const d = await this.call(target.provider, (key) => PROVIDERS[target.provider].details(key, target.kind, target.externalId, target.lang));
+    if (target.provider !== 'mal' || (await this.states()).wikidata !== 'ready') return d;
+    // MyAnimeList 에는 한국어 제목이 없어 Wikidata 것을 따로 보탠다 (없어도 됨)
+    return { ...d, titleLocal: await this.call('wikidata', () => koreanTitleOfMal(target.externalId)).catch(() => null) };
+  }
+
+  /** 포스터를 받아 저장소에 넣고 ref 를 준다 */
+  private async savePoster(target: InfoTarget, poster: string): Promise<string | null> {
+    if (!this.files) return null;
+    const provider = PROVIDERS[target.provider];
+    const data = await this.call(target.provider, () => download(provider.name, provider.posterUrl(poster, 'large')));
+    const type = detectImageType(data);
+    if (!type) return null;
+    const name = `${target.provider}-${target.kind}-${target.externalId}.${type.ext}`;
+    return (await this.files.put('media', 'poster', { data, originalName: name, contentType: type.mime })).ref;
+  }
+
+  /** again: 다시 받기 — 받는 사이에 끊었거나 다른 것으로 바꿨으면 저장하지 않고, 포스터를 못 받으면 앞서 받은 것을 그대로 둔다 */
+  private async fetchAndSave(userId: string, workId: string, target: InfoTarget, again: boolean): Promise<WorkInfo | null> {
+    const d = await this.fetchDetails(target);
+    let posterRef: string | null = null;
+    if (d.poster) {
+      try {
+        posterRef = await this.savePoster(target, d.poster);
+      } catch (err) {
+        const downloadFailed = err instanceof MediaError || isIntegrationBlocked(err);
+        if (again || !downloadFailed) throw err;
+      }
+    }
+
+    let oldRef: unknown = null;
+    let saved = false;
+    try {
+      saved = await this.db.transaction(async (tx) => {
+        const work = await tx.query('SELECT id FROM media_works WHERE id = $1 AND user_id = $2', [workId, userId]);
+        const old = await infoRow(tx, userId, workId);
+        if (work.length === 0 || (again && !(old && sameTarget(targetOf(old), target)))) return false;
+        if (old) await tx.query('DELETE FROM media_work_info WHERE id = $1', [String(old['id'])]);
+        await tx.query(
+          `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, title_local, original_title, overview,
+             release_date, seasons, episodes, genres, poster_ref, fetched_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)`,
+          [
+            randomUUID(), userId, workId, target.provider, target.kind, target.externalId, target.lang, d.title, d.titleLocal, d.originalTitle, d.overview,
+            d.releaseDate, d.seasons, d.episodes, JSON.stringify(d.genres), posterRef, this.now().toISOString(),
+          ],
+        );
+        oldRef = old?.['poster_ref'] ?? null;
+        return true;
+      });
+    } finally {
+      if (!saved) await this.removeFile(posterRef); // 표에 못 적었으면 방금 쓴 파일을 남기지 않음
+    }
+    if (!saved) return null;
+    await this.removeFile(oldRef);
+    const row = await infoRow(this.db, userId, workId);
+    return row ? toInfo(row) : null;
+  }
+
+  // ── 보관 기간 (하루 한 번) ──────────────────────────────────────────────
+
+  /** 오래된 정보를 다시 받고, 보관 기한이 지났거나 공급자에서 없어진 것은 내용과 포스터를 지운다 */
+  async maintain(): Promise<{ refreshed: number; expired: number }> {
+    const before = (days: number) => new Date(this.now().getTime() - days * DAY).toISOString();
+    let refreshed = 0;
+    let expired = 0;
+    for (const id of ORDER) {
+      const { refreshDays, keepDays, dropWhenGone } = PROVIDERS[id];
+      if (refreshDays !== null) {
+        const due = await this.db.query<InfoRow>(
+          'SELECT * FROM media_work_info WHERE provider = $1 AND title IS NOT NULL AND fetched_at < $2 ORDER BY fetched_at LIMIT 200',
+          [id, before(refreshDays)],
+        );
+        for (const row of due) {
+          try {
+            if (await this.fetchAndSave(String(row['user_id']), String(row['work_id']), targetOf(row), true)) refreshed++;
+          } catch (err) {
+            // 이 작품만 없어졌으면 다음 것으로, 그 밖(멈춤·키·연결)은 내일 다시
+            if (!(err instanceof MediaError && err.code === 'INFO_NOT_FOUND')) break;
+            if (dropWhenGone) {
+              await this.clear(row);
+              expired++;
+            }
+          }
+        }
+      }
+      if (keepDays !== null) {
+        const old = await this.db.query<InfoRow>(
+          'SELECT id, poster_ref FROM media_work_info WHERE provider = $1 AND title IS NOT NULL AND fetched_at < $2',
+          [id, before(keepDays)],
+        );
+        for (const row of old) await this.clear(row);
+        expired += old.length;
+      }
+    }
+    return { refreshed, expired };
+  }
+
+  private async clear(row: InfoRow): Promise<void> {
+    await this.db.query(
+      `UPDATE media_work_info SET title = NULL, title_local = NULL, original_title = NULL, overview = NULL, release_date = NULL, seasons = NULL,
+         episodes = NULL, genres = '[]', poster_ref = NULL WHERE id = $1`,
+      [String(row['id'])],
+    );
+    await this.removeFile(row['poster_ref']);
+  }
+
+  /** 저장소 이동·백업이 쓰는 받은 포스터 목록 */
+  async listPosterRefs(): Promise<string[]> {
+    const rows = await this.db.query<{ poster_ref: string }>('SELECT poster_ref FROM media_work_info WHERE poster_ref IS NOT NULL');
+    return rows.map((r) => String(r.poster_ref));
+  }
+}
+
+function targetOf(row: InfoRow): InfoTarget {
+  return {
+    provider: String(row['provider']) as InfoProviderId,
+    kind: String(row['external_kind']) as InfoKind,
+    externalId: String(row['external_id']),
+    lang: String(row['lang']) as InfoLang,
+  };
+}
+
+const sameTarget = (a: InfoTarget, b: InfoTarget): boolean => a.provider === b.provider && a.kind === b.kind && a.externalId === b.externalId;
+
+/** Wikidata 후보에만 있는 칸을 뺀 모양 */
+function plain(c: InfoCandidate): InfoCandidate {
+  const { provider, kind, externalId, title, titleLocal, originalTitle, year, overview, isAnimation, poster, seasons, episodes } = c;
+  return { provider, kind, externalId, title, titleLocal, originalTitle, year, overview, isAnimation, poster, seasons, episodes };
+}

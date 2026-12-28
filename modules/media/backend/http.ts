@@ -1,8 +1,9 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { z } from 'zod';
 
+import { MediaError } from './errors.js';
 import { isStorageUnavailable } from './file-store.js';
-import { MediaError } from './service.js';
+import { isIntegrationBlocked } from './info/service.js';
 import { ID_PATTERN } from './validation.js';
 
 // ── 라우터 공통: 로그인 확인 · 입력 확인 · 오류 응답 ─────────────────────
@@ -58,6 +59,10 @@ export function parseBody<S extends z.ZodType>(schema: S, req: Request, res: Res
 function sendError(res: Response, err: unknown, what: string): void {
   if (err instanceof MediaError) {
     res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    return;
+  }
+  if (isIntegrationBlocked(err)) {
+    res.status(503).json({ success: false, code: err.code, error: err.message });
     return;
   }
   if (isStorageUnavailable(err)) {

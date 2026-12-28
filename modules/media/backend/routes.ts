@@ -4,6 +4,8 @@ import type { BookService } from './books.js';
 import { handle, idOf, makeAuth, notFound, parseBody, uid, type JwtManager } from './http.js';
 import { createImportRouter } from './import/routes.js';
 import type { ImportService } from './import/service.js';
+import { createInfoRouter } from './info/routes.js';
+import type { InfoService } from './info/service.js';
 import { POSTER_MAX_BYTES, type MediaService } from './service.js';
 import {
   categorySchema,
@@ -27,7 +29,7 @@ import {
   updateWorkSchema,
 } from './validation.js';
 
-export function createMediaRouter(service: MediaService, books: BookService, importer: ImportService, jwtManager: JwtManager): Router {
+export function createMediaRouter(service: MediaService, books: BookService, importer: ImportService, info: InfoService, jwtManager: JwtManager): Router {
   const router = Router();
   router.use(makeAuth(jwtManager));
   // 개인 기록 — 브라우저·서비스 워커 공용 캐시에 남기지 않는다
@@ -38,6 +40,9 @@ export function createMediaRouter(service: MediaService, books: BookService, imp
 
   // ── 가져오기 (./import) ──────────────────────────────────────────
   router.use('/import', createImportRouter(importer));
+
+  // ── 작품 정보 찾기·연결 (./info) ──────────────────────────────────
+  router.use(createInfoRouter(info));
 
   // ── 추천 분류 ───────────────────────────────────────────────────
   router.get('/categories', handle('분류', async (req, res) => {

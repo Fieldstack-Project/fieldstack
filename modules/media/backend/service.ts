@@ -22,7 +22,9 @@ import type {
   WorkKind,
 } from '../types/index.js';
 import { readBooks } from './book-rows.js';
+import { MediaError } from './errors.js';
 import { detectImageType, type FileStore } from './file-store.js';
+import { infoBriefs, infoRow, toInfo } from './info/rows.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
 
 // ── 미디어 기록 서비스 ──────────────────────────────────────────────
@@ -38,16 +40,7 @@ import { buildSearchKey, normalizeSearch } from './search.js';
 // 빠른 기록(다음 화·상태 바꾸기·다시 보기)은 전·후를 media_progress_log 에 남겨 되돌리기를 할 수 있다.
 // 되돌리기는 지금 상태가 그 기록 직후와 같을 때만 (그 뒤에 손으로 고쳤으면 409 — 고친 것을 덮어쓰지 않음).
 
-export class MediaError extends Error {
-  constructor(
-    public readonly status: number,
-    public readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'MediaError';
-  }
-}
+export { MediaError };
 
 /** '…(으)로' 대신 바른 조사 */
 const STATUS_TO: Record<WatchStatus, string> = {
@@ -124,7 +117,10 @@ function toRun(r: Row): WatchRun {
   };
 }
 
-function toWork(r: Row, categoryIds: string[]): MediaWork {
+/** infoPoster: 연결한 정보에서 받은 포스터 — 사용자가 올린 것이 있으면 그쪽이 먼저 */
+function toWork(r: Row, categoryIds: string[], infoPoster: string | null = null): MediaWork {
+  const own = str(r['poster_ref']);
+  const poster = own ?? infoPoster;
   return {
     id: String(r['id']),
     kind: String(r['kind']) as WorkKind,
@@ -134,7 +130,9 @@ function toWork(r: Row, categoryIds: string[]): MediaWork {
     aliases: jsonList(r['aliases']),
     tags: jsonList(r['tags']),
     memo: str(r['memo']),
-    hasPoster: r['poster_ref'] != null,
+    hasPoster: poster !== null,
+    posterSource: own ? 'own' : infoPoster ? 'info' : null,
+    posterVersion: poster ? poster.slice(-12) : null,
     sourceRef: str(r['source_ref']),
     categoryIds,
     createdAt: iso(r['created_at']),
@@ -529,12 +527,13 @@ export class MediaService {
 
   /** 작품을 지우면 항목·회차·후기·소장·링크도 함께 지운다(도서는 작품 없이 남김). 포스터 파일은 DB를 지운 뒤 지운다. */
   async deleteWork(userId: string, workId: string): Promise<boolean> {
-    const posterRef = await this.db.transaction(async (tx) => {
+    const refs = await this.db.transaction(async (tx) => {
       const row = await this.workRow(tx, userId, workId);
       if (!row) return undefined;
       const entryIds = (await tx.query<{ id: string }>('SELECT id FROM media_entries WHERE work_id = $1', [workId])).map((r) => String(r.id));
       await tx.query('UPDATE media_books SET work_id = NULL WHERE work_id = $1', [workId]);
-      for (const t of ['media_links', 'media_owned', 'media_reviews', 'media_work_categories']) {
+      const info = await infoRow(tx, userId, workId);
+      for (const t of ['media_work_info', 'media_links', 'media_owned', 'media_reviews', 'media_work_categories']) {
         await tx.query(`DELETE FROM ${t} WHERE work_id = $1`, [workId]);
       }
       for (const eid of entryIds) {
@@ -543,10 +542,10 @@ export class MediaService {
       }
       await tx.query('DELETE FROM media_entries WHERE work_id = $1', [workId]);
       await tx.query('DELETE FROM media_works WHERE id = $1 AND user_id = $2', [workId, userId]);
-      return str(row['poster_ref']);
+      return [str(row['poster_ref']), str(info?.['poster_ref'])];
     });
-    if (posterRef === undefined) return false;
-    if (posterRef && this.files?.isManagedRef(posterRef)) await this.files.remove(posterRef).catch(() => undefined);
+    if (refs === undefined) return false;
+    for (const ref of refs) if (ref && this.files?.isManagedRef(ref)) await this.files.remove(ref).catch(() => undefined);
     return true;
   }
 
@@ -563,7 +562,8 @@ export class MediaService {
       'SELECT * FROM media_links WHERE work_id = $1 AND user_id = $2 ORDER BY sort_order, created_at, id',
       [workId, userId],
     );
-    return { ...summary!, reviews: reviews.map(toReview), owned: owned.map(toOwned), links: links.map(toLink) };
+    const info = await infoRow(this.db, userId, workId);
+    return { ...summary!, info: info ? toInfo(info) : null, reviews: reviews.map(toReview), owned: owned.map(toOwned), links: links.map(toLink) };
   }
 
   /** 목록: 제목·별칭 검색(띄어쓰기·대소문자 무시), 상태(항목 하나라도), 종류, 분류, 태그 */
@@ -616,15 +616,19 @@ export class MediaService {
       p,
     );
     const books = await readBooks(this.db, userId, single ? { workId: single } : {});
+    const infos = await infoBriefs(this.db, userId);
     const count = (list: { work_id: string }[], id: string) => list.filter((r) => String(r.work_id) === id).length;
     return workRows.map((r) => {
       const id = String(r['id']);
+      const info = infos.get(id);
       return {
         ...toWork(
           r,
           cats.filter((c) => String(c.work_id) === id).map((c) => String(c.category_id)),
+          info?.posterRef ?? null,
         ),
         entries: entries.filter((e) => e.workId === id),
+        infoBrief: info ? { provider: info.provider, originalTitle: info.originalTitle, year: info.year } : null,
         reviewCount: count(reviewRows, id),
         ownedCount: ownedRows.filter((o) => String(o.work_id) === id && bool(o.owned)).length,
         books: books.filter((b) => b.workId === id),
@@ -1223,13 +1227,14 @@ export class MediaService {
 
   async getPoster(userId: string, workId: string): Promise<{ data: Buffer; mime: string } | null> {
     const row = await this.workRow(this.db, userId, workId);
-    const ref = row ? str(row['poster_ref']) : null;
+    const ref = row ? (str(row['poster_ref']) ?? str((await infoRow(this.db, userId, workId))?.['poster_ref'])) : null;
     if (!ref) return null;
     const { data } = await this.fileStore().read(ref);
     const type = detectImageType(data);
     return { data, mime: type?.mime ?? 'application/octet-stream' };
   }
 
+  /** 사용자가 올린 포스터만 지운다 (받은 포스터는 연결을 끊을 때) */
   async deletePoster(userId: string, workId: string): Promise<boolean> {
     const row = await this.workRow(this.db, userId, workId);
     if (!row) return false;
