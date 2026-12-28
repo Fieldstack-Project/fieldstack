@@ -1,7 +1,8 @@
 import type { InfoKind, InfoLang } from '../../types/info.js';
 import { badAnswer, count, date, records, requestJson, text, yearOf, type InfoProvider, type Json } from './provider.js';
+import { parseWatch, type FoundWatch } from './watch.js';
 
-// ── TMDB (https://developer.themoviedb.org) — 포스터·한국어 제목·기본 정보 ─────────
+// ── TMDB (https://developer.themoviedb.org) — 포스터·한국어 제목·기본 정보·볼 수 있는 곳 ────
 //
 // 약관(https://www.themoviedb.org/api-terms-of-use): 비상업용만 무료, 받은 정보를 6개월 넘게 보관하지 않음,
 // 로고와 출처 문구 표시(화면), AI·기계 학습에 쓰지 않음.
@@ -39,7 +40,7 @@ export const tmdb: InfoProvider = {
     id: 'tmdb',
     name: 'TMDB 작품 정보',
     description:
-      '미디어 기록의 포스터·한국어 제목·기본 정보. TMDB 계정의 무료 API 키(또는 읽기 액세스 토큰)를 넣으면 켜집니다. 비상업용만 무료이고, "정보 찾기"를 누를 때 작품 제목이 TMDB로 전송됩니다.',
+      '미디어 기록의 포스터·한국어 제목·기본 정보와 한국에서 볼 수 있는 곳(자료 제공 JustWatch). TMDB 계정의 무료 API 키(또는 읽기 액세스 토큰)를 넣으면 켜집니다. 비상업용만 무료이고, "정보 찾기"를 누를 때 작품 제목이 TMDB로 전송됩니다.',
     usedBy: '미디어 기록 — 정보 찾기, 받은 정보 갱신(5개월마다)',
     homepage: 'https://www.themoviedb.org/settings/api',
     keyMode: 'required',
@@ -92,3 +93,10 @@ export const tmdb: InfoProvider = {
   isPoster: (p) => POSTER.test(p),
   posterUrl: (p, size) => `https://image.tmdb.org/t/p/${size === 'small' ? 'w154' : 'w342'}/${p}`,
 };
+
+/** 한국에서 볼 수 있는 곳 (details 의 append_to_response 로 함께 받지 않고 문서에 있는 주소로) */
+export async function watchInKorea(key: string, kind: InfoKind, externalId: string): Promise<FoundWatch> {
+  return parseWatch(await get(key, `/${kind}/${externalId}/watch/providers`), poster);
+}
+
+export const serviceLogoUrl = (logoPath: string): string => `https://image.tmdb.org/t/p/w92/${logoPath}`;

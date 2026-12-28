@@ -29,8 +29,10 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-media-info-'));
 afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
 interface Candidate { provider: string; kind: string; externalId: string; title: string; titleLocal: string | null; originalTitle: string; year: number; episodes: number | null; poster: string | null; isAnimation: boolean }
-interface Info { provider: string; externalId: string; url: string; title: string | null; titleLocal: string | null; originalTitle: string | null; overview: string | null; releaseDate: string | null; seasons: number | null; episodes: number | null; genres: string[]; hasPoster: boolean; expired: boolean }
-interface Work { id: string; titleKo: string | null; titleJa: string | null; memo: string | null; hasPoster: boolean; posterSource: string | null; posterVersion: string | null; infoBrief: { provider: string; originalTitle: string | null; year: number | null } | null; info: Info | null; updatedAt: string }
+interface Service { id: number; name: string; logo: string | null }
+interface Watch { link: string | null; flatrate: Service[]; rent: Service[]; buy: Service[] }
+interface Info { provider: string; externalId: string; url: string; title: string | null; titleLocal: string | null; originalTitle: string | null; overview: string | null; releaseDate: string | null; seasons: number | null; episodes: number | null; genres: string[]; watch: Watch | null; hasPoster: boolean; expired: boolean }
+interface Work { id: string; titleKo: string | null; titleJa: string | null; memo: string | null; hasPoster: boolean; posterSource: string | null; posterVersion: string | null; infoBrief: { provider: string; originalTitle: string | null; year: number | null; streaming: Service[] } | null; info: Info | null; updatedAt: string }
 interface Search { candidates: Candidate[]; problems: { provider: string; code: string }[] }
 interface InfoServiceLike { maintain(): Promise<{ refreshed: number; expired: number }>; listPosterRefs(): Promise<string[]> }
 
@@ -75,6 +77,9 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
   const work = async (id: string) => (await call<Work>('GET', `/works/${id}`)).data;
   const create = async (body: Record<string, unknown>) => (await call<Work>('POST', '/works', { kind: 'series', ...body })).data;
   const posterRef = async (id: string) => (await db.query<{ poster_ref: string | null }>('SELECT poster_ref FROM media_work_info WHERE work_id = $1', [id]))[0]?.poster_ref ?? null;
+  const refsOf = async (kind: string) => (await db.query<{ ref: string }>('SELECT ref FROM storage_files WHERE kind = $1', [kind])).map((r) => r.ref);
+  /** '구독 이름들 / 대여 / 구매' */
+  const places = (i: Info | null) => (i?.watch ? [i.watch.flatrate, i.watch.rent, i.watch.buy].map((l) => l.map((s) => s.name).join(',')).join(' / ') : null);
   const at = (days: number) => new InfoService(db, storage, integrations, () => new Date(Date.now() + days * DAY));
 
   try {
@@ -132,11 +137,20 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     expect(w).toMatchObject({ titleKo: '가짜 별의 노래', titleJa: null, memo: '내가 적은 메모', hasPoster: true, posterSource: 'info', updatedAt: star.updatedAt });
     expect((await binary(`/works/${star.id}/poster`)).body.equals(FAKE_POSTER)).toBe(true);
     const listed = (await call<Work[]>('GET', '/works')).data.find((x) => x.id === star.id)!;
-    expect([listed.hasPoster, listed.posterVersion, listed.infoBrief]).toEqual([true, w.posterVersion, { provider: 'tmdb', originalTitle: 'ニセ星の歌', year: 2023 }]);
+    expect([listed.hasPoster, listed.posterVersion, listed.infoBrief]).toEqual([true, w.posterVersion, { provider: 'tmdb', originalTitle: 'ニセ星の歌', year: 2023, streaming: linked.data.watch!.flatrate }]);
     // 저장소: 포스터 종류로 들어가 이동·백업 대상이 된다
     const tmdbRef = (await posterRef(star.id))!;
     expect((await db.query<{ kind: string }>('SELECT kind FROM storage_files WHERE ref = $1', [tmdbRef]))[0]!.kind).toBe('poster');
     expect(await at(0).listPosterRefs()).toEqual([tmdbRef]);
+
+    // ── 볼 수 있는 곳: 한국 것만, 구독·대여·구매로 나눠 순서대로. 로고는 서버에 받아 둔 것 ──
+    expect(places(linked.data)).toBe('가짜플릭스,Fakeving /  / Fake Store');
+    expect(linked.data.watch!.link).toBe('https://www.themoviedb.org/tv/1001/watch?locale=KR');
+    expect([...linked.data.watch!.flatrate, ...linked.data.watch!.buy].every((s) => s.logo !== null)).toBe(true);
+    const logo = await binary('/info/logo/901');
+    expect([logo.status, logo.type, logo.body.equals(FAKE_POSTER)]).toEqual([200, 'image/png', true]);
+    for (const bad of ['905', '903', 'x', '0', '99999999999']) expect((await binary(`/info/logo/${bad}`)).status, bad).toBe(404);
+    expect(await refsOf('service-logo')).toHaveLength(3);
 
     // ── 내가 올린 포스터가 먼저, 지우면 다시 받은 것이 보임 ──
     const mine = Buffer.concat([FAKE_POSTER, Buffer.from('mine')]);
@@ -150,8 +164,9 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     const onMal = await call<Info>('PUT', `/works/${star.id}/info`, { provider: 'mal', kind: 'tv', externalId: '5001', lang: 'ko' });
     expect(onMal.data).toMatchObject({
       provider: 'mal', url: 'https://myanimelist.net/anime/5001', title: 'Song of Fake Stars Season 1', titleLocal: '가짜 별의 노래 (애니메이션 1기)',
-      originalTitle: 'ニセ星の歌 第1期', overview: null, episodes: 12, hasPoster: true,
+      originalTitle: 'ニセ星の歌 第1期', overview: null, episodes: 12, hasPoster: true, watch: null,
     });
+    expect((await call<Work[]>('GET', '/works')).data.find((x) => x.id === star.id)!.infoBrief!.streaming).toEqual([]);
     await expect(storage.read(tmdbRef)).rejects.toThrow();
     expect(await db.query('SELECT id FROM media_work_info')).toHaveLength(1);
 
@@ -161,9 +176,25 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     expect(await call('POST', `/works/${star.id}/info/refresh`)).toMatchObject({ status: 502, code: 'INFO_UNAVAILABLE' });
     expect(await posterRef(star.id)).toBe(malRef);
     const sea = await create({ kind: 'movie', titleKo: '가짜 바다의 여름' });
-    expect((await call<Info>('PUT', `/works/${sea.id}/info`, { provider: 'tmdb', kind: 'movie', externalId: '2001' })).data).toMatchObject({ title: '가짜 바다의 여름', hasPoster: false });
+    // 볼 수 있는 곳도 못 받으면 비워 두고(null), 로고를 못 받으면 이름만
+    fake.fail.push({ match: '/watch/providers', status: 500 });
+    expect((await call<Info>('PUT', `/works/${sea.id}/info`, { provider: 'tmdb', kind: 'movie', externalId: '2001' })).data).toMatchObject({ title: '가짜 바다의 여름', hasPoster: false, watch: null });
+    fake.fail.pop();
+    const nameOnly = (await call<Info>('PUT', `/works/${sea.id}/info`, { provider: 'tmdb', kind: 'movie', externalId: '2001' })).data;
+    expect(places(nameOnly)).toBe(' / Fake Play,Fake Store / Fake Store');
+    // Fake Store 로고는 앞 작품에서 받아 둔 것을 함께 쓴다
+    expect(nameOnly.watch!.rent.map((s) => s.logo !== null)).toEqual([false, true]);
+    // 다시 받기에서 볼 수 있는 곳만 실패하면 앞의 것을 그대로 (받은 때도 그대로)
+    fake.fail = [{ match: '/watch/providers', status: 429 }];
+    expect(await call('POST', `/works/${sea.id}/info/refresh`)).toMatchObject({ status: 503, code: 'INFO_RATE_LIMITED' });
+    expect((await work(sea.id)).info).toEqual(nameOnly);
     fake.fail = [];
-    expect((await call<Info>('POST', `/works/${sea.id}/info/refresh`)).data.hasPoster).toBe(true);
+    const whole = (await call<Info>('POST', `/works/${sea.id}/info/refresh`)).data;
+    expect([whole.hasPoster, whole.watch!.rent.every((s) => s.logo !== null)]).toEqual([true, true]);
+    // 한국에서 볼 수 있는 곳이 없는 작품: 받았지만 빈 목록
+    const nowhere = await create({ titleKo: '볼 곳 없는 가짜' });
+    expect(places((await call<Info>('PUT', `/works/${nowhere.id}/info`, { provider: 'tmdb', kind: 'tv', externalId: '1010' })).data)).toBe(' /  / ');
+    await call('DELETE', `/works/${nowhere.id}`);
 
     // ── 한꺼번에 찾기: 확실한 것만 제안, 저장하지 않음 ──
     const twice = await create({ titleKo: '두 번 만든 가짜' });
@@ -207,12 +238,16 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
 
     // ── 보관 기한: TMDB 는 멈춰서 다시 못 받으면 180일 뒤 지움, 5개월이 지나면 다시 받음 ──
     const seaRef = (await posterRef(sea.id))!;
+    const oldLogos = await refsOf('service-logo');
     expect(await at(170).maintain()).toEqual({ refreshed: 0, expired: 0 });
     for (const id of ['tmdb', 'mal', 'wikidata']) await integrations.update(id, { paused: false });
     expect(await at(20).maintain()).toEqual({ refreshed: 0, expired: 0 });
     expect(await at(40).maintain()).toEqual({ refreshed: 1, expired: 0 }); // MAL 만 (30일)
     expect(await at(160).maintain()).toEqual({ refreshed: 2, expired: 0 });
     expect(await posterRef(sea.id)).not.toBe(seaRef);
+    // 로고도 5개월이 지나면 다시 받고, 이제 쓰지 않는 가짜플릭스·Fakeving 은 지움
+    const newLogos = await refsOf('service-logo');
+    expect([newLogos.length, newLogos.some((r) => oldLogos.includes(r))]).toEqual([2, false]);
     await expect(storage.read(seaRef)).rejects.toThrow();
     // MAL 에서 없어지면 바로 지움 (연결한 번호는 남음), TMDB 는 기한까지 둠
     fake.titles = fake.titles.filter((t) => t.mal !== 5001 && t.tmdb !== 2001);
@@ -224,7 +259,21 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     expect(w.info).toMatchObject({ provider: 'mal', externalId: '5001', title: null, titleLocal: null, originalTitle: null, genres: [], hasPoster: false, expired: true });
     expect((await work(sea.id)).info!.expired).toBe(false);
     expect(await at(345).maintain()).toEqual({ refreshed: 0, expired: 1 });
-    expect((await work(sea.id)).info!.expired).toBe(true);
+    expect((await work(sea.id)).info).toMatchObject({ expired: true, watch: null });
+    expect(await refsOf('service-logo')).toEqual([]); // 쓰는 작품이 없어진 로고도 지움
+
+    // ── 이 기능 전에 연결한 작품(watch_kr 없음)은 다음 갱신 때 받음 ──
+    await call('PUT', `/works/${twice.id}/info`, { provider: 'tmdb', kind: 'tv', externalId: '1001' });
+    await db.query('UPDATE media_work_info SET watch_kr = NULL WHERE work_id = $1', [twice.id]);
+    expect((await work(twice.id)).info!.watch).toBeNull();
+    expect((await at(1).maintain()).refreshed).toBe(1);
+    expect(places((await work(twice.id)).info)).toBe('가짜플릭스,Fakeving /  / Fake Store');
+    // 연동을 멈춰 다시 못 받으면 로고도 6개월 뒤 지움 (이때 작품 정보도 함께)
+    await integrations.update('tmdb', { paused: true });
+    await at(190).maintain();
+    expect((await work(twice.id)).info).toMatchObject({ expired: true, watch: null });
+    expect(await refsOf('service-logo')).toEqual([]);
+    await integrations.update('tmdb', { paused: false });
 
     // ── 끊기·작품 지우기: 받은 포스터 파일도 지움 ──
     expect((await call('DELETE', `/works/${star.id}/info`)).status).toBe(200);

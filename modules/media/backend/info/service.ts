@@ -20,7 +20,8 @@ import { normalizeSearch } from '../search.js';
 import { mal } from './mal.js';
 import { download, type InfoDetails, type InfoProvider, type IntegrationDef } from './provider.js';
 import { infoRow, toInfo, type InfoRow } from './rows.js';
-import { tmdb } from './tmdb.js';
+import { serviceLogoUrl, tmdb, watchInKorea } from './tmdb.js';
+import { packWatch, WatchLogos, type FoundWatch } from './watch.js';
 import { findItems, koreanTitleOfMal, wikidata, type WikidataHit } from './wikidata.js';
 
 // ── 작품 정보 찾기·연결 ──────────────────────────────────────────────────
@@ -61,6 +62,11 @@ export function isIntegrationBlocked(err: unknown): err is Error & { code: strin
   return err instanceof Error && err.name === 'IntegrationBlockedError';
 }
 
+/** 밖에서 받다가 날 수 있는 오류 — 그 밖은 우리 쪽 잘못이라 그대로 던진다 */
+function isExpected(err: unknown): boolean {
+  return err instanceof MediaError || isIntegrationBlocked(err);
+}
+
 function problemOf(provider: InfoProviderId, err: unknown): InfoProblem {
   if (err instanceof MediaError || isIntegrationBlocked(err)) return { provider, code: err.code, error: err.message };
   throw err;
@@ -77,13 +83,25 @@ const hasHangul = (s: string): boolean => /[가-힣]/.test(s);
 
 export class InfoService {
   private readonly thumbs = new Map<string, Buffer>();
+  /** 볼 수 있는 곳의 서비스 로고 */
+  readonly logos: WatchLogos;
 
   constructor(
     private readonly db: DbProvider,
     private readonly files: FileStore | null,
     private readonly integrations: Integrations | null,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.logos = new WatchLogos(
+      db,
+      files,
+      (logoPath) => this.call('tmdb', () => download(tmdb.name, serviceLogoUrl(logoPath))),
+      // 로고는 없어도 되므로 저장소가 잠깐 끊긴 것도 넘어간다
+      (err) => isExpected(err) || (err instanceof Error && err.name === 'StorageUnavailableError'),
+      { refresh: tmdb.refreshDays ?? 0, keep: tmdb.keepDays ?? 0 },
+      now,
+    );
+  }
 
   private call<T>(id: InfoProviderId, fn: (key: string) => Promise<T>): Promise<T> {
     if (!this.integrations) throw new MediaError(503, 'INFO_UNAVAILABLE', '이 서버에서는 정보 찾기를 쓸 수 없습니다.');
@@ -282,16 +300,23 @@ export class InfoService {
     return (await this.files.put('media', 'poster', { data, originalName: name, contentType: type.mime })).ref;
   }
 
-  /** again: 다시 받기 — 받는 사이에 끊었거나 다른 것으로 바꿨으면 저장하지 않고, 포스터를 못 받으면 앞서 받은 것을 그대로 둔다 */
+  /** again: 다시 받기 — 받는 사이에 끊었거나 다른 것으로 바꿨으면 저장하지 않고, 포스터나 볼 수 있는 곳을 못 받으면 앞서 받은 것을 그대로 둔다 */
   private async fetchAndSave(userId: string, workId: string, target: InfoTarget, again: boolean): Promise<WorkInfo | null> {
     const d = await this.fetchDetails(target);
+    let watch: FoundWatch | null = null;
+    if (target.provider === 'tmdb') {
+      try {
+        watch = await this.call('tmdb', (key) => watchInKorea(key, target.kind, target.externalId));
+      } catch (err) {
+        if (again || !isExpected(err)) throw err;
+      }
+    }
     let posterRef: string | null = null;
     if (d.poster) {
       try {
         posterRef = await this.savePoster(target, d.poster);
       } catch (err) {
-        const downloadFailed = err instanceof MediaError || isIntegrationBlocked(err);
-        if (again || !downloadFailed) throw err;
+        if (again || !isExpected(err)) throw err;
       }
     }
 
@@ -305,11 +330,11 @@ export class InfoService {
         if (old) await tx.query('DELETE FROM media_work_info WHERE id = $1', [String(old['id'])]);
         await tx.query(
           `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, title_local, original_title, overview,
-             release_date, seasons, episodes, genres, poster_ref, fetched_at, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)`,
+             release_date, seasons, episodes, genres, poster_ref, watch_kr, fetched_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)`,
           [
             randomUUID(), userId, workId, target.provider, target.kind, target.externalId, target.lang, d.title, d.titleLocal, d.originalTitle, d.overview,
-            d.releaseDate, d.seasons, d.episodes, JSON.stringify(d.genres), posterRef, this.now().toISOString(),
+            d.releaseDate, d.seasons, d.episodes, JSON.stringify(d.genres), posterRef, watch && packWatch(watch), this.now().toISOString(),
           ],
         );
         oldRef = old?.['poster_ref'] ?? null;
@@ -320,8 +345,9 @@ export class InfoService {
     }
     if (!saved) return null;
     await this.removeFile(oldRef);
+    if (watch) await this.logos.ensure([...watch.flatrate, ...watch.rent, ...watch.buy]);
     const row = await infoRow(this.db, userId, workId);
-    return row ? toInfo(row) : null;
+    return row ? toInfo(this.db, row) : null;
   }
 
   // ── 보관 기간 (하루 한 번) ──────────────────────────────────────────────
@@ -335,7 +361,9 @@ export class InfoService {
       const { refreshDays, keepDays, dropWhenGone } = PROVIDERS[id];
       if (refreshDays !== null) {
         const due = await this.db.query<InfoRow>(
-          'SELECT * FROM media_work_info WHERE provider = $1 AND title IS NOT NULL AND fetched_at < $2 ORDER BY fetched_at LIMIT 200',
+          // 볼 수 있는 곳을 아직 못 받은 것(이 기능 전에 연결했거나 그때 실패)도 함께
+          `SELECT * FROM media_work_info WHERE provider = $1 AND title IS NOT NULL
+              AND (fetched_at < $2${id === 'tmdb' ? ' OR watch_kr IS NULL' : ''}) ORDER BY fetched_at LIMIT 200`,
           [id, before(refreshDays)],
         );
         for (const row of due) {
@@ -360,13 +388,14 @@ export class InfoService {
         expired += old.length;
       }
     }
+    await this.logos.maintain();
     return { refreshed, expired };
   }
 
   private async clear(row: InfoRow): Promise<void> {
     await this.db.query(
       `UPDATE media_work_info SET title = NULL, title_local = NULL, original_title = NULL, overview = NULL, release_date = NULL, seasons = NULL,
-         episodes = NULL, genres = '[]', poster_ref = NULL WHERE id = $1`,
+         episodes = NULL, genres = '[]', poster_ref = NULL, watch_kr = NULL WHERE id = $1`,
       [String(row['id'])],
     );
     await this.removeFile(row['poster_ref']);

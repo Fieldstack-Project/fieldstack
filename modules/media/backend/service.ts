@@ -563,7 +563,7 @@ export class MediaService {
       [workId, userId],
     );
     const info = await infoRow(this.db, userId, workId);
-    return { ...summary!, info: info ? toInfo(info) : null, reviews: reviews.map(toReview), owned: owned.map(toOwned), links: links.map(toLink) };
+    return { ...summary!, info: info ? await toInfo(this.db, info) : null, reviews: reviews.map(toReview), owned: owned.map(toOwned), links: links.map(toLink) };
   }
 
   /** 목록: 제목·별칭 검색(띄어쓰기·대소문자 무시), 상태(항목 하나라도), 종류, 분류, 태그 */
@@ -628,7 +628,7 @@ export class MediaService {
           info?.posterRef ?? null,
         ),
         entries: entries.filter((e) => e.workId === id),
-        infoBrief: info ? { provider: info.provider, originalTitle: info.originalTitle, year: info.year } : null,
+        infoBrief: info ? { provider: info.provider, originalTitle: info.originalTitle, year: info.year, streaming: info.streaming } : null,
         reviewCount: count(reviewRows, id),
         ownedCount: ownedRows.filter((o) => String(o.work_id) === id && bool(o.owned)).length,
         books: books.filter((b) => b.workId === id),

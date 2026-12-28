@@ -41,6 +41,14 @@ export function createInfoRouter(info: InfoService): Router {
     res.type(p.mime).send(p.data);
   }));
 
+  router.get('/info/logo/:id', handle('로고를 열지 못했습니다', async (req, res) => {
+    const id = z.coerce.number().int().positive().max(2_147_483_647).safeParse(req.params['id']);
+    if (!id.success) return notFound(res, '로고가 없습니다.');
+    const logo = await info.logos.read(id.data);
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.type(logo.mime).send(logo.data);
+  }));
+
   router.put('/works/:id/info', handle('작품 정보', async (req, res) => {
     const id = idOf(req);
     const body = parseBody(linkSchema, req, res);

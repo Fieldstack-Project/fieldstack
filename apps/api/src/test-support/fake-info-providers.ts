@@ -18,18 +18,23 @@ export interface FakeTitle {
   tmdb?: number;
   mal?: number;
   wikidata?: string;
+  /** 한국에서 볼 수 있는 곳 (FAKE_SERVICES 번호) — 없으면 KR 이 빠진 답 */
+  watch?: { flatrate?: number[]; rent?: number[]; buy?: number[] };
 }
 
 export const FAKE_TMDB_KEY = 'fake-tmdb-read-access-token';
 export const FAKE_MAL_KEY = 'fake-mal-client-id';
 
+/** 지어낸 서비스: 번호 → 이름. 번호가 작을수록 앞(display_priority) */
+export const FAKE_SERVICES: Record<number, string> = { 901: '가짜플릭스', 902: 'Fakeving', 903: '가짜웨이브', 904: 'Fake Play', 905: '가짜디즈', 906: 'Fake Store' };
+
 export const FAKE_TITLES: FakeTitle[] = [
-  { kind: 'tv', ko: '가짜 별의 노래', en: 'Song of Fake Stars', ja: 'ニセ星の歌', date: '2023-04-08', seasons: 2, episodes: 24, anime: true, poster: true, tmdb: 1001, wikidata: 'Q9001' },
+  { kind: 'tv', ko: '가짜 별의 노래', en: 'Song of Fake Stars', ja: 'ニセ星の歌', date: '2023-04-08', seasons: 2, episodes: 24, anime: true, poster: true, tmdb: 1001, wikidata: 'Q9001', watch: { flatrate: [902, 901], buy: [906] } },
   { kind: 'tv', ko: '가짜 별의 노래 (애니메이션 1기)', en: 'Song of Fake Stars Season 1', ja: 'ニセ星の歌 第1期', date: '2023-04-08', episodes: 12, anime: true, poster: true, mal: 5001, wikidata: 'Q9002' },
   { kind: 'tv', ko: '가짜 별의 노래', en: 'Fake Star Song (Drama)', ja: '가짜 별의 노래', date: '2019-02-01', seasons: 1, episodes: 16, anime: false, poster: true, tmdb: 1003 },
   { kind: 'tv', ko: '두 번 만든 가짜', en: 'Twice Made Fake', ja: '二度目のニセモノ', date: '1999-10-01', seasons: 1, episodes: 50, anime: true, poster: true, tmdb: 1010 },
   { kind: 'tv', ko: '두 번 만든 가짜', en: 'Twice Made Fake', ja: '二度目のニセモノ', date: '2021-10-01', seasons: 1, episodes: 12, anime: true, poster: true, tmdb: 1011 },
-  { kind: 'movie', ko: '가짜 바다의 여름', en: 'Summer of the Fake Sea', ja: 'ニセ海の夏', date: '2022-07-15', anime: true, poster: true, tmdb: 2001, mal: 5002, wikidata: 'Q9003' },
+  { kind: 'movie', ko: '가짜 바다의 여름', en: 'Summer of the Fake Sea', ja: 'ニセ海の夏', date: '2022-07-15', anime: true, poster: true, tmdb: 2001, mal: 5002, wikidata: 'Q9003', watch: { rent: [904, 906], buy: [906] } },
   { kind: 'tv', ko: '위키에만 있는 가짜', en: 'Fake Only In Wiki', ja: 'ウィキだけのニセモノ', date: '2010', episodes: 13, anime: true, poster: false, wikidata: 'Q9004' },
 ];
 
@@ -88,7 +93,7 @@ function tmdb(titles: FakeTitle[], url: URL, headers: Headers): Response {
       poster_path: t.poster ? `/fake${t.tmdb}.png` : null,
     };
   };
-  const [, , head, second] = url.pathname.split('/'); // '', '3', ...
+  const [, , head, second, third] = url.pathname.split('/'); // '', '3', ...
   if (head === 'authentication') return json({ success: true, status_code: 1 });
   if (head === 'search') {
     const q = url.searchParams.get('query') ?? '';
@@ -97,6 +102,13 @@ function tmdb(titles: FakeTitle[], url: URL, headers: Headers): Response {
   }
   const t = titles.find((x) => x.kind === head && String(x.tmdb) === second);
   if (!t) return json({ success: false, status_code: 34 }, 404);
+  if (third === 'watch') {
+    const service = (id: number) => ({ logo_path: `/service${id}.png`, provider_id: id, provider_name: FAKE_SERVICES[id], display_priority: id - 900 });
+    const kr = Object.fromEntries(Object.entries(t.watch ?? {}).map(([type, ids]) => [type, ids.map(service)]));
+    // 다른 나라와 광고·무료 구분도 실제처럼 섞여 온다
+    const us = { link: `https://www.themoviedb.org/${head}/${second}/watch?locale=US`, flatrate: [service(905)] };
+    return json({ id: t.tmdb, results: { US: us, ...(t.watch ? { KR: { link: `https://www.themoviedb.org/${head}/${second}/watch?locale=KR`, ads: [service(903)], ...kr } } : {}) } });
+  }
   return json({
     ...listed(t),
     genres: [{ id: 1, name: t.anime ? (lang === 'ko-KR' ? '애니메이션' : 'Animation') : 'Drama' }],

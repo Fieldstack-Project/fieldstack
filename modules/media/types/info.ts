@@ -40,6 +40,22 @@ export interface InfoSearchResult {
   problems: InfoProblem[];
 }
 
+/** 볼 수 있는 서비스 하나. logo: 로고 버전 (GET /info/logo/:id 로 봄), 받은 로고가 없으면 null */
+export interface WatchService {
+  id: number;
+  name: string;
+  logo: string | null;
+}
+
+/** 한국에서 볼 수 있는 곳 (TMDB, 자료 제공 JustWatch). flatrate: 구독 */
+export interface WatchInfo {
+  /** TMDB 의 볼 수 있는 곳 페이지 */
+  link: string | null;
+  flatrate: WatchService[];
+  rent: WatchService[];
+  buy: WatchService[];
+}
+
 /** 작품에 연결해 받아 둔 정보 — 사용자가 적은 값과 따로 */
 export interface WorkInfo {
   provider: InfoProviderId;
@@ -56,6 +72,8 @@ export interface WorkInfo {
   seasons: number | null;
   episodes: number | null;
   genres: string[];
+  /** TMDB 에 연결했을 때만. null 이면 아직 받지 않음 */
+  watch: WatchInfo | null;
   hasPoster: boolean;
   fetchedAt: string;
   /** 보관 기간이 지났거나 공급자에서 없어져 내용을 지움 */
@@ -67,6 +85,8 @@ export interface WorkInfoBrief {
   provider: InfoProviderId;
   originalTitle: string | null;
   year: number | null;
+  /** 한국에서 구독으로 볼 수 있는 서비스 */
+  streaming: WatchService[];
 }
 
 /** ready: 쓸 수 있음 · no_key: 관리자가 키를 넣어야 함 · blocked: 멈춤·한도·키를 못 읽음 · unavailable: 이 서버에 기능이 없음 */

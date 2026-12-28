@@ -67,6 +67,14 @@ export function createRouter(services: ModuleServices): Router {
     listRefs: async () => [...(await service.listPosterRefs()), ...(await info.listPosterRefs())],
   });
 
+  services.storage?.registerKind({
+    module: 'media',
+    kind: 'service-logo',
+    label: '볼 수 있는 곳 로고',
+    folder: 'service-logos',
+    listRefs: () => info.logos.listRefs(),
+  });
+
   const library: MediaLibraryApi = { findWorks: (userId, q) => service.findWorks(userId, q) };
   services.serviceRegistry?.register('media.library', library);
 
