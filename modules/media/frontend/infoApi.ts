@@ -3,6 +3,9 @@ import { t } from "./i18n";
 
 import type { InfoCandidate, InfoKind, InfoLang, InfoProviderId, InfoSearchResult, InfoStates, InfoSuggestion, WorkInfo } from "../types/info";
 
+import type { BookOriginCandidate } from "../types/index";
+import type { WorkSeries } from "../types/series";
+
 const BASE = "/api/media";
 
 /** 서버의 code 를 지금 언어의 문장으로 (모르는 code 면 서버 문장) */
@@ -32,6 +35,14 @@ export const infoApi = {
     send<WorkInfo>("PUT", `/works/${workId}/info`, { provider: c.provider, kind: c.kind, externalId: c.externalId, lang }),
   refresh: (workId: string) => send<WorkInfo>("POST", `/works/${workId}/info/refresh`),
   unlink: (workId: string) => send<void>("DELETE", `/works/${workId}/info`),
+  series: (workId: string) => send<WorkSeries>("GET", `/works/${workId}/series`),
+  fetchSeries: (workId: string) => send<WorkSeries>("POST", `/works/${workId}/series`),
+  async seriesPosterUrl(workId: string, itemId: string): Promise<string | null> {
+    const res = await apiFetch(`${BASE}/works/${workId}/series/${itemId}/poster`);
+    return res.ok ? URL.createObjectURL(await res.blob()) : null;
+  },
+  /** 이 애니의 원작 후보 (Wikidata) */
+  origins: (workId: string) => send<BookOriginCandidate[]>("GET", `/works/${workId}/origins`),
   watchRegions: () => send<{ regions: string[] }>("GET", "/info/watch-regions"),
   setWatchRegions: (regions: string[]) => send<{ regions: string[] }>("PUT", "/info/watch-regions", { regions }),
   /** 후보의 작은 포스터 (서버를 거쳐 받음) */

@@ -100,7 +100,20 @@
     "coverHint": "PNG, JPEG, GIF or WebP, up to 5 MB. Applied when you save.",
     "coverAlt": "Cover of {{title}}",
     "coverNew": "Newly chosen cover",
-    "coverUploadFailed": "Could not upload the cover."
+    "coverUploadFailed": "Could not upload the cover.",
+    "originalTitle": "Original title",
+    "author": "Story (author)",
+    "artist": "Art",
+    "creditOne": "By {{name}}",
+    "creditAuthor": "Story: {{name}}",
+    "creditArtist": "Art: {{name}}",
+    "originFind": "Find source (Wikidata)",
+    "originHint": "Only blank fields are filled. Add the cover and volumes yourself.",
+    "originNone": "Wikidata lists no source book for this anime.",
+    "originFill": "Fill in",
+    "originFilled": "Filled",
+    "originFillNamed": "Fill in from {{title}}",
+    "originUseTitle": "Use as title"
   },
   "untitled": "(untitled)",
   "entryNumbered": "{{type}} {{n}}",
@@ -497,7 +510,8 @@
       "INTEGRATION_PAUSED": "An admin has paused this integration.",
       "INTEGRATION_LIMIT": "The request limit has been used up.",
       "INTEGRATION_KEY_MISSING": "There is no key. An admin needs to add one.",
-      "INTEGRATION_KEY_UNREADABLE": "The saved key can't be read. An admin needs to enter it again."
+      "INTEGRATION_KEY_UNREADABLE": "The saved key can't be read. An admin needs to enter it again.",
+      "INFO_NOT_LINKED": "Link title info to this anime first."
     }
   },
   "watch": {
@@ -545,5 +559,29 @@
     "added_old": "Oldest added",
     "year": "Newest release",
     "year_old": "Oldest release"
+  },
+  "series": {
+    "title": "In this series",
+    "fetching": "Looking for seasons, sequels and movies…",
+    "none": "No other seasons, sequels or movies were found.",
+    "current": "This title",
+    "mine": "Open my record",
+    "type": {
+      "season": "Season",
+      "tv": "TV",
+      "movie": "Movie",
+      "ova": "OVA",
+      "ona": "ONA",
+      "special": "Special"
+    },
+    "relation": {
+      "prequel": "Prequel",
+      "sequel": "Sequel",
+      "parent": "Main story",
+      "side_story": "Side story",
+      "spin_off": "Spin-off",
+      "summary": "Recap",
+      "alternative": "Alternative"
+    }
   }
 }

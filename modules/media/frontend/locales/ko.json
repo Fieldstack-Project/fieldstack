@@ -100,7 +100,20 @@
     "coverHint": "PNG·JPEG·GIF·WebP, 5MB까지. \"저장\"을 누르면 반영됩니다.",
     "coverAlt": "{{title}} 표지",
     "coverNew": "새로 고른 표지",
-    "coverUploadFailed": "표지를 올리지 못했습니다."
+    "coverUploadFailed": "표지를 올리지 못했습니다.",
+    "originalTitle": "원제",
+    "author": "글 (작가)",
+    "artist": "그림",
+    "creditOne": "작가 {{name}}",
+    "creditAuthor": "글 {{name}}",
+    "creditArtist": "그림 {{name}}",
+    "originFind": "원작 찾기 (Wikidata)",
+    "originHint": "고르면 빈 칸만 채웁니다. 표지와 권수는 직접 넣습니다.",
+    "originNone": "Wikidata에 이 애니의 원작이 적혀 있지 않습니다.",
+    "originFill": "채우기",
+    "originFilled": "채움",
+    "originFillNamed": "{{title}}(으)로 채우기",
+    "originUseTitle": "제목으로 쓰기"
   },
   "untitled": "(제목 없음)",
   "entryNumbered": "{{type}} {{n}}",
@@ -497,7 +510,8 @@
       "INTEGRATION_PAUSED": "관리자가 멈춰 둔 연동입니다.",
       "INTEGRATION_LIMIT": "정해 둔 요청 한도를 다 썼습니다.",
       "INTEGRATION_KEY_MISSING": "키가 없습니다. 관리자가 키를 넣어야 합니다.",
-      "INTEGRATION_KEY_UNREADABLE": "저장한 키를 읽지 못했습니다. 관리자가 키를 다시 넣어야 합니다."
+      "INTEGRATION_KEY_UNREADABLE": "저장한 키를 읽지 못했습니다. 관리자가 키를 다시 넣어야 합니다.",
+      "INFO_NOT_LINKED": "먼저 이 애니에 작품 정보를 연결하세요."
     }
   },
   "watch": {
@@ -545,5 +559,29 @@
     "added_old": "오래전 추가순",
     "year": "새 작품순 (연도)",
     "year_old": "옛 작품순 (연도)"
+  },
+  "series": {
+    "title": "시리즈 구성",
+    "fetching": "시즌·속편·극장판을 찾는 중입니다…",
+    "none": "이어지는 시즌·속편·극장판을 찾지 못했습니다.",
+    "current": "이 작품",
+    "mine": "내 기록 보기",
+    "type": {
+      "season": "시즌",
+      "tv": "TV",
+      "movie": "극장판",
+      "ova": "OVA",
+      "ona": "ONA",
+      "special": "스페셜"
+    },
+    "relation": {
+      "prequel": "전편",
+      "sequel": "속편",
+      "parent": "본편",
+      "side_story": "외전",
+      "spin_off": "스핀오프",
+      "summary": "총집편",
+      "alternative": "다른 버전"
+    }
   }
 }

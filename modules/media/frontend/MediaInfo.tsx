@@ -20,7 +20,7 @@ import type { InfoCandidate, InfoKind, InfoLang, InfoProviderId, InfoSearchResul
 // 받은 정보는 사용자가 적은 값과 따로 보여 주고, 연결은 언제나 사용자가 누를 때만 한다.
 
 /** 서비스 이름 — 번역하지 않음 */
-const PROVIDER_NAME: Record<InfoProviderId, string> = { tmdb: "TMDB", mal: "MyAnimeList", wikidata: "Wikidata" };
+export const PROVIDER_NAME: Record<InfoProviderId, string> = { tmdb: "TMDB", mal: "MyAnimeList", wikidata: "Wikidata" };
 /** TMDB 약관이 정한 문구 — 바꾸거나 번역하지 않음 */
 const TMDB_NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 

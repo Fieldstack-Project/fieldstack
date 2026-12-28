@@ -31,6 +31,7 @@ import { BookSection } from "./MediaBooks";
 import { EntryFormModal, LinkFormModal, OwnedFormModal, RunFormModal } from "./MediaForms";
 import { InfoSection } from "./MediaInfo";
 import { UndoBar, WorkFormModal, WorkPoster, type UndoState } from "./MediaParts";
+import { SeriesSection } from "./MediaSeries";
 import { WatchSection } from "./MediaWatch";
 
 type RunEdit = { entry: MediaEntry; run: WatchRun | null };
@@ -266,10 +267,12 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
         </section>
 
         <div>
-            <WatchSection work={work} onChanged={load} />
-            <InfoSection work={work} title={title} onChanged={load} />
+          <WatchSection work={work} onChanged={load} />
+          <InfoSection work={work} title={title} onChanged={load} />
         </div>
       </div>
+
+      <SeriesSection work={work} />
 
       <div className="media-cols">
         {/* ── 후기 ── */}

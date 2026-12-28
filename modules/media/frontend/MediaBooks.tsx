@@ -17,10 +17,11 @@ import {
 } from "./api";
 import { t } from "./i18n";
 import { FormModal, parseCount } from "./MediaForms";
+import { infoApi } from "./infoApi";
 import { BlobImg } from "./MediaParts";
 import { BOOK_SORT_KEY, SortSelect, loadSort, saveSort } from "./MediaSort";
 
-import { BOOK_SORTS, type BookSort } from "../types/index";
+import { BOOK_SORTS, type BookOriginCandidate, type BookSort } from "../types/index";
 
 // ── 도서: 애니의 원작·관련 도서와 보유 권수 ────────────────────────────
 // 작품 상세의 한 부분(BookSection)과, 애니 없는 도서까지 모두 보는 목록(#media/books).
@@ -94,6 +95,12 @@ function CoverField({ book, change, onChange }: { book: MediaBook | null; change
   );
 }
 
+/** '글 ○○ · 그림 △△' (한 사람이면 '작가 ○○') */
+function creditLine({ author, artist }: Pick<MediaBook, "author" | "artist">): string {
+  if (author && (!artist || artist === author)) return t("book.creditOne", { name: author });
+  return [author && t("book.creditAuthor", { name: author }), artist && t("book.creditArtist", { name: artist })].filter(Boolean).join(" · ");
+}
+
 function BookRow({ book, workTitle, onEdit }: { book: MediaBook; workTitle?: string | null; onEdit: () => void }) {
   const split = [
     book.ownedPaper !== null ? t("book.paper", { n: book.ownedPaper }) : null,
@@ -113,6 +120,13 @@ function BookRow({ book, workTitle, onEdit }: { book: MediaBook; workTitle?: str
             </>
           )}
         </span>
+        {book.originalTitle && <span className="media-row-sub">{book.originalTitle}</span>}
+        {(book.author || book.artist) && <span className="media-row-sub">{creditLine(book)}</span>}
+        {book.originId && (
+          <a className="media-row-sub media-book-origin" href={`https://www.wikidata.org/wiki/${book.originId}`} target="_blank" rel="noopener noreferrer">
+            Wikidata ↗
+          </a>
+        )}
         {book.memo && <p className="media-book-memo">{book.memo}</p>}
       </div>
       <div className="media-book-side">
@@ -246,6 +260,70 @@ export function MediaBooks() {
   );
 }
 
+/** 붙은 애니의 "원작"을 Wikidata 에서 찾아 고르기 — 고르면 빈 칸만 채우고, 저장은 사용자가 */
+function OriginFinder({ workId, title, onFill, onTitle }: { workId: string; title: string; onFill: (c: BookOriginCandidate) => void; onTitle: (title: string) => void }) {
+  const [list, setList] = useState<BookOriginCandidate[] | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!workId) return null;
+
+  const find = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setList(await infoApi.origins(workId));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="media-origin">
+      <div className="media-origin-head">
+        <Button size="sm" loading={busy} onClick={() => void find()}>{t("book.originFind")}</Button>
+        <span className="media-row-sub">{t("book.originHint")}</span>
+      </div>
+      {error && <Alert variant="warning">{error}</Alert>}
+      {list?.length === 0 && <p className="media-hint">{t("book.originNone")}</p>}
+      {list && list.length > 0 && (
+        <ul className="media-rows">
+          {list.map((c) => {
+            const name = c.titleKo ?? c.originalTitle ?? c.originId;
+            const credit = creditLine({ author: c.authors.join(", ") || null, artist: c.artists.join(", ") || null });
+            return (
+              <li key={c.originId} className="media-row">
+                <span className="media-row-main">
+                  {name}
+                  <span className="media-origin-sub">
+                    {[c.originalTitle !== name ? c.originalTitle : null, c.bookType && BOOK_TYPE_LABEL[c.bookType], c.year, credit].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                {picked === c.originId && c.titleKo && c.titleKo !== title.trim() && (
+                  <button type="button" className="media-link-btn" onClick={() => onTitle(c.titleKo!)}>{t("book.originUseTitle")}</button>
+                )}
+                <Button
+                  size="sm"
+                  aria-label={t("book.originFillNamed", { title: name })}
+                  disabled={picked === c.originId}
+                  onClick={() => {
+                    setPicked(c.originId);
+                    onFill(c);
+                  }}
+                >
+                  {picked === c.originId ? t("book.originFilled") : t("book.originFill")}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function BookFormModal({
   open,
   book,
@@ -272,6 +350,10 @@ function BookFormModal({
   const [owned, setOwned] = useState("");
   const [paper, setPaper] = useState("");
   const [ebook, setEbook] = useState("");
+  const [originalTitle, setOriginalTitle] = useState("");
+  const [author, setAuthor] = useState("");
+  const [artist, setArtist] = useState("");
+  const [originId, setOriginId] = useState<string | null>(null);
   const [memo, setMemo] = useState("");
   const [cover, setCover] = useState<CoverChange>(undefined);
   /** 도서는 저장됐는데 표지만 못 바꿨을 때 — 다시 눌러도 도서를 또 만들지 않고, 닫으면 목록을 새로 읽게 */
@@ -293,6 +375,10 @@ function BookFormModal({
     setOwned(has ? n(book?.ownedVolumes) : "");
     setPaper(has ? n(book?.ownedPaper) : "");
     setEbook(has ? n(book?.ownedEbook) : "");
+    setOriginalTitle(book?.originalTitle ?? "");
+    setAuthor(book?.author ?? "");
+    setArtist(book?.artist ?? "");
+    setOriginId(book?.originId ?? null);
     setMemo(book?.memo ?? "");
     setCover(undefined);
     setStored(null);
@@ -314,6 +400,10 @@ function BookFormModal({
       ownedVolumes,
       ownedPaper,
       ownedEbook,
+      originalTitle,
+      author,
+      artist,
+      originId,
       memo,
       // 연결을 바꿀 수 있는 곳에서만 보낸다
       ...(works || !book ? { workId: workId || null } : {}),
@@ -331,6 +421,15 @@ function BookFormModal({
     }
   };
 
+  /** 고른 원작으로 빈 칸만 채운다 — 이미 적은 것은 그대로 */
+  const fill = (c: BookOriginCandidate) => {
+    if (!originalTitle.trim()) setOriginalTitle(c.originalTitle ?? "");
+    if (!author.trim()) setAuthor(c.authors.join(", "));
+    if (!artist.trim()) setArtist(c.artists.join(", "));
+    if (!bookType && c.bookType) setBookType(c.bookType);
+    setOriginId(c.originId);
+  };
+
   const remove = async () => {
     if (!book || !window.confirm(t("book.confirmDelete", { title: book.title }))) return;
     try {
@@ -346,6 +445,18 @@ function BookFormModal({
       <FormField label={t("book.name")} htmlFor="mb-title">
         <Input id="mb-title" value={title} onChange={(e) => setTitle(e.target.value)} />
       </FormField>
+      <OriginFinder key={`${open}:${workId}`} workId={workId} title={title} onFill={fill} onTitle={setTitle} />
+      <FormField label={t("book.originalTitle")} htmlFor="mb-original-title">
+        <Input id="mb-original-title" value={originalTitle} onChange={(e) => setOriginalTitle(e.target.value)} />
+      </FormField>
+      <div className="media-row2">
+        <FormField label={t("book.author")} htmlFor="mb-author">
+          <Input id="mb-author" value={author} onChange={(e) => setAuthor(e.target.value)} />
+        </FormField>
+        <FormField label={t("book.artist")} htmlFor="mb-artist">
+          <Input id="mb-artist" value={artist} onChange={(e) => setArtist(e.target.value)} />
+        </FormField>
+      </div>
       <CoverField book={book} change={cover} onChange={setCover} />
       {works && (
         <FormField label={t("book.work")} htmlFor="mb-work">
