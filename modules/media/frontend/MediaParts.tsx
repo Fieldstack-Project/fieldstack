@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Alert, Button, Checkbox, FormField, Input, Modal, Select, Textarea } from "@fieldstack/controls";
 
@@ -6,10 +6,12 @@ import {
   ENTRY_TYPE_LABEL,
   KIND_LABEL,
   STATUS_LABEL,
+  mainTitle,
   mediaApi,
   type EntryType,
   type MediaCategory,
   type MediaWorkDetail,
+  type MediaWorkSummary,
   type WatchStatus,
   type WorkKind,
 } from "./api";
@@ -17,13 +19,28 @@ import { t } from "./i18n";
 
 // ── 포스터 (로그인 토큰이 필요해 받아서 blob 주소로) ────────────────────
 
-export function PosterImg({ workId, version, title, className = "" }: { workId: string; version: string; title: string; className?: string }) {
+/** load 가 준 blob 주소의 그림. load 가 없거나 받지 못하면 empty 를 넣은 빈 자리. version 이 바뀌면 다시 받는다 */
+export function BlobImg({ load, version, alt, empty, className = "" }: { load: (() => Promise<string | null>) | null; version: string; alt: string; empty: string; className?: string }) {
   const [url, setUrl] = useState<string | null>(null);
+  // 화면에 가까워질 때만 받는다 (작품이 많은 목록에서 포스터를 한꺼번에 받지 않게)
+  const [near, setNear] = useState(false);
+  const holder = useRef<HTMLDivElement>(null);
+  const loadRef = useRef(load);
+  loadRef.current = load;
   useEffect(() => {
+    const el = holder.current;
+    if (near || !el) return;
+    const seen = new IntersectionObserver((list) => list.some((x) => x.isIntersecting) && setNear(true), { rootMargin: "300px" });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [near]);
+  useEffect(() => {
+    setUrl(null);
+    if (!near || !loadRef.current) return;
     let alive = true;
     let made: string | null = null;
-    mediaApi
-      .posterUrl(workId)
+    loadRef
+      .current()
       .then((u) => {
         made = u;
         if (alive) setUrl(u);
@@ -34,9 +51,22 @@ export function PosterImg({ workId, version, title, className = "" }: { workId: 
       alive = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [workId, version]);
-  if (!url) return <div className={`media-poster media-poster-empty ${className}`} aria-hidden="true">🎬</div>;
-  return <img className={`media-poster ${className}`} src={url} alt={t("posterAlt", { title })} />;
+  }, [version, near]);
+  if (!url) return <div ref={holder} className={`media-poster media-poster-empty ${className}`} aria-hidden="true">{empty}</div>;
+  return <img className={`media-poster ${className}`} src={url} alt={alt} />;
+}
+
+/** 작품의 포스터 — 없으면 종류 그림이 있는 빈 자리 */
+export function WorkPoster({ work, className = "" }: { work: MediaWorkSummary; className?: string }) {
+  return (
+    <BlobImg
+      load={work.hasPoster ? () => mediaApi.posterUrl(work.id) : null}
+      version={`${work.id}:${work.posterVersion ?? ""}`}
+      alt={t("posterAlt", { title: mainTitle(work) })}
+      empty={work.kind === "movie" ? "🎞" : "📺"}
+      className={className}
+    />
+  );
 }
 
 // ── 되돌리기 띠 (빠른 기록 뒤 몇 초 동안) ──────────────────────────────

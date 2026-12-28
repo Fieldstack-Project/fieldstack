@@ -1,0 +1,40 @@
+import { apiFetch } from "../../../apps/web/src/lib/apiFetch";
+import { t } from "./i18n";
+
+import type { InfoCandidate, InfoKind, InfoLang, InfoProviderId, InfoSearchResult, InfoStates, InfoSuggestion, WorkInfo } from "../types/info";
+
+const BASE = "/api/media";
+
+/** 서버의 code 를 지금 언어의 문장으로 (모르는 code 면 서버 문장) */
+export function infoErrorText(code: string | undefined, fallback: string): string {
+  return code ? t(`info.error.${code}`, { defaultValue: fallback }) : fallback;
+}
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await apiFetch(BASE + path, {
+    method,
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const json = (await res.json().catch(() => ({ success: false }))) as { success: boolean; data?: T; code?: string; error?: string };
+  if (!res.ok || !json.success) throw new Error(infoErrorText(json.code, json.error ?? t("requestFailed", { status: res.status })));
+  return json.data as T;
+}
+
+/** 연결할 후보 */
+export type InfoPick = Pick<InfoCandidate, "provider" | "kind" | "externalId">;
+
+export const infoApi = {
+  states: () => send<InfoStates>("GET", "/info/status"),
+  search: (query: string, kind: InfoKind, lang: InfoLang) => send<InfoSearchResult>("POST", "/info/search", { query, kinds: [kind], lang }),
+  suggest: (workIds: string[], lang: InfoLang) => send<InfoSuggestion[]>("POST", "/info/suggest", { workIds, lang }),
+  link: (workId: string, c: InfoPick, lang: InfoLang) =>
+    send<WorkInfo>("PUT", `/works/${workId}/info`, { provider: c.provider, kind: c.kind, externalId: c.externalId, lang }),
+  refresh: (workId: string) => send<WorkInfo>("POST", `/works/${workId}/info/refresh`),
+  unlink: (workId: string) => send<void>("DELETE", `/works/${workId}/info`),
+  /** 후보의 작은 포스터 (서버를 거쳐 받음) */
+  async thumbUrl(provider: InfoProviderId, poster: string): Promise<string | null> {
+    const res = await apiFetch(`${BASE}/info/thumb?${new URLSearchParams({ provider, poster })}`);
+    return res.ok ? URL.createObjectURL(await res.blob()) : null;
+  },
+};

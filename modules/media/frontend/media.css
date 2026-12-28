@@ -87,6 +87,56 @@
 .media-card-poster { width: 52px; height: 74px; }
 .media-poster-lg { width: 120px; height: 170px; font-size: 2.4rem; }
 
+/* ── 카드 보기 ── 칸 수는 화면이 아니라 목록 자리의 너비로 정한다(사이드바를 접어도 맞게) */
+.media-view-switch { margin-left: auto; align-self: center; }
+.media-view-switch button { padding: 0.3rem 0.8rem; min-height: 32px; font-size: 0.82rem; }
+.media-tiles-wrap { container-type: inline-size; }
+.media-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.media-tiles > li { min-width: 0; }
+.media-tile {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  color: var(--text);
+  text-decoration: none;
+}
+.media-tile:hover { background: var(--bg-hover); }
+.media-tile-poster { width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 0; font-size: 2rem; }
+.media-tile-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; padding: 0.6rem; }
+.media-tile-name {
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.media-tile-original { font-size: 0.75rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-tile-badges { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.media-tile-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.78rem; }
+.media-tile-entries li { display: flex; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.media-tile-entry { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.media-tile-status { flex: none; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.media-tile-status.st-watching { color: var(--primary); }
+.media-tile-status.st-completed { color: var(--ok); }
+.media-tile-status.st-on_hold { color: var(--warn); }
+.media-tile-status.st-waiting_sequel { color: var(--accent); }
+.media-tile-more { color: var(--text-faint); }
+.media-tile-books { display: flex; flex-direction: column; margin-top: auto; font-size: 0.78rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@container (min-width: 560px) {
+  .media-tile { flex-direction: row; }
+  .media-tile-poster { width: 112px; min-height: 168px; aspect-ratio: auto; align-self: stretch; }
+}
+@container (min-width: 800px) {
+  .media-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 .media-badge {
   display: inline-block;
   font-size: 0.7rem;
@@ -314,6 +364,35 @@ a.media-row-main { color: var(--primary); }
 .media-import-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; max-width: 100%; min-width: 0; }
 .media-import-target .media-hint { margin: 0; overflow-wrap: anywhere; }
 .media-import-target select { max-width: 100%; }
+
+/* ── 작품 정보 찾기 ── */
+.media-info-box { display: flex; flex-direction: column; gap: 0.6rem; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 0.75rem; min-width: 0; }
+.media-info-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
+.media-info-foot a { color: var(--primary); }
+.media-info-credits { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.75rem; font-size: 0.72rem; color: var(--text-faint); overflow-wrap: anywhere; }
+.media-info-box .media-info-credits { margin-top: 0; }
+.media-info-tmdb { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.media-info-tmdb img { height: 9px; width: auto; }
+.media-info-states ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.media-info-states li { font-size: 0.75rem; border: 1px solid var(--border); border-radius: 999px; padding: 0.1rem 0.55rem; color: var(--text-muted); }
+.media-info-states li.on { border-color: var(--ok); color: var(--ok); }
+.media-info-search { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.media-info-search input { flex: 1 1 14rem; min-width: 0; width: auto; }
+.media-info-search .media-seg { align-self: center; }
+.media-info-cands { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.media-info-cand { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
+.media-info-cands .media-info-cand { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 0.5rem; }
+.media-info-cand .fs-btn { flex: none; }
+.media-info-thumb { width: 56px; height: 84px; }
+.media-info-cand-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+.media-info-cand-name { font-weight: 600; font-size: 0.9rem; color: var(--text); overflow-wrap: anywhere; }
+.media-info-bulk-start { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.75rem 0; }
+.media-info-progress { flex: 1 1 8rem; }
+.media-info-item { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.media-info-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; }
+.media-info-item-head > :first-child { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.media-info-ok { color: var(--ok); }
+.media-info-failed { margin: 0; font-size: 0.8rem; color: var(--err); }
 
 /* ── 휴대폰 폭 ── */
 @media (max-width: 640px) {

@@ -87,6 +87,12 @@ export function mainTitle(w: { titleKo: string | null; titleJa: string | null; t
   return w.titleKo ?? w.titleJa ?? w.titleEn ?? t("untitled");
 }
 
+/** 대표 제목 밑의 원제와 연도 — 사용자가 적은 일본어 제목이 먼저, 없으면 받은 정보의 원제 */
+export function originalLine(w: MediaWorkSummary): string {
+  const original = w.titleJa ?? w.infoBrief?.originalTitle ?? null;
+  return [original !== mainTitle(w) ? original : null, w.infoBrief?.year].filter(Boolean).join(" · ");
+}
+
 /** 항목 이름 (예: '2기', 'OVA · 후회 없는 선택') */
 export function entryName(e: { label: string | null; title: string | null; entryType: EntryType; seqNumber: number | null }): string {
   const base = e.label ?? (e.seqNumber != null ? t("entryNumbered", { type: ENTRY_TYPE_LABEL[e.entryType], n: e.seqNumber }) : ENTRY_TYPE_LABEL[e.entryType]);

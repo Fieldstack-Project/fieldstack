@@ -14,6 +14,7 @@ import {
   entryName,
   mainTitle,
   mediaApi,
+  originalLine,
   progressText,
   type MediaCategory,
   type MediaEntry,
@@ -23,9 +24,11 @@ import {
 } from "./api";
 import { t } from "./i18n";
 import { MediaBooks } from "./MediaBooks";
+import { MediaCards, loadViewMode, saveViewMode, type MediaViewMode } from "./MediaCards";
 import { MediaDetail } from "./MediaDetail";
 import { MediaImport } from "./MediaImport";
-import { CategoryModal, PosterImg, UndoBar, WorkFormModal, type UndoState } from "./MediaParts";
+import { InfoCredits, MediaInfoBulk } from "./MediaInfo";
+import { CategoryModal, UndoBar, WorkFormModal, WorkPoster, type UndoState } from "./MediaParts";
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
 
@@ -40,6 +43,7 @@ export function MediaView({ subRoute }: { subRoute: string }) {
   if (workId) return <MediaDetail workId={workId} onBack={() => (window.location.hash = "#media")} />;
   if (subRoute === "import") return <MediaImport onBack={() => (window.location.hash = "#media")} />;
   if (subRoute === "books") return <MediaBooks />;
+  if (subRoute === "info") return <MediaInfoBulk onBack={() => (window.location.hash = "#media")} />;
   return <MediaList />;
 }
 
@@ -58,6 +62,7 @@ function MediaList() {
   const [undo, setUndo] = useState<UndoState | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showCats, setShowCats] = useState(false);
+  const [view, setView] = useState<MediaViewMode>(loadViewMode);
 
   const load = useCallback(async () => {
     try {
@@ -113,6 +118,9 @@ function MediaList() {
           <Button variant="ghost" size="sm" onClick={() => (window.location.hash = "#media/books")}>
             {t("book.title")}
           </Button>
+          <Button variant="ghost" size="sm" onClick={() => (window.location.hash = "#media/info")}>
+            {t("info.find")}
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => (window.location.hash = "#media/import")}>
             {t("import.open")}
           </Button>
@@ -147,6 +155,22 @@ function MediaList() {
             {k === "all" ? t("list.allKinds") : KIND_LABEL[k]}
           </button>
         ))}
+        <div className="media-seg media-view-switch" role="group" aria-label={t("cards.viewLabel")}>
+          {(["cards", "list"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              className={view === v ? "on" : ""}
+              aria-pressed={view === v}
+              onClick={() => {
+                setView(v);
+                saveViewMode(v);
+              }}
+            >
+              {t(`cards.${v}`)}
+            </button>
+          ))}
+        </div>
       </div>
 
       {error && (
@@ -195,12 +219,14 @@ function MediaList() {
               description={query ? t("list.noMatchHelp") : t("list.emptyHelp")}
               action={query || status !== "all" || kind !== "all" ? undefined : { label: t("list.addWorkLong"), onClick: () => setShowForm(true) }}
             />
+          ) : view === "cards" ? (
+            <MediaCards works={works} catById={catById} />
           ) : (
             <ul className="media-list">
               {works.map((w) => (
                 <li key={w.id}>
                   <a className="media-card" href={`#media/${w.id}`}>
-                    {w.hasPoster ? <PosterImg workId={w.id} version={w.updatedAt} title={mainTitle(w)} className="media-card-poster" /> : <div className="media-poster media-poster-empty media-card-poster" aria-hidden="true">{w.kind === "movie" ? "🎞" : "📺"}</div>}
+                    <WorkPoster work={w} className="media-card-poster" />
                     <div className="media-card-body">
                       <div className="media-card-title">
                         <span className="media-card-name">{mainTitle(w)}</span>
@@ -214,8 +240,8 @@ function MediaList() {
                           ) : null;
                         })}
                       </div>
-                      {(w.titleJa || w.titleEn) && w.titleKo && (
-                        <div className="media-card-sub">{[w.titleJa, w.titleEn].filter(Boolean).join(" · ")}</div>
+                      {(originalLine(w) || (w.titleEn && w.titleEn !== mainTitle(w))) && (
+                        <div className="media-card-sub">{[originalLine(w), w.titleEn !== mainTitle(w) ? w.titleEn : null].filter(Boolean).join(" · ")}</div>
                       )}
                       <div className="media-card-entries">
                         {w.entries.map((e) => (
@@ -246,6 +272,7 @@ function MediaList() {
               ))}
             </ul>
           )}
+          <InfoCredits providers={works.flatMap((w) => (w.infoBrief ? [w.infoBrief.provider] : []))} />
         </>
       )}
 

@@ -132,6 +132,13 @@
     "owned_one": "{{count}} owned",
     "owned_other": "{{count}} owned"
   },
+  "cards": {
+    "viewLabel": "View",
+    "cards": "Cards",
+    "list": "List",
+    "moreEntries_one": "+{{count}} more",
+    "moreEntries_other": "+{{count}} more"
+  },
   "nextEpisodeLabel": "Log next episode of {{name}}",
   "nextEpisode": "+1 ep",
   "posterAlt": "Poster for {{title}}",
@@ -413,6 +420,75 @@
       "conflict": "Imported before, but the Notion content has changed. Books you edited in the app are not overwritten.",
       "unresolved": "The link or the ownership is not certain. Check the original text.",
       "unchanged": "Imported before and unchanged in Notion. Not saved again."
+    }
+  },
+  "info": {
+    "title": "Title info",
+    "find": "Find info",
+    "change": "Change match",
+    "search": "Search",
+    "query": "Title to search for",
+    "finderTitle": "Find info — {{title}}",
+    "hint": "Look up the poster, original title, air date and other details and link them. Titles and records you typed don't change.",
+    "source": "Source: {{names}}",
+    "privacy": "Searching sends the title to {{names}}.",
+    "keyHelp": "Services that need a key are off. An admin can turn them on in Admin → Status → External API integrations.",
+    "state": {
+      "ready": "Available",
+      "no_key": "Key needed",
+      "blocked": "Paused",
+      "unavailable": "Not available"
+    },
+    "seasons_one": "{{count}} season",
+    "seasons_other": "{{count}} seasons",
+    "episodes_one": "{{count}} episode",
+    "episodes_other": "{{count}} episodes",
+    "notAnimation": "Not animation",
+    "noCandidates": "Nothing found. Try the original title or another title.",
+    "link": "Link",
+    "linkNamed": "Link {{title}} ({{source}})",
+    "titleLocal": "Korean title",
+    "name": "Title",
+    "originalTitle": "Original title",
+    "facts": "Released",
+    "genres": "Genres",
+    "openPage": "View on {{source}}",
+    "fetchedAt": "Fetched {{date}}",
+    "refresh": "Fetch again",
+    "unlink": "Unlink",
+    "confirmUnlink": "Unlink this info? Only the fetched details and poster are deleted. What you typed stays.",
+    "expired": "The details were deleted because they were kept as long as allowed or are gone from the source. Fetch them again or change the match.",
+    "bulkTitle": "Find info for many titles",
+    "bulkIntro": "These titles have no linked info yet. A title is preselected only when exactly one animation has the same name; you choose the rest. Nothing is saved until you link it.",
+    "bulkNone": "Every title has linked info.",
+    "bulkFind_one": "Search {{count}} title",
+    "bulkFind_other": "Search {{count}} titles",
+    "progress": {
+      "find": "Searching {{done}}/{{total}}",
+      "link": "Linking {{done}}/{{total}}"
+    },
+    "stop": "Stop",
+    "result": {
+      "certain": "Same title",
+      "ambiguous": "Choose yourself",
+      "none": "Not found",
+      "linked": "Linked"
+    },
+    "pick": "Choose",
+    "pickNamed": "Choose a match for {{title}}",
+    "chosen_one": "{{count}} selected",
+    "chosen_other": "{{count}} selected",
+    "linkChosen": "Link selected",
+    "error": {
+      "INFO_UNAVAILABLE": "Can't connect right now. Try again later.",
+      "INFO_KEY_INVALID": "The key was rejected. An admin needs to check it.",
+      "INFO_NOT_FOUND": "This title isn't on that site.",
+      "INFO_RATE_LIMITED": "Too many requests. Try again later.",
+      "INFO_BAD_QUERY": "This search text can't be used.",
+      "INTEGRATION_PAUSED": "An admin has paused this integration.",
+      "INTEGRATION_LIMIT": "The request limit has been used up.",
+      "INTEGRATION_KEY_MISSING": "There is no key. An admin needs to add one.",
+      "INTEGRATION_KEY_UNREADABLE": "The saved key can't be read. An admin needs to enter it again."
     }
   }
 }

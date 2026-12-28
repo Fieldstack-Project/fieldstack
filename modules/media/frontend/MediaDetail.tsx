@@ -29,7 +29,8 @@ import {
 import { t } from "./i18n";
 import { BookSection } from "./MediaBooks";
 import { EntryFormModal, LinkFormModal, OwnedFormModal, RunFormModal } from "./MediaForms";
-import { PosterImg, UndoBar, WorkFormModal, type UndoState } from "./MediaParts";
+import { InfoSection } from "./MediaInfo";
+import { UndoBar, WorkFormModal, WorkPoster, type UndoState } from "./MediaParts";
 
 type RunEdit = { entry: MediaEntry; run: WatchRun | null };
 
@@ -126,13 +127,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
       {/* ── 작품 머리 ── */}
       <header className="media-detail-head">
         <div className="media-detail-poster">
-          {work.hasPoster ? (
-            <PosterImg workId={work.id} version={work.updatedAt} title={title} className="media-poster-lg" />
-          ) : (
-            <div className="media-poster media-poster-empty media-poster-lg" aria-hidden="true">
-              {work.kind === "movie" ? "🎞" : "📺"}
-            </div>
-          )}
+          <WorkPoster work={work} className="media-poster-lg" />
           <input
             ref={fileRef}
             type="file"
@@ -146,9 +141,9 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
           />
           <div className="media-poster-actions">
             <Button size="sm" variant="ghost" onClick={() => fileRef.current?.click()}>
-              {work.hasPoster ? t("detail.posterChange") : t("detail.posterAdd")}
+              {work.posterSource === "own" ? t("detail.posterChange") : t("detail.posterAdd")}
             </Button>
-            {work.hasPoster && (
+            {work.posterSource === "own" && (
               <Button size="sm" variant="ghost" onClick={() => void after(() => mediaApi.deletePoster(work.id), () => undefined).catch((err: Error) => setError(err.message))}>
                 {t("detail.posterRemove")}
               </Button>
@@ -267,6 +262,8 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
           })}
         </ul>
       </section>
+
+      <InfoSection work={work} title={title} onChanged={load} />
 
       {/* ── 후기 ── */}
       <section className="media-section" aria-labelledby="media-sec-review">
