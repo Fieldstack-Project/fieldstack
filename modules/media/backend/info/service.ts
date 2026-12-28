@@ -20,8 +20,8 @@ import { normalizeSearch } from '../search.js';
 import { mal } from './mal.js';
 import { download, type InfoDetails, type InfoProvider, type IntegrationDef } from './provider.js';
 import { infoRow, toInfo, type InfoRow } from './rows.js';
-import { serviceLogoUrl, tmdb, watchInKorea } from './tmdb.js';
-import { packWatch, WATCH_REFRESH_DAYS, WatchLogos, type FoundWatch } from './watch.js';
+import { serviceLogoUrl, tmdb, watchIn } from './tmdb.js';
+import { missesRegion, packWatch, saveWatchRegions, servicesOf, WATCH_REFRESH_DAYS, WatchLogos, watchRegions, type FoundWatch } from './watch.js';
 import { findItems, koreanTitleOfMal, wikidata, type WikidataHit } from './wikidata.js';
 
 // ── 작품 정보 찾기·연결 ──────────────────────────────────────────────────
@@ -41,6 +41,8 @@ const MAX_PER_PROVIDER = 8;
 /** 화수까지 받아 볼 TMDB 후보 수, Wikidata 가 알려 준 MAL 번호로 더 받아 볼 수 (하나마다 요청 하나) */
 const EXTRA_DETAILS = 5;
 const THUMB_CACHE = 200;
+/** 볼 수 있는 곳을 한 번에 새로 받는 작품 수 (작품마다 요청 하나) */
+const WATCH_BATCH = 1000;
 
 /** Core 연동 서비스 중 여기서 쓰는 부분 (apps/api/src/integrations/service.ts) */
 export interface Integrations {
@@ -306,7 +308,8 @@ export class InfoService {
     let watch: FoundWatch | null = null;
     if (target.provider === 'tmdb') {
       try {
-        watch = await this.call('tmdb', (key) => watchInKorea(key, target.kind, target.externalId));
+        const regions = await watchRegions(this.db, userId);
+        watch = await this.call('tmdb', (key) => watchIn(key, target.kind, target.externalId, regions));
       } catch (err) {
         if (again || !isExpected(err)) throw err;
       }
@@ -331,7 +334,7 @@ export class InfoService {
         if (old) await tx.query('DELETE FROM media_work_info WHERE id = $1', [String(old['id'])]);
         await tx.query(
           `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, title_local, original_title, overview,
-             release_date, seasons, episodes, genres, poster_ref, watch_kr, watch_fetched_at, fetched_at, created_at)
+             release_date, seasons, episodes, genres, poster_ref, watch, watch_fetched_at, fetched_at, created_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $19)`,
           [
             randomUUID(), userId, workId, target.provider, target.kind, target.externalId, target.lang, d.title, d.titleLocal, d.originalTitle, d.overview,
@@ -346,7 +349,7 @@ export class InfoService {
     }
     if (!saved) return null;
     await this.removeFile(oldRef);
-    if (watch) await this.logos.ensure([...watch.flatrate, ...watch.rent, ...watch.buy]);
+    if (watch) await this.logos.ensure(servicesOf(watch));
     const row = await infoRow(this.db, userId, workId);
     return row ? toInfo(this.db, row) : null;
   }
@@ -387,26 +390,48 @@ export class InfoService {
         expired += old.length;
       }
     }
-    const watched = await this.refreshWatch(before(WATCH_REFRESH_DAYS));
+    const watched = await this.refreshWatch();
     await this.logos.maintain();
     return { refreshed, watched, expired };
   }
 
-  /** 볼 수 있는 곳만 새로 받는다 — 오래된 것과 아직 못 받은 것. 작품 정보와 그 보관 기한(fetched_at)은 그대로 둔다 */
-  private async refreshWatch(before: string): Promise<number> {
-    const due = await this.db.query<InfoRow>(
-      `SELECT * FROM media_work_info WHERE provider = 'tmdb' AND title IS NOT NULL AND (watch_fetched_at IS NULL OR watch_fetched_at < $1)
-        ORDER BY COALESCE(watch_fetched_at, fetched_at) LIMIT 200`,
-      [before],
+  watchRegions(userId: string): Promise<string[]> {
+    return watchRegions(this.db, userId);
+  }
+
+  /** 받을 나라를 바꾼다 — 새로 고른 나라가 빠진 작품은 뒤에서 바로 새로 받는다 (답은 기다리지 않음) */
+  async setWatchRegions(userId: string, regions: string[]): Promise<string[]> {
+    await saveWatchRegions(this.db, userId, regions);
+    void this.refreshWatch().catch(() => undefined); // 못 받은 것은 하루 한 번의 갱신이 다시 받는다
+    return regions;
+  }
+
+  private watching: Promise<number> = Promise.resolve(0);
+
+  /** 볼 수 있는 곳만 새로 받는다 — 한 번에 하나씩 (나라를 바꾼 때와 하루 한 번의 갱신이 겹치지 않게) */
+  private refreshWatch(): Promise<number> {
+    this.watching = this.watching.catch(() => 0).then(() => this.receiveWatch());
+    return this.watching;
+  }
+
+  /** 오래된 것, 아직 못 받은 것, 고른 나라가 빠진 것. 작품 정보와 그 보관 기한(fetched_at)은 그대로 둔다 */
+  private async receiveWatch(): Promise<number> {
+    const rows = await this.db.query<InfoRow>(
+      "SELECT * FROM media_work_info WHERE provider = 'tmdb' AND title IS NOT NULL ORDER BY COALESCE(watch_fetched_at, fetched_at), id",
     );
+    const regions = new Map<string, string[]>();
+    for (const userId of new Set(rows.map((r) => String(r['user_id'])))) regions.set(userId, await watchRegions(this.db, userId));
+    const oldest = this.now().getTime() - WATCH_REFRESH_DAYS * DAY;
+    const isOld = (at: unknown) => at == null || new Date(at as string | Date).getTime() < oldest;
+    const due = rows.filter((r) => isOld(r['watch_fetched_at']) || missesRegion(r['watch'], regions.get(String(r['user_id']))!)).slice(0, WATCH_BATCH);
     let watched = 0;
     for (const row of due) {
       const { kind, externalId } = targetOf(row);
       try {
-        const watch = await this.call('tmdb', (key) => watchInKorea(key, kind, externalId));
+        const watch = await this.call('tmdb', (key) => watchIn(key, kind, externalId, regions.get(String(row['user_id']))!));
         // 받는 사이에 연결을 바꾸거나 끊었으면 그 행이 없어 아무것도 고치지 않는다
-        await this.db.query('UPDATE media_work_info SET watch_kr = $1, watch_fetched_at = $2 WHERE id = $3', [packWatch(watch), this.now().toISOString(), String(row['id'])]);
-        await this.logos.ensure([...watch.flatrate, ...watch.rent, ...watch.buy]);
+        await this.db.query('UPDATE media_work_info SET watch = $1, watch_fetched_at = $2 WHERE id = $3', [packWatch(watch), this.now().toISOString(), String(row['id'])]);
+        await this.logos.ensure(servicesOf(watch));
         watched++;
       } catch (err) {
         if (!(err instanceof MediaError && err.code === 'INFO_NOT_FOUND')) break; // 멈춤·키·연결 문제면 내일 다시
@@ -418,7 +443,7 @@ export class InfoService {
   private async clear(row: InfoRow): Promise<void> {
     await this.db.query(
       `UPDATE media_work_info SET title = NULL, title_local = NULL, original_title = NULL, overview = NULL, release_date = NULL, seasons = NULL,
-         episodes = NULL, genres = '[]', poster_ref = NULL, watch_kr = NULL, watch_fetched_at = NULL WHERE id = $1`,
+         episodes = NULL, genres = '[]', poster_ref = NULL, watch = NULL, watch_fetched_at = NULL WHERE id = $1`,
       [String(row['id'])],
     );
     await this.removeFile(row['poster_ref']);

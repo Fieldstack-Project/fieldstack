@@ -1,19 +1,19 @@
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
-import type { WatchInfo, WatchService } from '../../types/info.js';
+import { DEFAULT_WATCH_REGIONS, type RegionWatch, type WatchService } from '../../types/info.js';
 import { MediaError } from '../errors.js';
 import { detectImageType, type FileStore } from '../file-store.js';
 import { count, record, records, text, type Json } from './provider.js';
 
-// ── 한국에서 볼 수 있는 곳 (TMDB watch providers, 자료 제공 JustWatch) ─────────────────
+// ── 볼 수 있는 곳 (TMDB watch providers, 자료 제공 JustWatch) ─────────────────────────
 //
 // 문서: https://developer.themoviedb.org/reference/tv-series-watch-providers — 출처를 JustWatch 로 꼭 밝혀야 한다(화면).
 // 바로 가기 주소는 주지 않는다. 광고·무료(ads·free) 구분은 쓰지 않는다 — 구독·대여·구매만.
+// 답 하나에 모든 나라가 함께 오므로 나라를 더 골라도 요청 수는 같다.
 // 서비스는 자주 들어오고 빠지므로 작품 정보와 따로 한 달마다 새로 받는다.
 // 로고도 TMDB 에서 받은 것이라 같은 보관 기한을 지킨다.
 
-const REGION = 'KR';
-export const WATCH_TYPES = ['flatrate', 'rent', 'buy'] as const;
+const WATCH_TYPES = ['flatrate', 'rent', 'buy'] as const;
 type WatchType = (typeof WATCH_TYPES)[number];
 /** 볼 수 있는 곳을 새로 받는 때 (일) */
 export const WATCH_REFRESH_DAYS = 30;
@@ -26,14 +26,21 @@ export interface FoundService {
   name: string;
   logoPath: string | null;
 }
-export type FoundWatch = Record<WatchType, FoundService[]> & { link: string | null };
+export type FoundRegion = Record<WatchType, FoundService[]> & { link: string | null };
+/** 나라 코드 → 그 나라에서 볼 수 있는 곳 */
+export type FoundWatch = Record<string, FoundRegion>;
 
-export function parseWatch(body: Json, logoOf: (v: unknown) => string | null): FoundWatch {
-  const kr = record(record(body['results'])[REGION]);
+/** 답에는 모든 나라가 함께 온다 — 고른 나라만 남긴다 (볼 곳이 없는 나라는 빈 목록) */
+export function parseWatch(body: Json, regions: string[], logoOf: (v: unknown) => string | null): FoundWatch {
+  const results = record(body['results']);
+  return Object.fromEntries(regions.map((region) => [region, parseRegion(record(results[region]), logoOf)]));
+}
+
+function parseRegion(found: Json, logoOf: (v: unknown) => string | null): FoundRegion {
   const list = (type: WatchType): FoundService[] => {
     const order = (r: Json) => (typeof r['display_priority'] === 'number' ? r['display_priority'] : Number.MAX_SAFE_INTEGER);
     const seen = new Set<number>();
-    return records(kr[type])
+    return records(found[type])
       .sort((a, b) => order(a) - order(b))
       .flatMap((r) => {
         const id = count(r['provider_id']);
@@ -44,17 +51,27 @@ export function parseWatch(body: Json, logoOf: (v: unknown) => string | null): F
       })
       .slice(0, MAX_SERVICES);
   };
-  const link = text(kr['link'], 500);
+  const link = text(found['link'], 500);
   return { link: link?.startsWith('https://www.themoviedb.org/') ? link : null, flatrate: list('flatrate'), rent: list('rent'), buy: list('buy') };
 }
 
+export const servicesOf = (watch: FoundWatch): FoundService[] => Object.values(watch).flatMap((w) => WATCH_TYPES.flatMap((type) => w[type]));
+
 /** 표에 넣는 글 (로고는 media_watch_logos 에 따로) */
-export function packWatch(w: FoundWatch): string {
+export function packWatch(watch: FoundWatch): string {
   const list = (services: FoundService[]) => services.map(({ id, name }) => ({ id, name }));
-  return JSON.stringify({ link: w.link, flatrate: list(w.flatrate), rent: list(w.rent), buy: list(w.buy) });
+  return JSON.stringify(
+    Object.fromEntries(Object.entries(watch).map(([region, w]) => [region, { link: w.link, flatrate: list(w.flatrate), rent: list(w.rent), buy: list(w.buy) }])),
+  );
 }
 
-const parsed = (packed: unknown): Json => record(JSON.parse(String(packed)));
+const parsed = (packed: unknown): Json => (packed == null ? {} : record(JSON.parse(String(packed))));
+
+/** 고른 나라 중 아직 받지 않은 것이 있는지 */
+export const missesRegion = (packed: unknown, regions: string[]): boolean => {
+  const have = parsed(packed);
+  return regions.some((region) => have[region] === undefined);
+};
 
 /** 서비스 번호 → 로고 버전 (받은 로고가 있는 것만) */
 export async function logoVersions(db: DbProvider): Promise<Map<number, string>> {
@@ -62,12 +79,33 @@ export async function logoVersions(db: DbProvider): Promise<Map<number, string>>
   return new Map(rows.map((r) => [Number(r.service_id), String(r.logo_ref).slice(-12)]));
 }
 
-export function unpackWatch(packed: unknown, logos: Map<number, string>): Omit<WatchInfo, 'fetchedAt'> | null {
-  if (packed == null) return null;
-  const w = parsed(packed);
-  const list = (type: WatchType): WatchService[] =>
-    records(w[type]).map((s) => ({ id: Number(s['id']), name: String(s['name']), logo: logos.get(Number(s['id'])) ?? null }));
-  return { link: text(w['link'], 500), flatrate: list('flatrate'), rent: list('rent'), buy: list('buy') };
+/** 고른 나라의 차례대로 (받은 것만) */
+export function unpackWatch(packed: unknown, regions: string[], logos: Map<number, string>): RegionWatch[] {
+  const have = parsed(packed);
+  return regions.flatMap((region) => {
+    if (have[region] === undefined) return [];
+    const w = record(have[region]);
+    const list = (type: WatchType): WatchService[] =>
+      records(w[type]).map((s) => ({ id: Number(s['id']), name: String(s['name']), logo: logos.get(Number(s['id'])) ?? null }));
+    return { region, link: text(w['link'], 500), flatrate: list('flatrate'), rent: list('rent'), buy: list('buy') };
+  });
+}
+
+// ── 받을 나라 (사용자마다) ───────────────────────────────────────────────
+
+const REGION = /^[A-Z]{2}$/;
+
+export async function watchRegions(db: DbProvider, userId: string): Promise<string[]> {
+  const rows = await db.query<{ watch_regions: string }>('SELECT watch_regions FROM media_settings WHERE user_id = $1', [userId]);
+  return rows[0] ? rows[0].watch_regions.split(',').filter((r) => REGION.test(r)) : DEFAULT_WATCH_REGIONS;
+}
+
+export async function saveWatchRegions(db: DbProvider, userId: string, regions: string[]): Promise<void> {
+  await db.query(
+    `INSERT INTO media_settings (user_id, watch_regions, updated_at) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id) DO UPDATE SET watch_regions = excluded.watch_regions, updated_at = excluded.updated_at`,
+    [userId, regions.join(','), new Date().toISOString()],
+  );
 }
 
 interface LogoRow extends Record<string, unknown> {
@@ -160,9 +198,8 @@ export class WatchLogos {
   /** 하루 한 번: 쓰는 작품이 없는 로고는 지우고, 오래된 것은 다시 받고, 기한까지 못 받은 것은 그림을 지운다 */
   async maintain(): Promise<void> {
     const used = new Set<number>();
-    for (const { watch_kr } of await this.db.query<{ watch_kr: string }>('SELECT watch_kr FROM media_work_info WHERE watch_kr IS NOT NULL')) {
-      const w = parsed(watch_kr);
-      for (const type of WATCH_TYPES) for (const s of records(w[type])) used.add(Number(s['id']));
+    for (const { watch } of await this.db.query<{ watch: string }>('SELECT watch FROM media_work_info WHERE watch IS NOT NULL')) {
+      for (const w of Object.values(parsed(watch)).map(record)) for (const type of WATCH_TYPES) for (const s of records(w[type])) used.add(Number(s['id']));
     }
     for (const row of await this.rows()) {
       const id = Number(row.service_id);

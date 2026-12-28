@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { BOOK_OWNERSHIPS, BOOK_TYPES, ENTRY_TYPES, LINK_TYPES, OWNED_TYPES, RUN_STATUSES, WATCH_STATUSES, WORK_KINDS } from '../types/index.js';
+import { BOOK_OWNERSHIPS, BOOK_SORTS, BOOK_TYPES, ENTRY_TYPES, LINK_TYPES, OWNED_TYPES, RUN_STATUSES, WATCH_STATUSES, WORK_KINDS, WORK_SORTS } from '../types/index.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -97,6 +97,7 @@ export const listQuerySchema = z.object({
   kind: z.enum(WORK_KINDS).optional(),
   category: uuid.optional(),
   tag: z.string().max(40).optional(),
+  sort: z.enum(WORK_SORTS).default('updated'),
 });
 
 export const setStatusSchema = z.object({
@@ -153,7 +154,7 @@ const bookFields = {
 };
 export const createBookSchema = z.object(bookFields);
 export const updateBookSchema = z.object(bookFields).partial();
-export const listBooksQuerySchema = z.object({ q: z.string().max(200).optional() });
+export const listBooksQuerySchema = z.object({ q: z.string().max(200).optional(), sort: z.enum(BOOK_SORTS).default('title') });
 
 const linkFields = {
   entryId: uuid.nullable().optional(),

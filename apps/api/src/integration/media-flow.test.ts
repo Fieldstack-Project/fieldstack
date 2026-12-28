@@ -354,6 +354,70 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
 }
 
 describe('미디어 기록 — 재시청·후속작 대기·보유 보존, 다음 화·되돌리기, 사용자 분리', () => {
+  it('정렬: SQLite 와 PostgreSQL 이 같은 순서', async () => {
+    const { SqliteProvider } = await import('@fieldstack/core');
+    const lite = new SqliteProvider({ connectionString: path.join(tmpRoot, 'sort.db') });
+    await lite.connect();
+    const pg = await createTestPg();
+    const db = pgliteProvider(pg);
+    await db.connect();
+    const servers: Server[] = [];
+    try {
+      const orders: Record<string, string[]>[] = [];
+      for (const [i, d] of [lite, db].entries()) {
+        await migrate(d);
+        const s = await startServer(d, path.join(tmpRoot, `sort-${i}`));
+        servers.push(s);
+        const titles = ['나비 10기', 'Zebra', '가짜', 'apple', 'ニセ', 'あか', '「나비」 2기', '86', '★'];
+        const ids: string[] = [];
+        for (const title of titles) {
+          ids.push((await s.call<{ id: string }>('POST', '/works', { kind: 'series', titleKo: title, tags: title === 'Zebra' ? [] : ['t'] })).json.data!.id);
+          await s.call('POST', '/books', { title });
+        }
+        // 순서를 정해 두려고 시각을 직접 적음, 연도는 연결한 정보에서
+        for (const [n, id] of ids.entries()) {
+          const at = `2026-01-0${n + 1}T00:00:00.000Z`;
+          await d.query('UPDATE media_works SET created_at = $1, updated_at = $2 WHERE id = $3', [at, `2026-02-0${9 - n}T00:00:00.000Z`, id]);
+          if (n < 3) {
+            await d.query(
+              `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, genres, release_date, fetched_at, created_at)
+               VALUES ($1, $2, $1, 'wikidata', 'tv', $3, 'ko', 't', '[]', $4, $5, $5)`,
+              [id, USER, `Q${n + 1}`, ['2001-05-01', '2020', '1999-01'][n], at],
+            );
+          }
+        }
+        const list = async (url: string) => (await s.call<{ titleKo?: string; title?: string }[]>('GET', url)).json.data!.map((x) => x.titleKo ?? x.title!);
+        const got: Record<string, string[]> = {};
+        for (const sort of ['updated', 'title', 'title_desc', 'added', 'added_old', 'year', 'year_old']) got[sort] = await list(`/works?sort=${sort}`);
+        got['default'] = await list('/works');
+        got['filtered'] = await list('/works?sort=title&tag=t&q=%EB%82%98%EB%B9%84');
+        for (const sort of ['title', 'title_desc']) got[`book ${sort}`] = await list(`/books?sort=${sort}`);
+        expect((await s.call('GET', '/works?sort=random')).status).toBe(400);
+        expect((await s.call('GET', '/books?sort=year')).status).toBe(400);
+        orders.push(got);
+      }
+      const byTitle = ['가짜', '「나비」 2기', '나비 10기', 'apple', 'Zebra', 'あか', 'ニセ', '86', '★'];
+      expect(orders[0]).toMatchObject({
+        title: byTitle,
+        title_desc: [...byTitle].reverse(),
+        'book title': byTitle,
+        'book title_desc': [...byTitle].reverse(),
+        added: ['★', '86', '「나비」 2기', 'あか', 'ニセ', 'apple', '가짜', 'Zebra', '나비 10기'],
+        updated: ['나비 10기', 'Zebra', '가짜', 'apple', 'ニセ', 'あか', '「나비」 2기', '86', '★'],
+        filtered: ['「나비」 2기', '나비 10기'],
+      });
+      expect(orders[0]!['default']).toEqual(orders[0]!['updated']);
+      expect(orders[0]!['added_old']).toEqual([...orders[0]!['added']!].reverse());
+      expect(orders[0]!['year']!.slice(0, 3)).toEqual(['Zebra', '나비 10기', '가짜']);
+      expect(orders[0]!['year_old']!.slice(0, 3)).toEqual(['가짜', '나비 10기', 'Zebra']); // 연도를 모르면 맨 뒤
+      expect(orders[1]).toEqual(orders[0]);
+    } finally {
+      for (const s of servers) await s.close();
+      await lite.disconnect();
+      await pg.close();
+    }
+  }, 60_000);
+
   it('SQLite', async () => {
     const { SqliteProvider } = await import('@fieldstack/core');
     const root = path.join(tmpRoot, 'sqlite');

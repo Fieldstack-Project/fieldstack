@@ -1,7 +1,7 @@
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import type { InfoKind, InfoProviderId, WorkInfo, WorkInfoBrief } from '../../types/info.js';
-import { logoVersions, unpackWatch } from './watch.js';
+import { logoVersions, unpackWatch, watchRegions } from './watch.js';
 
 // ── 연결한 정보 행 읽기 (작품 목록·상세와 정보 서비스가 함께 씀) ─────────────────
 
@@ -22,7 +22,8 @@ export async function toInfo(db: DbProvider, r: InfoRow): Promise<WorkInfo> {
   const provider = String(r['provider']) as InfoProviderId;
   const kind = String(r['external_kind']) as InfoKind;
   const externalId = String(r['external_id']);
-  const watch = r['watch_kr'] == null ? null : unpackWatch(r['watch_kr'], await logoVersions(db));
+  const regions = r['watch'] == null ? [] : await watchRegions(db, String(r['user_id']));
+  const watched = regions.length > 0 ? unpackWatch(r['watch'], regions, await logoVersions(db)) : [];
   return {
     provider,
     kind,
@@ -36,7 +37,10 @@ export async function toInfo(db: DbProvider, r: InfoRow): Promise<WorkInfo> {
     seasons: int(r['seasons']),
     episodes: int(r['episodes']),
     genres: JSON.parse(String(r['genres'] ?? '[]')) as string[],
-    watch: watch && { ...watch, fetchedAt: iso(r['watch_fetched_at'] ?? r['fetched_at']) },
+    watch:
+      r['watch'] != null
+        ? { fetchedAt: iso(r['watch_fetched_at'] ?? r['fetched_at']), regions: watched, pending: regions.filter((x) => !watched.some((w) => w.region === x)) }
+        : null,
     hasPoster: r['poster_ref'] != null,
     fetchedAt: iso(r['fetched_at']),
     expired: r['title'] == null,
@@ -50,8 +54,14 @@ export async function infoRow(db: DbProvider, userId: string, workId: string): P
 
 /** 작품 ID → 목록에 쓰는 짧은 정보와 받은 포스터 ref */
 export async function infoBriefs(db: DbProvider, userId: string): Promise<Map<string, WorkInfoBrief & { posterRef: string | null }>> {
-  const rows = await db.query<InfoRow>('SELECT work_id, provider, original_title, release_date, poster_ref, watch_kr FROM media_work_info WHERE user_id = $1', [userId]);
-  const logos = rows.some((r) => r['watch_kr'] != null) ? await logoVersions(db) : new Map<number, string>();
+  const rows = await db.query<InfoRow>('SELECT work_id, provider, original_title, release_date, poster_ref, watch FROM media_work_info WHERE user_id = $1', [userId]);
+  const watched = rows.some((r) => r['watch'] != null);
+  const logos = watched ? await logoVersions(db) : new Map<number, string>();
+  const regions = watched ? await watchRegions(db, userId) : [];
+  const streaming = (packed: unknown): WorkInfoBrief['streaming'] => {
+    const first = unpackWatch(packed, regions, logos).find((w) => w.flatrate.length > 0);
+    return first ? { region: first.region, first: first.region === regions[0], services: first.flatrate } : null;
+  };
   return new Map(
     rows.map((r) => [
       String(r['work_id']),
@@ -59,7 +69,7 @@ export async function infoBriefs(db: DbProvider, userId: string): Promise<Map<st
         provider: String(r['provider']) as InfoProviderId,
         originalTitle: text(r['original_title']),
         year: r['release_date'] == null ? null : Number(String(r['release_date']).slice(0, 4)),
-        streaming: unpackWatch(r['watch_kr'], logos)?.flatrate ?? [],
+        streaming: streaming(r['watch']),
         posterRef: text(r['poster_ref']),
       },
     ]),

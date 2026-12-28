@@ -132,6 +132,12 @@ export interface MediaBook {
   updatedAt: string;
 }
 
+/** 작품 목록의 정렬. updated: 최근에 기록하거나 고친 것부터 */
+export const WORK_SORTS = ['updated', 'title', 'title_desc', 'added', 'added_old', 'year', 'year_old'] as const;
+export type WorkSort = (typeof WORK_SORTS)[number];
+export const BOOK_SORTS = ['title', 'title_desc', 'added', 'added_old', 'updated'] as const;
+export type BookSort = (typeof BOOK_SORTS)[number];
+
 export interface MediaLink {
   id: string;
   workId: string;

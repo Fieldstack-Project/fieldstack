@@ -263,7 +263,7 @@ export function createMediaRouter(service: MediaService, books: BookService, imp
       res.status(400).json({ success: false, code: 'INVALID_INPUT', error: '검색 조건이 올바르지 않습니다.' });
       return;
     }
-    res.json({ success: true, data: await books.list(uid(req), q.data.q) });
+    res.json({ success: true, data: await books.list(uid(req), q.data.q, q.data.sort) });
   }));
   router.post('/books', handle('도서', async (req, res) => {
     const body = parseBody(createBookSchema, req, res);

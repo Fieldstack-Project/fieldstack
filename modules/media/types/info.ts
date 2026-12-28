@@ -47,16 +47,29 @@ export interface WatchService {
   logo: string | null;
 }
 
-/** 한국에서 볼 수 있는 곳 (TMDB, 자료 제공 JustWatch). flatrate: 구독 */
-export interface WatchInfo {
-  /** 작품 정보와 따로 한 달마다 새로 받는다 */
-  fetchedAt: string;
+/** 한 나라에서 볼 수 있는 곳 (TMDB, 자료 제공 JustWatch). flatrate: 구독 */
+export interface RegionWatch {
+  /** 나라 코드 (ISO 3166-1, 'KR') */
+  region: string;
   /** TMDB 의 볼 수 있는 곳 페이지 */
   link: string | null;
   flatrate: WatchService[];
   rent: WatchService[];
   buy: WatchService[];
 }
+
+export interface WatchInfo {
+  /** 작품 정보와 따로 한 달마다 새로 받는다 */
+  fetchedAt: string;
+  /** 고른 나라의 차례대로, 받은 것만 */
+  regions: RegionWatch[];
+  /** 골랐지만 아직 받지 않은 나라 */
+  pending: string[];
+}
+
+/** 볼 수 있는 곳을 받을 나라 — 처음 값과 한도 */
+export const DEFAULT_WATCH_REGIONS = ['KR', 'JP'];
+export const MAX_WATCH_REGIONS = 5;
 
 /** 작품에 연결해 받아 둔 정보 — 사용자가 적은 값과 따로 */
 export interface WorkInfo {
@@ -87,8 +100,8 @@ export interface WorkInfoBrief {
   provider: InfoProviderId;
   originalTitle: string | null;
   year: number | null;
-  /** 한국에서 구독으로 볼 수 있는 서비스 */
-  streaming: WatchService[];
+  /** 구독으로 볼 수 있는 서비스 — 고른 나라 중 앞에서부터 처음으로 있는 나라의 것 */
+  streaming: { region: string; /** 첫째로 고른 나라의 것인지 */ first: boolean; services: WatchService[] } | null;
 }
 
 /** ready: 쓸 수 있음 · no_key: 관리자가 키를 넣어야 함 · blocked: 멈춤·한도·키를 못 읽음 · unavailable: 이 서버에 기능이 없음 */

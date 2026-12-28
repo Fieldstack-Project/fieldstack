@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 
-import { INFO_KINDS, INFO_LANGS, INFO_PROVIDERS } from '../../types/info.js';
+import { INFO_KINDS, INFO_LANGS, INFO_PROVIDERS, MAX_WATCH_REGIONS } from '../../types/info.js';
 import { handle, idOf, notFound, parseBody, uid } from '../http.js';
 import { ID_PATTERN } from '../validation.js';
 import type { InfoService } from './service.js';
@@ -12,6 +12,13 @@ const suggestSchema = z.object({ workIds: z.array(z.string().regex(ID_PATTERN)).
 const linkSchema = z
   .object({ provider: z.enum(INFO_PROVIDERS), kind: z.enum(INFO_KINDS), externalId: z.string(), lang })
   .refine((v) => (v.provider === 'wikidata' ? /^Q[1-9]\d{0,11}$/ : /^[1-9]\d{0,9}$/).test(v.externalId), { message: '잘못된 번호', path: ['externalId'] });
+const regionsSchema = z.object({
+  regions: z
+    .array(z.string().regex(/^[A-Z]{2}$/))
+    .min(1)
+    .max(MAX_WATCH_REGIONS)
+    .transform((list) => [...new Set(list)]),
+});
 const thumbSchema = z.object({ provider: z.enum(INFO_PROVIDERS), poster: z.string().max(200) });
 
 /** /api/media 바로 아래에 붙는다 (로그인 확인은 앞에서) */
@@ -39,6 +46,16 @@ export function createInfoRouter(info: InfoService): Router {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Cache-Control', 'private, no-store');
     res.type(p.mime).send(p.data);
+  }));
+
+  // 볼 수 있는 곳을 받을 나라 (사용자마다)
+  router.get('/info/watch-regions', handle('볼 수 있는 곳', async (req, res) => {
+    res.json({ success: true, data: { regions: await info.watchRegions(uid(req)) } });
+  }));
+  router.put('/info/watch-regions', handle('볼 수 있는 곳', async (req, res) => {
+    const body = parseBody(regionsSchema, req, res);
+    if (!body) return;
+    res.json({ success: true, data: { regions: await info.setWatchRegions(uid(req), body.regions) } });
   }));
 
   router.get('/info/logo/:id', handle('로고를 열지 못했습니다', async (req, res) => {

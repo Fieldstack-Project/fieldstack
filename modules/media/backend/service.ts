@@ -20,12 +20,14 @@ import type {
   WatchRun,
   WatchStatus,
   WorkKind,
+  WorkSort,
 } from '../types/index.js';
 import { readBooks } from './book-rows.js';
 import { MediaError } from './errors.js';
 import { putImage, readImage, removeImage, type FileStore } from './file-store.js';
 import { infoBriefs, infoRow, toInfo } from './info/rows.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
+import { sortWorks } from './sort.js';
 
 // ── 미디어 기록 서비스 ──────────────────────────────────────────────
 //
@@ -311,6 +313,8 @@ export interface ListFilter {
   kind?: WorkKind;
   category?: string;
   tag?: string;
+  /** 기본: 최근에 기록하거나 고친 것부터 */
+  sort?: WorkSort;
 }
 
 export interface MediaServiceOptions {
@@ -578,7 +582,7 @@ export class MediaService {
       params.push(filter.kind);
       where += ` AND kind = $${params.length}`;
     }
-    const rows = await this.db.query(`SELECT * FROM media_works WHERE ${where} ORDER BY updated_at DESC, id`, params);
+    const rows = await this.db.query(`SELECT * FROM media_works WHERE ${where} ORDER BY id`, params);
     let list = await this.summaries(userId, rows);
     if (filter.status) list = list.filter((w) => w.entries.some((e) => e.status === filter.status));
     if (filter.category) list = list.filter((w) => w.categoryIds.includes(filter.category!));
@@ -586,7 +590,7 @@ export class MediaService {
       const t = normalizeSearch(filter.tag);
       list = list.filter((w) => w.tags.some((x) => normalizeSearch(x) === t));
     }
-    return list;
+    return sortWorks(list, filter.sort ?? 'updated');
   }
 
   /** 작품 행들 → 목록 줄 (항목·회차·분류·개수를 한 번에 읽어서 붙임) */

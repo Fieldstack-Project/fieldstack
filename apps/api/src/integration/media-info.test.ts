@@ -30,9 +30,10 @@ afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
 interface Candidate { provider: string; kind: string; externalId: string; title: string; titleLocal: string | null; originalTitle: string; year: number; episodes: number | null; poster: string | null; isAnimation: boolean }
 interface Service { id: number; name: string; logo: string | null }
-interface Watch { fetchedAt: string; link: string | null; flatrate: Service[]; rent: Service[]; buy: Service[] }
+interface RegionWatch { region: string; link: string | null; flatrate: Service[]; rent: Service[]; buy: Service[] }
+interface Watch { fetchedAt: string; regions: RegionWatch[]; pending: string[] }
 interface Info { provider: string; externalId: string; url: string; title: string | null; titleLocal: string | null; originalTitle: string | null; overview: string | null; releaseDate: string | null; seasons: number | null; episodes: number | null; genres: string[]; watch: Watch | null; hasPoster: boolean; expired: boolean }
-interface Work { id: string; titleKo: string | null; titleJa: string | null; memo: string | null; hasPoster: boolean; posterSource: string | null; posterVersion: string | null; infoBrief: { provider: string; originalTitle: string | null; year: number | null; streaming: Service[] } | null; info: Info | null; updatedAt: string }
+interface Work { id: string; titleKo: string | null; titleJa: string | null; memo: string | null; hasPoster: boolean; posterSource: string | null; posterVersion: string | null; infoBrief: { provider: string; originalTitle: string | null; year: number | null; streaming: { region: string; first: boolean; services: Service[] } | null } | null; info: Info | null; updatedAt: string }
 interface Search { candidates: Candidate[]; problems: { provider: string; code: string }[] }
 interface InfoServiceLike { maintain(): Promise<{ refreshed: number; watched: number; expired: number }>; listPosterRefs(): Promise<string[]> }
 
@@ -79,7 +80,11 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
   const posterRef = async (id: string) => (await db.query<{ poster_ref: string | null }>('SELECT poster_ref FROM media_work_info WHERE work_id = $1', [id]))[0]?.poster_ref ?? null;
   const refsOf = async (kind: string) => (await db.query<{ ref: string }>('SELECT ref FROM storage_files WHERE kind = $1', [kind])).map((r) => r.ref);
   /** '구독 이름들 / 대여 / 구매' */
-  const places = (i: Info | null) => (i?.watch ? [i.watch.flatrate, i.watch.rent, i.watch.buy].map((l) => l.map((s) => s.name).join(',')).join(' / ') : null);
+  const places = (i: Info | null, region = 'KR') => {
+    const r = i?.watch?.regions.find((x) => x.region === region);
+    return r ? [r.flatrate, r.rent, r.buy].map((l) => l.map((s) => s.name).join(',')).join(' / ') : null;
+  };
+  const korea = (i: Info) => i.watch!.regions[0]!;
   const at = (days: number) => new InfoService(db, storage, integrations, () => new Date(Date.now() + days * DAY));
 
   try {
@@ -137,20 +142,23 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     expect(w).toMatchObject({ titleKo: '가짜 별의 노래', titleJa: null, memo: '내가 적은 메모', hasPoster: true, posterSource: 'info', updatedAt: star.updatedAt });
     expect((await binary(`/works/${star.id}/poster`)).body.equals(FAKE_POSTER)).toBe(true);
     const listed = (await call<Work[]>('GET', '/works')).data.find((x) => x.id === star.id)!;
-    expect([listed.hasPoster, listed.posterVersion, listed.infoBrief]).toEqual([true, w.posterVersion, { provider: 'tmdb', originalTitle: 'ニセ星の歌', year: 2023, streaming: linked.data.watch!.flatrate }]);
+    expect([listed.hasPoster, listed.posterVersion, listed.infoBrief]).toEqual([true, w.posterVersion, { provider: 'tmdb', originalTitle: 'ニセ星の歌', year: 2023, streaming: { region: 'KR', first: true, services: korea(linked.data).flatrate } }]);
     // 저장소: 포스터 종류로 들어가 이동·백업 대상이 된다
     const tmdbRef = (await posterRef(star.id))!;
     expect((await db.query<{ kind: string }>('SELECT kind FROM storage_files WHERE ref = $1', [tmdbRef]))[0]!.kind).toBe('poster');
     expect(await at(0).listPosterRefs()).toEqual([tmdbRef]);
 
-    // ── 볼 수 있는 곳: 한국 것만, 구독·대여·구매로 나눠 순서대로. 로고는 서버에 받아 둔 것 ──
+    // ── 볼 수 있는 곳: 고른 나라(처음에는 한국·일본)만, 구독·대여·구매로 나눠 순서대로. 로고는 서버에 받아 둔 것 ──
     expect(places(linked.data)).toBe('가짜플릭스,Fakeving /  / Fake Store');
-    expect(linked.data.watch!.link).toBe('https://www.themoviedb.org/tv/1001/watch?locale=KR');
-    expect([...linked.data.watch!.flatrate, ...linked.data.watch!.buy].every((s) => s.logo !== null)).toBe(true);
+    expect(places(linked.data, 'JP')).toBe('ニセNEXT /  / ');
+    expect(linked.data.watch).toMatchObject({ pending: [], regions: [{ region: 'KR' }, { region: 'JP' }] });
+    expect(fake.requests.filter((r) => r.includes('/watch/providers'))).toHaveLength(1); // 나라가 늘어도 요청은 하나
+    expect(korea(linked.data).link).toBe('https://www.themoviedb.org/tv/1001/watch?locale=KR');
+    expect([...korea(linked.data).flatrate, ...korea(linked.data).buy].every((s) => s.logo !== null)).toBe(true);
     const logo = await binary('/info/logo/901');
     expect([logo.status, logo.type, logo.body.equals(FAKE_POSTER)]).toEqual([200, 'image/png', true]);
     for (const bad of ['905', '903', 'x', '0', '99999999999']) expect((await binary(`/info/logo/${bad}`)).status, bad).toBe(404);
-    expect(await refsOf('service-logo')).toHaveLength(3);
+    expect(await refsOf('service-logo')).toHaveLength(4);
 
     // ── 내가 올린 포스터가 먼저, 지우면 다시 받은 것이 보임 ──
     const mine = Buffer.concat([FAKE_POSTER, Buffer.from('mine')]);
@@ -166,7 +174,7 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
       provider: 'mal', url: 'https://myanimelist.net/anime/5001', title: 'Song of Fake Stars Season 1', titleLocal: '가짜 별의 노래 (애니메이션 1기)',
       originalTitle: 'ニセ星の歌 第1期', overview: null, episodes: 12, hasPoster: true, watch: null,
     });
-    expect((await call<Work[]>('GET', '/works')).data.find((x) => x.id === star.id)!.infoBrief!.streaming).toEqual([]);
+    expect((await call<Work[]>('GET', '/works')).data.find((x) => x.id === star.id)!.infoBrief!.streaming).toBeNull();
     await expect(storage.read(tmdbRef)).rejects.toThrow();
     expect(await db.query('SELECT id FROM media_work_info')).toHaveLength(1);
 
@@ -183,18 +191,47 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     const nameOnly = (await call<Info>('PUT', `/works/${sea.id}/info`, { provider: 'tmdb', kind: 'movie', externalId: '2001' })).data;
     expect(places(nameOnly)).toBe(' / Fake Play,Fake Store / Fake Store');
     // Fake Store 로고는 앞 작품에서 받아 둔 것을 함께 쓴다
-    expect(nameOnly.watch!.rent.map((s) => s.logo !== null)).toEqual([false, true]);
+    expect(korea(nameOnly).rent.map((s) => s.logo !== null)).toEqual([false, true]);
     // 다시 받기에서 볼 수 있는 곳만 실패하면 앞의 것을 그대로 (받은 때도 그대로)
     fake.fail = [{ match: '/watch/providers', status: 429 }];
     expect(await call('POST', `/works/${sea.id}/info/refresh`)).toMatchObject({ status: 503, code: 'INFO_RATE_LIMITED' });
     expect((await work(sea.id)).info).toEqual(nameOnly);
     fake.fail = [];
     const whole = (await call<Info>('POST', `/works/${sea.id}/info/refresh`)).data;
-    expect([whole.hasPoster, whole.watch!.rent.every((s) => s.logo !== null)]).toEqual([true, true]);
+    expect([whole.hasPoster, korea(whole).rent.every((s) => s.logo !== null)]).toEqual([true, true]);
     // 한국에서 볼 수 있는 곳이 없는 작품: 받았지만 빈 목록
     const nowhere = await create({ titleKo: '볼 곳 없는 가짜' });
     expect(places((await call<Info>('PUT', `/works/${nowhere.id}/info`, { provider: 'tmdb', kind: 'tv', externalId: '1010' })).data)).toBe(' /  / ');
     await call('DELETE', `/works/${nowhere.id}`);
+
+    // ── 나라 고르기: 사용자마다, 앞에 있는 나라가 카드에 먼저. 새로 고른 나라는 뒤에서 바로 받음 ──
+    expect((await call('GET', '/info/watch-regions')).data).toEqual({ regions: ['KR', 'JP'] });
+    for (const regions of [[], ['kr'], ['KR', 'JP', 'US', 'TW', 'HK', 'GB'], 'KR']) expect((await call('PUT', '/info/watch-regions', { regions })).status, String(regions)).toBe(400);
+    const jpOnly = await create({ titleKo: '일본에서만 보는 가짜' });
+    const twiceTitle = fake.titles.find((x) => x.tmdb === 1011)!;
+    twiceTitle.watchJp = { flatrate: [907] };
+    await call('PUT', `/works/${jpOnly.id}/info`, { provider: 'tmdb', kind: 'tv', externalId: '1011' });
+    const brief = async () => (await call<Work[]>('GET', '/works')).data.find((x) => x.id === jpOnly.id)!.infoBrief!.streaming;
+    expect(await brief()).toMatchObject({ region: 'JP', first: false, services: [{ name: 'ニセNEXT' }] });
+    fake.requests.length = 0;
+    expect((await call('PUT', '/info/watch-regions', { regions: ['US', 'KR', 'US'] })).data).toEqual({ regions: ['US', 'KR'] });
+    await expect.poll(async () => (await work(jpOnly.id)).info!.watch!.pending).toEqual([]);
+    expect(places((await work(jpOnly.id)).info, 'US')).toBe('가짜디즈 /  / ');
+    expect(places((await work(jpOnly.id)).info, 'JP')).toBeNull();
+    expect(await brief()).toMatchObject({ region: 'US', first: true });
+    await expect.poll(async () => (await work(sea.id)).info!.watch!.pending).toEqual([]);
+    expect(fake.requests.filter((r) => r.startsWith('api.themoviedb.org')).every((r) => r.includes('/watch/providers'))).toBe(true);
+    expect((await call('GET', '/info/watch-regions', undefined, OTHER)).data).toEqual({ regions: ['KR', 'JP'] });
+    // 받지 못하면 그 나라만 "아직"으로 남고 다른 나라는 그대로
+    fake.fail = [{ match: '/watch/providers', status: 500 }];
+    await call('PUT', '/info/watch-regions', { regions: ['KR', 'JP'] });
+    await expect.poll(() => fake.requests.some((r) => r.includes('/watch/providers'))).toBe(true);
+    expect((await work(jpOnly.id)).info!.watch).toMatchObject({ regions: [{ region: 'KR' }], pending: ['JP'] });
+    fake.fail = [];
+    await at(0).maintain();
+    expect((await work(jpOnly.id)).info!.watch!.pending).toEqual([]);
+    delete twiceTitle.watchJp;
+    await call('DELETE', `/works/${jpOnly.id}`);
 
     // ── 한꺼번에 찾기: 확실한 것만 제안, 저장하지 않음 ──
     const twice = await create({ titleKo: '두 번 만든 가짜' });
@@ -284,9 +321,9 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     expect((await work(sea.id)).info).toMatchObject({ expired: true, watch: null });
     expect(await refsOf('service-logo')).toEqual([]); // 쓰는 작품이 없어진 로고도 지움
 
-    // ── 이 기능 전에 연결한 작품(watch_kr 없음)은 다음 갱신 때 받음 ──
+    // ── 볼 수 있는 곳을 받지 않은 작품은 다음 갱신 때 받음 ──
     await call('PUT', `/works/${twice.id}/info`, { provider: 'tmdb', kind: 'tv', externalId: '1001' });
-    await db.query('UPDATE media_work_info SET watch_kr = NULL, watch_fetched_at = NULL WHERE work_id = $1', [twice.id]);
+    await db.query('UPDATE media_work_info SET watch = NULL, watch_fetched_at = NULL WHERE work_id = $1', [twice.id]);
     expect((await work(twice.id)).info!.watch).toBeNull();
     expect(await at(1).maintain()).toEqual({ refreshed: 0, watched: 1, expired: 0 });
     expect(places((await work(twice.id)).info)).toBe('가짜플릭스,Fakeving /  / Fake Store');
@@ -313,7 +350,51 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
   expect(integrations.has('tmdb')).toBe(false);
 }
 
+/** 한국 값 하나만 있던 때의 자료 → 나라별 (다시 받지 않아도 한국은 그대로 보임) */
+async function oldWatch(db: DbProvider, dir: string): Promise<void> {
+  const { FileMigrationRunner } = await import('@fieldstack/core');
+  const all = path.join(REPO, 'modules', 'media', 'backend', 'migrations');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of fs.readdirSync(all)) if (f < '007') fs.copyFileSync(path.join(all, f), path.join(dir, f));
+  await new FileMigrationRunner(db, 'core', path.join(__dirname, '..', 'migrations', 'core')).run();
+  await new FileMigrationRunner(db, 'media', dir).run();
+  await db.query('INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)', [USER, 'u@example.test', 'x']);
+  const at = '2026-12-20T00:00:00.000Z';
+  const packed = JSON.stringify({ link: null, flatrate: [{ id: 901, name: '가짜플릭스' }], rent: [], buy: [] });
+  for (const [work, watch] of [[OTHER, packed], [USER, null]]) {
+    await db.query("INSERT INTO media_works (id, user_id, kind, title_ko, search_key, aliases, tags, created_at, updated_at) VALUES ($1, $2, 'series', 't', 't', '[]', '[]', $3, $3)", [work, USER, at]);
+    await db.query(
+      `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, genres, watch_kr, watch_fetched_at, fetched_at, created_at)
+       VALUES ($1, $2, $1, 'tmdb', 'tv', '1', 'ko', 't', '[]', $3, $4, $4, $4)`,
+      [work, USER, watch, at],
+    );
+  }
+  await new FileMigrationRunner(db, 'media', all).run();
+  const { infoRow, toInfo } = (await import(path.join(REPO, 'modules', 'media', 'backend', 'info', 'rows.ts'))) as {
+    infoRow(db: DbProvider, user: string, work: string): Promise<Record<string, unknown>>;
+    toInfo(db: DbProvider, row: Record<string, unknown>): Promise<Info>;
+  };
+  expect((await toInfo(db, await infoRow(db, USER, OTHER))).watch).toMatchObject({ regions: [{ region: 'KR', flatrate: [{ id: 901, name: '가짜플릭스' }] }], pending: ['JP'] });
+  expect((await toInfo(db, await infoRow(db, USER, USER))).watch).toBeNull();
+}
+
 describe('미디어 기록 — 작품 정보 찾기·연결 (가짜 공급자)', () => {
+  it('예전 한국 값은 그대로 이어서 보임 (마이그레이션 007)', async () => {
+    const { SqliteProvider } = await import('@fieldstack/core');
+    const lite = new SqliteProvider({ connectionString: path.join(tmpRoot, 'old.db') });
+    await lite.connect();
+    const pg = await createTestPg();
+    const db = pgliteProvider(pg);
+    await db.connect();
+    try {
+      await oldWatch(lite, path.join(tmpRoot, 'old-lite'));
+      await oldWatch(db, path.join(tmpRoot, 'old-pg'));
+    } finally {
+      await lite.disconnect();
+      await pg.close();
+    }
+  }, 60_000);
+
   it('SQLite', async () => {
     const { SqliteProvider } = await import('@fieldstack/core');
     const root = path.join(tmpRoot, 'sqlite');

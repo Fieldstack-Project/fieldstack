@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
-import type { BookOwnership, BookType, MediaBook } from '../types/index.js';
+import type { BookOwnership, BookSort, BookType, MediaBook } from '../types/index.js';
 import { readBooks } from './book-rows.js';
 import { putImage, readImage, removeImage, type FileStore } from './file-store.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
 import { MediaError, nowIso } from './service.js';
+import { sortBooks } from './sort.js';
 
 // ── 도서: 애니의 원작·관련 도서와 보유 권수 ──────────────────────────────
 //
@@ -65,10 +66,10 @@ export class BookService {
     private readonly files: FileStore | null = null,
   ) {}
 
-  async list(userId: string, q?: string): Promise<MediaBook[]> {
+  async list(userId: string, q?: string, sort: BookSort = 'title'): Promise<MediaBook[]> {
     const search = normalizeSearch(q);
     if (q && q.trim() !== '' && search === '') return []; // 기호만 적은 검색어
-    return readBooks(this.db, userId, search ? { search } : {});
+    return sortBooks(await readBooks(this.db, userId, search ? { search } : {}), sort);
   }
 
   async get(userId: string, id: string): Promise<MediaBook | null> {

@@ -4,6 +4,12 @@
 // 답의 모양은 공급자 문서와 같게. 작품은 모두 지어낸 것.
 // 이 파일은 다른 파일을 import 하지 않는다 (node --import 로도 쓸 수 있게).
 
+interface FakeWatch {
+  flatrate?: number[];
+  rent?: number[];
+  buy?: number[];
+}
+
 export interface FakeTitle {
   kind: 'tv' | 'movie';
   ko: string;
@@ -19,17 +25,19 @@ export interface FakeTitle {
   mal?: number;
   wikidata?: string;
   /** 한국에서 볼 수 있는 곳 (FAKE_SERVICES 번호) — 없으면 KR 이 빠진 답 */
-  watch?: { flatrate?: number[]; rent?: number[]; buy?: number[] };
+  watch?: FakeWatch;
+  /** 일본에서 볼 수 있는 곳 */
+  watchJp?: FakeWatch;
 }
 
 export const FAKE_TMDB_KEY = 'fake-tmdb-read-access-token';
 export const FAKE_MAL_KEY = 'fake-mal-client-id';
 
 /** 지어낸 서비스: 번호 → 이름. 번호가 작을수록 앞(display_priority) */
-export const FAKE_SERVICES: Record<number, string> = { 901: '가짜플릭스', 902: 'Fakeving', 903: '가짜웨이브', 904: 'Fake Play', 905: '가짜디즈', 906: 'Fake Store' };
+export const FAKE_SERVICES: Record<number, string> = { 901: '가짜플릭스', 902: 'Fakeving', 903: '가짜웨이브', 904: 'Fake Play', 905: '가짜디즈', 906: 'Fake Store', 907: 'ニセNEXT' };
 
 export const FAKE_TITLES: FakeTitle[] = [
-  { kind: 'tv', ko: '가짜 별의 노래', en: 'Song of Fake Stars', ja: 'ニセ星の歌', date: '2023-04-08', seasons: 2, episodes: 24, anime: true, poster: true, tmdb: 1001, wikidata: 'Q9001', watch: { flatrate: [902, 901], buy: [906] } },
+  { kind: 'tv', ko: '가짜 별의 노래', en: 'Song of Fake Stars', ja: 'ニセ星の歌', date: '2023-04-08', seasons: 2, episodes: 24, anime: true, poster: true, tmdb: 1001, wikidata: 'Q9001', watch: { flatrate: [902, 901], buy: [906] }, watchJp: { flatrate: [907] } },
   { kind: 'tv', ko: '가짜 별의 노래 (애니메이션 1기)', en: 'Song of Fake Stars Season 1', ja: 'ニセ星の歌 第1期', date: '2023-04-08', episodes: 12, anime: true, poster: true, mal: 5001, wikidata: 'Q9002' },
   { kind: 'tv', ko: '가짜 별의 노래', en: 'Fake Star Song (Drama)', ja: '가짜 별의 노래', date: '2019-02-01', seasons: 1, episodes: 16, anime: false, poster: true, tmdb: 1003 },
   { kind: 'tv', ko: '두 번 만든 가짜', en: 'Twice Made Fake', ja: '二度目のニセモノ', date: '1999-10-01', seasons: 1, episodes: 50, anime: true, poster: true, tmdb: 1010 },
@@ -104,10 +112,10 @@ function tmdb(titles: FakeTitle[], url: URL, headers: Headers): Response {
   if (!t) return json({ success: false, status_code: 34 }, 404);
   if (third === 'watch') {
     const service = (id: number) => ({ logo_path: `/service${id}.png`, provider_id: id, provider_name: FAKE_SERVICES[id], display_priority: id - 900 });
-    const kr = Object.fromEntries(Object.entries(t.watch ?? {}).map(([type, ids]) => [type, ids.map(service)]));
+    const region = (code: string, watch: FakeWatch | undefined) =>
+      watch && { [code]: { link: `https://www.themoviedb.org/${head}/${second}/watch?locale=${code}`, ads: [service(903)], ...Object.fromEntries(Object.entries(watch).map(([type, ids]) => [type, (ids as number[]).map(service)])) } };
     // 다른 나라와 광고·무료 구분도 실제처럼 섞여 온다
-    const us = { link: `https://www.themoviedb.org/${head}/${second}/watch?locale=US`, flatrate: [service(905)] };
-    return json({ id: t.tmdb, results: { US: us, ...(t.watch ? { KR: { link: `https://www.themoviedb.org/${head}/${second}/watch?locale=KR`, ads: [service(903)], ...kr } } : {}) } });
+    return json({ id: t.tmdb, results: { ...region('US', { flatrate: [905] }), ...region('KR', t.watch), ...region('JP', t.watchJp) } });
   }
   return json({
     ...listed(t),
