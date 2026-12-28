@@ -35,6 +35,8 @@ import enLocale from "./locales/en.json";
 
 import { WORK_SORTS, type WorkSort } from "../types/index";
 
+import { isMovieEntry } from "../types/series";
+
 registerModuleLocale("media", koLocale, enLocale);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -214,10 +216,10 @@ function MediaList() {
                       size="sm"
                       className="media-next-btn"
                       loading={busy === entry.id}
-                      aria-label={t("nextEpisodeLabel", { name: `${mainTitle(work)} ${entryName(entry)}` })}
-                      onClick={() => void quick(entry.id, () => mediaApi.next(entry.id))}
+                      aria-label={t(isMovieEntry(entry) ? "markSeenLabel" : "nextEpisodeLabel", { name: `${mainTitle(work)} ${entryName(entry)}` })}
+                      onClick={() => void quick(entry.id, () => (isMovieEntry(entry) ? mediaApi.setStatus(entry.id, "completed") : mediaApi.next(entry.id)))}
                     >
-                      {t("nextEpisode")}
+                      {t(isMovieEntry(entry) ? "markSeen" : "nextEpisode")}
                     </Button>
                   </li>
                 ))}

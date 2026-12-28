@@ -452,16 +452,31 @@ a.media-row-main { color: var(--primary); }
 .media-series > li:hover { background: var(--bg-surface); }
 .media-series > li.current { border-color: var(--primary); }
 .media-series-current { color: var(--primary); border-color: var(--primary); }
+.media-series-record { display: flex; flex-wrap: wrap; gap: 0.1rem 0.6rem; font-size: 0.82rem; font-weight: 600; }
+.media-series-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; font-size: 0.8rem; }
+.media-series-actions a { color: var(--primary); }
+.media-series-actions .media-link-btn { min-height: 28px; padding-inline: 0; }
+.media-series .media-tile-name { -webkit-line-clamp: 3; line-clamp: 3; }
+/* 구분점은 앞에 두고 줄의 첫 점은 잘라 낸다 — 줄이 바뀌어도 점이 끝에 남지 않게. */
+.media-series-progress { display: flex; flex-wrap: wrap; margin: 0 0 0 -1rem; clip-path: inset(0 0 0 1rem); font-size: 0.88rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.media-series-progress > span::before { content: "·"; display: inline-block; width: 1rem; text-align: center; color: var(--text-faint); }
+.media-entry-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; font-size: 0.86rem; color: var(--text); }
+.media-pair-list { list-style: none; margin: 0.75rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.media-pair-list > li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0.65rem; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.media-pair-list > li.on { border-color: var(--primary); }
+.media-pair-list > li > span { min-width: 0; overflow-wrap: anywhere; }
+.media-pair-list > li > button { flex: none; }
+.media-pair-list small { display: block; font-size: 0.78rem; color: var(--text-muted); }
 .media-series-links { display: flex; flex-wrap: wrap; gap: 0.1rem 0.6rem; margin-top: auto; padding-top: 0.2rem; font-size: 0.75rem; }
 .media-series-links a, .media-book-origin { color: var(--primary); }
 @container (min-width: 560px) {
-  .media-series { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+  .media-series { grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); }
   .media-series > li:only-child { max-width: 40rem; }
   .media-series .media-tile-poster { width: clamp(100px, 34%, 150px); }
   .media-series .media-tile-name { font-size: 1rem; }
 }
 /* 넷이면 셋 + 하나가 아니라 둘씩 */
-@container (min-width: 560px) and (max-width: 1080px) {
+@container (min-width: 560px) and (max-width: 1251px) {
   .media-series:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

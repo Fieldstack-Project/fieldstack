@@ -32,8 +32,10 @@ import { BookSection } from "./MediaBooks";
 import { EntryFormModal, LinkFormModal, OwnedFormModal, RunFormModal } from "./MediaForms";
 import { InfoSection } from "./MediaInfo";
 import { UndoBar, WorkFormModal, WorkPoster, type UndoState } from "./MediaParts";
-import { SeriesSection } from "./MediaSeries";
+import { SeriesProgressLine, SeriesSection, useSeries } from "./MediaSeries";
 import { WatchSection } from "./MediaWatch";
+
+import { isMovieEntry, isWatched, reachedEnd } from "../types/series";
 
 /**
  * 두 칸으로 나누는 화면 너비(media.css 의 .media-cols 와 같게)와 그때 한 칸의 너비.
@@ -94,6 +96,8 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const series = useSeries(work, load);
 
   const replaceEntry = (entry: MediaEntry) =>
     setWork((w) => (w ? { ...w, entries: w.entries.map((e) => (e.id === entry.id ? entry : e)) } : w));
@@ -182,6 +186,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
           {work.titleEn && <><dt>EN</dt><dd lang="en">{work.titleEn}</dd></>}
           {work.aliases.length > 0 && <><dt>{t("detail.aliases")}</dt><dd>{work.aliases.join(", ")}</dd></>}
         </dl>
+        <SeriesProgressLine work={work} series={series.series} />
         <div className="media-tags">
           <span className="media-badge">{KIND_LABEL[work.kind]}</span>
           {work.categoryIds.map((id) => {
@@ -216,6 +221,8 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
           const latest = e.runs[e.runs.length - 1] ?? null;
           const open = latest && (latest.status === "watching" || latest.status === "on_hold");
           const canNext = Boolean(open) || !latest;
+          const movie = isMovieEntry(e);
+          const ended = reachedEnd(e);
           const canRewatch = latest !== null && (latest.status === "completed" || latest.status === "stopped");
           return (
             <li key={e.id} className={`media-entry st-${e.status}`}>
@@ -238,9 +245,22 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                 {e.completedCount > 0 && <span className="media-done-count">{t("detail.completedTimes", { count: e.completedCount })}</span>}
                 {latest && latest.runNumber > 1 && <span className="media-run-count">{t("detail.currentRun", { n: latest.runNumber })}</span>}
               </div>
+              {ended && (
+                <div className="media-entry-ask">
+                  <span>{t("detail.reachedEnd", { total: e.series?.episodes })}</span>
+                  <Button variant="primary" size="sm" loading={busy === e.id} onClick={() => void quick(e.id, () => mediaApi.setStatus(e.id, "completed"))}>
+                    {t("detail.toCompleted")}
+                  </Button>
+                </div>
+              )}
               <div className="media-entry-actions">
-                {canNext && (
-                  <Button variant="primary" size="sm" className="media-next-btn" loading={busy === e.id} aria-label={t("nextEpisodeLabel", { name: entryName(e) })} onClick={() => void quick(e.id, () => mediaApi.next(e.id))}>
+                {movie && (open || !isWatched(e)) && (
+                  <Button variant="primary" size="sm" className="media-next-btn" loading={busy === e.id} aria-label={t("markSeenLabel", { name: entryName(e) })} onClick={() => void quick(e.id, () => mediaApi.setStatus(e.id, "completed"))}>
+                    {t("markSeen")}
+                  </Button>
+                )}
+                {!movie && canNext && (
+                  <Button variant={ended ? "ghost" : "primary"} size="sm" className="media-next-btn" loading={busy === e.id} aria-label={t("nextEpisodeLabel", { name: entryName(e) })} onClick={() => void quick(e.id, () => mediaApi.next(e.id))}>
                     {t("nextEpisode")}
                   </Button>
                 )}
@@ -450,7 +470,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
         </>
       )}
 
-      <SeriesSection work={work} />
+      <SeriesSection work={work} state={series} />
 
       {!layout?.plain && (
         <div className={below.length > 0 ? "media-cols" : ""}>

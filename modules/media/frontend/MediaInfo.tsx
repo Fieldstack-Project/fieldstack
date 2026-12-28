@@ -126,7 +126,7 @@ function CandidateBody({ c }: { c: InfoCandidate }) {
   );
 }
 
-// ── 후보를 골라 연결하는 창 ──────────────────────────────────────────────
+// ── 후보를 찾아 고르는 창 ──────────────────────────────────────────────
 
 export interface FinderTarget {
   id: string;
@@ -134,27 +134,56 @@ export interface FinderTarget {
   kind: WorkKind;
 }
 
+/** 후보를 골라 작품에 연결 */
 export function InfoFinder({ target, onClose, onLinked }: { target: FinderTarget | null; onClose: () => void; onLinked: (workId: string) => void }) {
   const lang = useInfoLang();
-  const { states, error: stateError } = useInfoStates(target !== null);
-  const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<InfoKind>("tv");
+  if (!target) return null;
+  return (
+    <CandidateFinder
+      key={target.id}
+      heading={t("info.finderTitle", { title: target.title })}
+      initialQuery={target.title}
+      initialKind={kindOf(target.kind)}
+      pickLabel="info.link"
+      pickNamed="info.linkNamed"
+      onClose={onClose}
+      onPick={async (c) => {
+        await infoApi.link(target.id, c, lang);
+        onLinked(target.id);
+      }}
+    />
+  );
+}
+
+/** only: 이 공급자의 후보만 */
+export function CandidateFinder({
+  heading,
+  initialQuery,
+  initialKind,
+  pickLabel,
+  pickNamed,
+  only = INFO_PROVIDERS,
+  onPick,
+  onClose,
+}: {
+  heading: string;
+  initialQuery: string;
+  initialKind: InfoKind;
+  pickLabel: string;
+  pickNamed: string;
+  only?: readonly InfoProviderId[];
+  onPick: (c: InfoCandidate) => Promise<void>;
+  onClose: () => void;
+}) {
+  const lang = useInfoLang();
+  const { states, error: stateError } = useInfoStates(true);
+  const [query, setQuery] = useState(initialQuery);
+  const [kind, setKind] = useState<InfoKind>(initialKind);
   const [result, setResult] = useState<InfoSearchResult | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // 창을 닫거나 다시 찾은 뒤에 늦게 온 답은 버린다
+  // 다시 찾은 뒤에 늦게 온 답은 버린다
   const turn = useRef(0);
-
-  useEffect(() => {
-    turn.current++;
-    setQuery(target?.title ?? "");
-    setKind(target ? kindOf(target.kind) : "tv");
-    setResult(null);
-    setBusy(null);
-    setError(null);
-  }, [target]);
-
-  if (!target) return null;
 
   const search = async () => {
     const mine = ++turn.current;
@@ -162,7 +191,7 @@ export function InfoFinder({ target, onClose, onLinked }: { target: FinderTarget
     setError(null);
     try {
       const r = await infoApi.search(query.trim(), kind, lang);
-      if (mine === turn.current) setResult(r);
+      if (mine === turn.current) setResult({ ...r, candidates: r.candidates.filter((c) => only.includes(c.provider)) });
     } catch (e) {
       if (mine === turn.current) setError((e as Error).message);
     } finally {
@@ -170,13 +199,12 @@ export function InfoFinder({ target, onClose, onLinked }: { target: FinderTarget
     }
   };
 
-  const link = async (c: InfoCandidate) => {
+  const pick = async (c: InfoCandidate) => {
     const mine = ++turn.current;
     setBusy(`${c.provider}:${c.externalId}`);
     setError(null);
     try {
-      await infoApi.link(target.id, c, lang);
-      onLinked(target.id);
+      await onPick(c);
     } catch (e) {
       if (mine === turn.current) setError((e as Error).message);
     } finally {
@@ -185,7 +213,7 @@ export function InfoFinder({ target, onClose, onLinked }: { target: FinderTarget
   };
 
   return (
-    <Modal open onClose={onClose} title={t("info.finderTitle", { title: target.title })} size="lg">
+    <Modal open onClose={onClose} title={heading} size="lg">
       <div className="media-form">
         {(error ?? stateError) && <Alert variant="error">{error ?? stateError}</Alert>}
         {states ? <ProviderStates states={states} /> : !stateError && <Spinner />}
@@ -223,8 +251,8 @@ export function InfoFinder({ target, onClose, onLinked }: { target: FinderTarget
                 return (
                   <li key={key} className="media-info-cand">
                     <CandidateBody c={c} />
-                    <Button size="sm" loading={busy === key} disabled={busy !== null} aria-label={t("info.linkNamed", { title: c.titleLocal ?? c.title, source: PROVIDER_NAME[c.provider] })} onClick={() => void link(c)}>
-                      {t("info.link")}
+                    <Button size="sm" loading={busy === key} disabled={busy !== null} aria-label={t(pickNamed, { title: c.titleLocal ?? c.title, source: PROVIDER_NAME[c.provider] })} onClick={() => void pick(c)}>
+                      {t(pickLabel)}
                     </Button>
                   </li>
                 );

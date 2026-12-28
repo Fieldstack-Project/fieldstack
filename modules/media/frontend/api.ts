@@ -45,6 +45,8 @@ export type {
 };
 export type { WatchRun } from "../types/index";
 
+import { isMovieEntry, isWatched, totalOf } from "../types/series";
+
 const BASE = "/api/media";
 
 // ── 화면 이름 ──────────────────────────────────────────────────────
@@ -101,14 +103,28 @@ export function entryName(e: { label: string | null; title: string | null; entry
   return e.title ? `${base} · ${e.title}` : base;
 }
 
-/** 진행 표시 (예: '3 / 12화', '3화', '12화 완료') */
+/** 진행 표시 (예: '3 / 12화', '3화', '12화 완료'). 전체 회차를 적지 않았으면 짝인 시리즈 구성의 것으로, 극장판은 봤음/안 봄 */
 export function progressText(e: MediaEntry): string {
   const run = e.runs[e.runs.length - 1];
-  if (!run) return e.totalEpisodes != null ? t("progress.total", { total: e.totalEpisodes }) : "";
-  const ep = run.lastEpisode;
-  const total = e.totalEpisodes;
+  if (isMovieEntry(e)) return isWatched(e) ? t("progress.seen") : run ? STATUS_LABEL[e.status] : t("progress.notSeen");
+  const total = totalOf(e);
+  if (!run) return total != null ? t("progress.total", { total }) : "";
+  // 화수를 적지 않고 완료한 것도 전체 회차를 알면 다 본 것으로
+  const ep = run.status === "completed" && e.series?.episodes != null ? (run.lastEpisode || total) : run.lastEpisode;
   if (ep == null) return total != null ? t("progress.unknownOf", { total }) : t("progress.unknown");
   return total != null ? t("progress.of", { ep, total }) : t("progress.ep", { ep });
+}
+
+/** 시리즈 구성 카드의 내 상태 (예: '완료', '보는 중 5/13', '아직 안 봄') */
+export function recordText(e: MediaEntry): string {
+  if (isMovieEntry(e)) return progressText(e);
+  if (e.status === "completed") return STATUS_LABEL.completed;
+  const run = e.runs[e.runs.length - 1];
+  if (e.status === "planned") return t(isWatched(e) ? "status.completed" : "detail.notWatched");
+  if (e.status === "waiting_sequel") return STATUS_LABEL.waiting_sequel;
+  const total = totalOf(e);
+  const at = run?.lastEpisode != null ? (total != null ? `${run.lastEpisode}/${total}` : t("progress.ep", { ep: run.lastEpisode })) : null;
+  return [e.status === "watching" ? t("series.watching") : STATUS_LABEL[e.status], at].filter(Boolean).join(" ");
 }
 
 // ── 호출 ──────────────────────────────────────────────────────────

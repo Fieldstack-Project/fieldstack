@@ -122,7 +122,9 @@
     "unknownOf": "? / {{total}} ep",
     "unknown": "Episodes unknown",
     "of": "{{ep}} / {{total}} ep",
-    "ep": "Ep {{ep}}"
+    "ep": "Ep {{ep}}",
+    "seen": "Watched",
+    "notSeen": "Not watched"
   },
   "requestFailed": "Request failed ({{status}})",
   "imageTooLarge": "Images can be up to 5 MB.",
@@ -275,7 +277,9 @@
     "reviewTarget": "Review for",
     "review": "Review",
     "reviewPlaceholder": "Write freely",
-    "memoPlaceholder": "Notes (optional)"
+    "memoPlaceholder": "Notes (optional)",
+    "reachedEnd": "You have watched all {{total}} episodes. Mark as completed?",
+    "toCompleted": "Mark completed"
   },
   "import": {
     "open": "Import",
@@ -478,7 +482,7 @@
     "fetchedAt": "Fetched {{date}}",
     "refresh": "Fetch again",
     "unlink": "Unlink",
-    "confirmUnlink": "Unlink this info? Only the fetched details and poster are deleted. What you typed stays.",
+    "confirmUnlink": "Unlink this title? The fetched details and posters are deleted and entries are unlinked from the series. Your watch entries and everything you typed stay.",
     "expired": "The details were deleted because they were kept as long as allowed or are gone from the source. Fetch them again or change the match.",
     "bulkTitle": "Find info for many titles",
     "bulkIntro": "These titles have no linked info yet. A title is preselected only when exactly one animation has the same name; you choose the rest. Nothing is saved until you link it.",
@@ -582,6 +586,31 @@
       "spin_off": "Spin-off",
       "summary": "Recap",
       "alternative": "Alternative"
+    },
+    "watching": "Watching",
+    "noRecord": "No entry",
+    "addRecord": "Add entry",
+    "pair": "Link an entry",
+    "changePair": "Change link",
+    "seasonLabel": "Season {{n}}",
+    "pairTitle": "Link a watch entry — {{title}}",
+    "pairHint": "Choose your entry for this title. Its status, episodes, and dates will not change.",
+    "pairThis": "Link",
+    "unpair": "Unlink",
+    "pairedElsewhere": "linked to another title",
+    "add": "+ Add title",
+    "addTitle": "Add a title to this series",
+    "addPick": "Add",
+    "addNamed": "Add {{title}} ({{source}})",
+    "remove": "Remove",
+    "confirmRemove": "Remove \"{{title}}\" from this series? Your watch entries stay.",
+    "progress": {
+      "seasons": "{{done}} of {{total}} seasons completed",
+      "episodes": "{{watched}} of {{total}} episodes",
+      "watched": "{{watched}} episodes watched",
+      "movies": "{{done}} of {{total}} movies watched"
     }
-  }
+  },
+  "markSeen": "Watched",
+  "markSeenLabel": "Mark {{name}} as watched"
 }

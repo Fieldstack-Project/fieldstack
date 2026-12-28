@@ -122,7 +122,9 @@
     "unknownOf": "? / {{total}}화",
     "unknown": "화수 미상",
     "of": "{{ep}} / {{total}}화",
-    "ep": "{{ep}}화"
+    "ep": "{{ep}}화",
+    "seen": "봤음",
+    "notSeen": "안 봄"
   },
   "requestFailed": "요청 실패 ({{status}})",
   "imageTooLarge": "그림은 5MB까지 넣을 수 있습니다.",
@@ -275,7 +277,9 @@
     "reviewTarget": "후기 대상",
     "review": "후기",
     "reviewPlaceholder": "자유롭게 적어 주세요",
-    "memoPlaceholder": "메모 (선택)"
+    "memoPlaceholder": "메모 (선택)",
+    "reachedEnd": "{{total}}화까지 모두 봤습니다. 완료로 바꿀까요?",
+    "toCompleted": "완료로 바꾸기"
   },
   "import": {
     "open": "가져오기",
@@ -478,7 +482,7 @@
     "fetchedAt": "{{date}}에 받음",
     "refresh": "다시 받기",
     "unlink": "연결 끊기",
-    "confirmUnlink": "연결을 끊을까요? 받은 정보와 포스터만 지워지고, 직접 적은 내용은 그대로입니다.",
+    "confirmUnlink": "연결을 끊을까요? 받은 정보와 포스터가 지워지고, 시리즈 구성과 이은 것도 풀립니다. 시청 기록과 직접 적은 내용은 그대로입니다.",
     "expired": "보관 기간이 지났거나 원래 사이트에서 없어져 내용을 지웠습니다. 다시 받거나 다른 작품으로 바꾸세요.",
     "bulkTitle": "정보 한꺼번에 찾기",
     "bulkIntro": "아직 정보를 연결하지 않은 작품입니다. 제목이 똑같은 애니메이션이 하나뿐일 때만 골라 두고, 나머지는 직접 고릅니다. 연결을 눌러야 저장됩니다.",
@@ -582,6 +586,31 @@
       "spin_off": "스핀오프",
       "summary": "총집편",
       "alternative": "다른 버전"
+    },
+    "watching": "보는 중",
+    "noRecord": "기록 없음",
+    "addRecord": "기록 추가",
+    "pair": "이 기록과 연결",
+    "changePair": "연결 바꾸기",
+    "seasonLabel": "{{n}}기",
+    "pairTitle": "시청 기록 연결 — {{title}}",
+    "pairHint": "이 작품에 해당하는 내 기록을 고르세요. 적어 둔 상태·화수·날짜는 바뀌지 않습니다.",
+    "pairThis": "연결",
+    "unpair": "연결 풀기",
+    "pairedElsewhere": "다른 작품과 연결됨",
+    "add": "+ 작품 더하기",
+    "addTitle": "시리즈 구성에 작품 더하기",
+    "addPick": "더하기",
+    "addNamed": "{{title}} ({{source}}) 더하기",
+    "remove": "빼기",
+    "confirmRemove": "\"{{title}}\"을(를) 시리즈 구성에서 뺄까요? 시청 기록은 그대로 남습니다.",
+    "progress": {
+      "seasons": "시즌 {{total}}개 중 {{done}}개 완료",
+      "episodes": "전체 {{total}}화 중 {{watched}}화",
+      "watched": "{{watched}}화 봄",
+      "movies": "극장판 {{total}}편 중 {{done}}편 봄"
     }
-  }
+  },
+  "markSeen": "봤음",
+  "markSeenLabel": "{{name}} 봤음으로 기록"
 }

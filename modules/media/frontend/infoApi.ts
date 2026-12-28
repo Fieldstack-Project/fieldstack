@@ -37,6 +37,12 @@ export const infoApi = {
   unlink: (workId: string) => send<void>("DELETE", `/works/${workId}/info`),
   series: (workId: string) => send<WorkSeries>("GET", `/works/${workId}/series`),
   fetchSeries: (workId: string) => send<WorkSeries>("POST", `/works/${workId}/series`),
+  /** 저절로 찾지 못한 작품을 시리즈 구성에 더하고 빼기 */
+  addSeriesItem: (workId: string, c: InfoPick) =>
+    send<WorkSeries>("POST", `/works/${workId}/series/added`, { provider: c.provider, kind: c.kind, externalId: c.externalId }),
+  removeSeriesItem: (workId: string, itemId: string) => send<WorkSeries>("DELETE", `/works/${workId}/series/added/${itemId}`),
+  /** 시청 항목을 시리즈 구성의 카드와 잇는다 (itemId 가 null 이면 푼다) */
+  pairEntry: (workId: string, entryId: string, itemId: string | null) => send<WorkSeries>("PUT", `/works/${workId}/series/pair`, { entryId, itemId }),
   async seriesPosterUrl(workId: string, itemId: string): Promise<string | null> {
     const res = await apiFetch(`${BASE}/works/${workId}/series/${itemId}/poster`);
     return res.ok ? URL.createObjectURL(await res.blob()) : null;
