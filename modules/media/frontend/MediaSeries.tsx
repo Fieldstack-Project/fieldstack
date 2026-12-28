@@ -79,13 +79,15 @@ export function SeriesSection({ work }: { work: MediaWorkDetail }) {
       {!fetching && series && !others && !error && <p className="media-hint">{t("series.none")}</p>}
       {series && others && (
         <>
-          <ul className="media-series">
-            {series.items.map((item) => (
-              <li key={item.id} className={item.current ? "current" : ""}>
-                <SeriesCard workId={work.id} item={item} />
-              </li>
-            ))}
-          </ul>
+          <div className="media-tiles-wrap">
+            <ul className="media-series">
+              {series.items.map((item) => (
+                <li key={item.id} className={`media-tile ${item.current ? "current" : ""}`}>
+                  <SeriesCard workId={work.id} item={item} />
+                </li>
+              ))}
+            </ul>
+          </div>
           {series.fetchedAt && <p className="media-ott-foot">{t("info.fetchedAt", { date: formatDateTime(series.fetchedAt) })}</p>}
           <InfoCredits providers={series.providers} />
         </>
@@ -103,24 +105,26 @@ function SeriesCard({ workId, item }: { workId: string; item: SeriesItem }) {
         version={`${item.id}:${item.posterVersion ?? ""}`}
         alt={t("posterAlt", { title: item.title })}
         empty={item.type === "movie" ? "🎞" : "📺"}
-        className="media-series-poster"
+        className="media-tile-poster"
       />
-      <span className="media-tile-badges">
-        {item.current && <span className="media-badge media-series-current">{t("series.current")}</span>}
-        {item.type !== "other" && <span className="media-badge">{t(`series.type.${item.type}`)}</span>}
-        {item.relation && <span className="media-badge">{t(`series.relation.${item.relation}`)}</span>}
-      </span>
-      <span className="media-series-name">{item.title}</span>
-      {item.originalTitle && <span className="media-tile-original" title={item.originalTitle}>{item.originalTitle}</span>}
-      {facts && <span className="media-row-sub">{facts}</span>}
-      <span className="media-series-links">
-        {item.workId && <a href={`#media/${item.workId}`}>{t("series.mine")}</a>}
-        {item.links.map((l) => (
-          <a key={l.provider} href={l.url} target="_blank" rel="noopener noreferrer" aria-label={`${item.title} — ${t("info.openPage", { source: PROVIDER_NAME[l.provider] })}`}>
-            {PROVIDER_NAME[l.provider]} ↗
-          </a>
-        ))}
-      </span>
+      <div className="media-tile-body">
+        <span className="media-tile-badges">
+          {item.current && <span className="media-badge media-series-current">{t("series.current")}</span>}
+          {item.type !== "other" && <span className="media-badge">{t(`series.type.${item.type}`)}</span>}
+          {item.relation && <span className="media-badge">{t(`series.relation.${item.relation}`)}</span>}
+        </span>
+        <span className="media-tile-name">{item.title}</span>
+        {item.originalTitle && <span className="media-tile-original" title={item.originalTitle}>{item.originalTitle}</span>}
+        {facts && <span className="media-row-sub">{facts}</span>}
+        <span className="media-series-links">
+          {item.workId && <a href={`#media/${item.workId}`}>{t("series.mine")}</a>}
+          {item.links.map((l) => (
+            <a key={l.provider} href={l.url} target="_blank" rel="noopener noreferrer" aria-label={`${item.title} — ${t("info.openPage", { source: PROVIDER_NAME[l.provider] })}`}>
+              {PROVIDER_NAME[l.provider]} ↗
+            </a>
+          ))}
+        </span>
+      </div>
     </>
   );
 }

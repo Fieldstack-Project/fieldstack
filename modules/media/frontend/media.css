@@ -446,15 +446,24 @@ a.media-row-main { color: var(--primary); }
 .media-tile-ott .media-ott-logo { width: 20px; height: 20px; border-radius: 4px; }
 .media-tile-ott .media-ott-letter { font-size: 0.62rem; }
 
-/* ── 시리즈 구성 ── */
-.media-series { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.75rem; }
-.media-series > li { min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 0.5rem; }
+/* ── 시리즈 구성 ── 카드 모양은 카드 보기(.media-tile)와 같고, 몇 개뿐이어도 전체 폭을 채운다 */
+.media-series { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.media-series > li { min-width: 0; }
+.media-series > li:hover { background: var(--bg-surface); }
 .media-series > li.current { border-color: var(--primary); }
-.media-series-poster { width: 100%; height: auto; aspect-ratio: 2 / 3; font-size: 2rem; margin-bottom: 0.2rem; }
 .media-series-current { color: var(--primary); border-color: var(--primary); }
-.media-series-name { font-size: 0.88rem; font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
 .media-series-links { display: flex; flex-wrap: wrap; gap: 0.1rem 0.6rem; margin-top: auto; padding-top: 0.2rem; font-size: 0.75rem; }
 .media-series-links a, .media-book-origin { color: var(--primary); }
+@container (min-width: 560px) {
+  .media-series { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+  .media-series > li:only-child { max-width: 40rem; }
+  .media-series .media-tile-poster { width: clamp(100px, 34%, 150px); }
+  .media-series .media-tile-name { font-size: 1rem; }
+}
+/* 넷이면 셋 + 하나가 아니라 둘씩 */
+@container (min-width: 560px) and (max-width: 1080px) {
+  .media-series:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* ── 원작 찾기 (도서 창) ── */
 .media-origin { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
@@ -472,7 +481,9 @@ a.media-row-main { color: var(--primary); }
   .media-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2rem; align-items: start; }
   .media-poster-lg { width: 220px; height: 328px; }
   .media-detail-title { font-size: 1.6rem; }
-  .media-series { grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 1rem; }
+  .media-cols > div > .media-section:first-child { margin-top: 0; }
+  .media-entries.wide { display: grid; grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr)); }
+  .media-entries.wide:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .media-card-poster { width: 72px; height: 104px; }
   .media-book-list .media-book-cover { width: 60px; height: 87px; }
 }
