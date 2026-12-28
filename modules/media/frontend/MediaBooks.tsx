@@ -18,6 +18,9 @@ import {
 import { t } from "./i18n";
 import { FormModal, parseCount } from "./MediaForms";
 import { BlobImg } from "./MediaParts";
+import { BOOK_SORT_KEY, SortSelect, loadSort, saveSort } from "./MediaSort";
+
+import { BOOK_SORTS, type BookSort } from "../types/index";
 
 // ── 도서: 애니의 원작·관련 도서와 보유 권수 ────────────────────────────
 // 작품 상세의 한 부분(BookSection)과, 애니 없는 도서까지 모두 보는 목록(#media/books).
@@ -161,19 +164,20 @@ export function MediaBooks() {
   const [works, setWorks] = useState<WorkOption[]>([]);
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<BookSort>(() => loadSort(BOOK_SORT_KEY, BOOK_SORTS));
   const [error, setError] = useState<string | null>(null);
   const [edit, setEdit] = useState<MediaBook | "new" | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [list, all] = await Promise.all([mediaApi.listBooks(query || undefined), mediaApi.listWorks()]);
+      const [list, all] = await Promise.all([mediaApi.listBooks(sort, query || undefined), mediaApi.listWorks()]);
       setBooks(list);
       setWorks(all.map((w) => ({ id: w.id, title: mainTitle(w) })));
       setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [query]);
+  }, [query, sort]);
 
   useEffect(() => {
     void load();
@@ -202,6 +206,16 @@ export function MediaBooks() {
         onSearch={setQuery}
         onClear={() => setQ("")}
       />
+      <div className="media-filters">
+        <SortSelect
+          value={sort}
+          sorts={BOOK_SORTS}
+          onChange={(s) => {
+            setSort(s);
+            saveSort(BOOK_SORT_KEY, s);
+          }}
+        />
+      </div>
       {error && (
         <Alert variant="error" onClose={() => setError(null)}>
           {error}
@@ -213,7 +227,7 @@ export function MediaBooks() {
         </div>
       )}
       {books?.length === 0 && <p className="media-hint">{query ? t("book.noMatch") : t("book.empty")}</p>}
-      <ul className="media-rows">
+      <ul className="media-rows media-book-list">
         {books?.map((b) => (
           <BookRow key={b.id} book={b} workTitle={titleOf(b.workId)} onEdit={() => setEdit(b)} />
         ))}

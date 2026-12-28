@@ -501,16 +501,49 @@
     }
   },
   "watch": {
-    "title": "볼 수 있는 곳 (한국)",
+    "title": "볼 수 있는 곳",
     "type": {
       "flatrate": "구독",
       "rent": "대여",
       "buy": "구매"
     },
-    "none": "한국에서 구독·대여·구매로 볼 수 있는 곳을 찾지 못했습니다.",
+    "none": "구독·대여·구매로 볼 수 있는 곳을 찾지 못했습니다.",
     "notYet": "아직 받지 않았습니다. 아래 작품 정보에서 \"다시 받기\"를 누르면 받습니다.",
     "source": "자료 제공",
     "asOf": "{{date}} 기준",
-    "cardLabel": "구독으로 볼 수 있는 곳: {{names}}"
+    "cardLabel": "구독으로 볼 수 있는 곳 ({{region}}): {{names}}",
+    "fetching": "볼 수 있는 곳을 받는 중입니다…",
+    "fetchingRegions": "{{names}}: 받는 중입니다…",
+    "pending": "{{names}}: 아직 받지 않았습니다. 하루 한 번의 갱신 때 받거나, 작품 정보의 \"다시 받기\"를 누르세요.",
+    "regions": "나라 고르기",
+    "regionsTitle": "볼 수 있는 곳의 나라",
+    "regionsHint": "고른 나라의 구독·대여·구매를 받습니다. 카드에는 위에 있는 나라의 구독 서비스가 먼저 보입니다.",
+    "regionAdd": "+ 나라 더하기",
+    "regionUp": "{{name}} 위로",
+    "regionRemove": "{{name}} 빼기",
+    "own": "직접 넣은 링크",
+    "how": {
+      "direct": "직접 링크",
+      "search": "검색",
+      "home": "첫 화면",
+      "tmdb": "TMDB"
+    },
+    "addLink": "+ 서비스 링크",
+    "editLink": "{{name}} 링크 고치기",
+    "linkTitle": "{{name}} 링크",
+    "linkHint": "이 작품의 주소를 넣으면 검색 대신 바로 갑니다. 아래 \"링크\" 목록에도 함께 보입니다.",
+    "addLinkHint": "라프텔처럼 목록에 없는 서비스의 작품 주소를 붙여 넣으세요.",
+    "wrongService": "{{name}}의 작품 주소가 아닙니다.",
+    "unknownService": "알아보지 못한 서비스의 주소입니다. 아래 \"링크\"에 넣어 주세요."
+  },
+  "sort": {
+    "label": "정렬",
+    "updated": "최근 수정순",
+    "title": "가나다순",
+    "title_desc": "가나다 거꾸로",
+    "added": "최근 추가순",
+    "added_old": "오래전 추가순",
+    "year": "새 작품순 (연도)",
+    "year_old": "옛 작품순 (연도)"
   }
 }

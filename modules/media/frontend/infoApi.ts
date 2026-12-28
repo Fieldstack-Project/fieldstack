@@ -32,6 +32,8 @@ export const infoApi = {
     send<WorkInfo>("PUT", `/works/${workId}/info`, { provider: c.provider, kind: c.kind, externalId: c.externalId, lang }),
   refresh: (workId: string) => send<WorkInfo>("POST", `/works/${workId}/info/refresh`),
   unlink: (workId: string) => send<void>("DELETE", `/works/${workId}/info`),
+  watchRegions: () => send<{ regions: string[] }>("GET", "/info/watch-regions"),
+  setWatchRegions: (regions: string[]) => send<{ regions: string[] }>("PUT", "/info/watch-regions", { regions }),
   /** 후보의 작은 포스터 (서버를 거쳐 받음) */
   async thumbUrl(provider: InfoProviderId, poster: string): Promise<string | null> {
     const res = await apiFetch(`${BASE}/info/thumb?${new URLSearchParams({ provider, poster })}`);

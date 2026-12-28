@@ -28,9 +28,12 @@ import { MediaCards, loadViewMode, saveViewMode, type MediaViewMode } from "./Me
 import { MediaDetail } from "./MediaDetail";
 import { MediaImport } from "./MediaImport";
 import { InfoCredits, MediaInfoBulk } from "./MediaInfo";
+import { SortSelect, WORK_SORT_KEY, loadSort, saveSort } from "./MediaSort";
 import { CategoryModal, UndoBar, WorkFormModal, WorkPoster, type UndoState } from "./MediaParts";
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
+
+import { WORK_SORTS, type WorkSort } from "../types/index";
 
 registerModuleLocale("media", koLocale, enLocale);
 
@@ -62,12 +65,13 @@ function MediaList() {
   const [undo, setUndo] = useState<UndoState | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showCats, setShowCats] = useState(false);
+  const [sort, setSort] = useState<WorkSort>(() => loadSort(WORK_SORT_KEY, WORK_SORTS));
   const [view, setView] = useState<MediaViewMode>(loadViewMode);
 
   const load = useCallback(async () => {
     try {
       const [list, cats] = await Promise.all([
-        mediaApi.listWorks({ q: query || undefined, status: status === "all" ? undefined : status, kind: kind === "all" ? undefined : kind }),
+        mediaApi.listWorks({ q: query || undefined, status: status === "all" ? undefined : status, kind: kind === "all" ? undefined : kind, sort }),
         mediaApi.listCategories(),
       ]);
       setWorks(list);
@@ -76,7 +80,7 @@ function MediaList() {
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [query, status, kind]);
+  }, [query, status, kind, sort]);
 
   useEffect(() => {
     void load();
@@ -155,7 +159,16 @@ function MediaList() {
             {k === "all" ? t("list.allKinds") : KIND_LABEL[k]}
           </button>
         ))}
-        <div className="media-seg media-view-switch" role="group" aria-label={t("cards.viewLabel")}>
+        <SortSelect
+          className="media-view-switch"
+          value={sort}
+          sorts={WORK_SORTS}
+          onChange={(s) => {
+            setSort(s);
+            saveSort(WORK_SORT_KEY, s);
+          }}
+        />
+        <div className="media-seg" role="group" aria-label={t("cards.viewLabel")}>
           {(["cards", "list"] as const).map((v) => (
             <button
               key={v}
@@ -274,7 +287,7 @@ function MediaList() {
           )}
           <InfoCredits
             providers={works.flatMap((w) => (w.infoBrief ? [w.infoBrief.provider] : []))}
-            justWatch={view === "cards" && works.some((w) => w.infoBrief !== null && w.infoBrief.streaming.length > 0)}
+            justWatch={view === "cards" && works.some((w) => w.infoBrief?.streaming)}
           />
         </>
       )}

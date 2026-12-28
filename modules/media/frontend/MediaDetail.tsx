@@ -183,189 +183,197 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
       {error && <Alert variant="error" onClose={() => setError(null)}>{error}</Alert>}
       {notice && <Alert variant="success" onClose={() => setNotice(null)}>{notice}</Alert>}
 
-      {/* ── 시청 (항목마다) ── */}
-      <section className="media-section" aria-labelledby="media-sec-watch">
-        <div className="media-section-head">
-          <h3 id="media-sec-watch" className="media-section-title">{t("detail.watch")}</h3>
-          <Button size="sm" onClick={() => setEntryEdit("new")}>{t("detail.addEntry")}</Button>
-        </div>
-        <ul className="media-entries">
-          {work.entries.map((e) => {
-            const latest = e.runs[e.runs.length - 1] ?? null;
-            const open = latest && (latest.status === "watching" || latest.status === "on_hold");
-            const canNext = Boolean(open) || !latest;
-            const canRewatch = latest !== null && (latest.status === "completed" || latest.status === "stopped");
-            return (
-              <li key={e.id} className={`media-entry st-${e.status}`}>
-                <div className="media-entry-head">
-                  <div className="media-entry-name">
-                    <span>{entryName(e)}</span>
-                    <span className="media-badge">{ENTRY_TYPE_LABEL[e.entryType]}</span>
+      <div className="media-cols">
+        {/* ── 시청 (항목마다) ── */}
+        <section className="media-section" aria-labelledby="media-sec-watch">
+          <div className="media-section-head">
+            <h3 id="media-sec-watch" className="media-section-title">{t("detail.watch")}</h3>
+            <Button size="sm" onClick={() => setEntryEdit("new")}>{t("detail.addEntry")}</Button>
+          </div>
+          <ul className="media-entries">
+            {work.entries.map((e) => {
+              const latest = e.runs[e.runs.length - 1] ?? null;
+              const open = latest && (latest.status === "watching" || latest.status === "on_hold");
+              const canNext = Boolean(open) || !latest;
+              const canRewatch = latest !== null && (latest.status === "completed" || latest.status === "stopped");
+              return (
+                <li key={e.id} className={`media-entry st-${e.status}`}>
+                  <div className="media-entry-head">
+                    <div className="media-entry-name">
+                      <span>{entryName(e)}</span>
+                      <span className="media-badge">{ENTRY_TYPE_LABEL[e.entryType]}</span>
+                    </div>
+                    <Select
+                      className="media-status-select"
+                      aria-label={t("detail.statusOf", { name: entryName(e) })}
+                      value={e.status}
+                      disabled={busy === e.id}
+                      onChange={(ev) => void quick(e.id, () => mediaApi.setStatus(e.id, ev.target.value as WatchStatus))}
+                      options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+                    />
                   </div>
-                  <Select
-                    className="media-status-select"
-                    aria-label={t("detail.statusOf", { name: entryName(e) })}
-                    value={e.status}
-                    disabled={busy === e.id}
-                    onChange={(ev) => void quick(e.id, () => mediaApi.setStatus(e.id, ev.target.value as WatchStatus))}
-                    options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
-                  />
-                </div>
-                <div className="media-entry-progress">
-                  <span>{progressText(e) || t("detail.notWatched")}</span>
-                  {e.completedCount > 0 && <span className="media-done-count">{t("detail.completedTimes", { count: e.completedCount })}</span>}
-                  {latest && latest.runNumber > 1 && <span className="media-run-count">{t("detail.currentRun", { n: latest.runNumber })}</span>}
-                </div>
-                <div className="media-entry-actions">
-                  {canNext && (
-                    <Button variant="primary" size="sm" className="media-next-btn" loading={busy === e.id} aria-label={t("nextEpisodeLabel", { name: entryName(e) })} onClick={() => void quick(e.id, () => mediaApi.next(e.id))}>
-                      {t("nextEpisode")}
+                  <div className="media-entry-progress">
+                    <span>{progressText(e) || t("detail.notWatched")}</span>
+                    {e.completedCount > 0 && <span className="media-done-count">{t("detail.completedTimes", { count: e.completedCount })}</span>}
+                    {latest && latest.runNumber > 1 && <span className="media-run-count">{t("detail.currentRun", { n: latest.runNumber })}</span>}
+                  </div>
+                  <div className="media-entry-actions">
+                    {canNext && (
+                      <Button variant="primary" size="sm" className="media-next-btn" loading={busy === e.id} aria-label={t("nextEpisodeLabel", { name: entryName(e) })} onClick={() => void quick(e.id, () => mediaApi.next(e.id))}>
+                        {t("nextEpisode")}
+                      </Button>
+                    )}
+                    {canRewatch && (
+                      <Button size="sm" loading={busy === e.id} onClick={() => void quick(e.id, () => mediaApi.rewatch(e.id))}>
+                        {t("detail.rewatch")}
+                      </Button>
+                    )}
+                    {e.lastAction && (
+                      <Button size="sm" variant="ghost" disabled={busy === e.id} onClick={() => void quick(e.id, () => mediaApi.undo(e.id))}>
+                        {t("detail.undoAction", { summary: e.lastAction.summary })}
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" aria-expanded={Boolean(openRuns[e.id])} onClick={() => setOpenRuns({ ...openRuns, [e.id]: !openRuns[e.id] })}>
+                      {t("detail.runs", { count: e.runs.length })}
                     </Button>
-                  )}
-                  {canRewatch && (
-                    <Button size="sm" loading={busy === e.id} onClick={() => void quick(e.id, () => mediaApi.rewatch(e.id))}>
-                      {t("detail.rewatch")}
-                    </Button>
-                  )}
-                  {e.lastAction && (
-                    <Button size="sm" variant="ghost" disabled={busy === e.id} onClick={() => void quick(e.id, () => mediaApi.undo(e.id))}>
-                      {t("detail.undoAction", { summary: e.lastAction.summary })}
-                    </Button>
-                  )}
-                  <Button size="sm" variant="ghost" aria-expanded={Boolean(openRuns[e.id])} onClick={() => setOpenRuns({ ...openRuns, [e.id]: !openRuns[e.id] })}>
-                    {t("detail.runs", { count: e.runs.length })}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEntryEdit(e)}>
-                    {t("edit")}
-                  </Button>
-                </div>
-                {openRuns[e.id] && (
-                  <div className="media-runs">
-                    {e.runs.length === 0 && <p className="media-hint">{t("detail.noRuns")}</p>}
-                    <ol>
-                      {e.runs.map((r) => (
-                        <li key={r.id} className="media-run">
-                          <span className="media-run-n">{t("detail.runN", { n: r.runNumber })}</span>
-                          <span className={`media-run-st rs-${r.status}`}>{RUN_STATUS_LABEL[r.status]}</span>
-                          <span>{r.lastEpisode != null ? t("progress.ep", { ep: r.lastEpisode }) : t("progress.unknown")}</span>
-                          <span className="media-run-dates">{r.startedOn ?? "?"} ~ {r.finishedOn ?? (r.status === "completed" ? "?" : "")}</span>
-                          <button type="button" className="media-link-btn" onClick={() => setRunEdit({ entry: e, run: r })}>{t("edit")}</button>
-                        </li>
-                      ))}
-                    </ol>
-                    <Button size="sm" variant="ghost" onClick={() => setRunEdit({ entry: e, run: null })}>
-                      {t("detail.addPastRun")}
+                    <Button size="sm" variant="ghost" onClick={() => setEntryEdit(e)}>
+                      {t("edit")}
                     </Button>
                   </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+                  {openRuns[e.id] && (
+                    <div className="media-runs">
+                      {e.runs.length === 0 && <p className="media-hint">{t("detail.noRuns")}</p>}
+                      <ol>
+                        {e.runs.map((r) => (
+                          <li key={r.id} className="media-run">
+                            <span className="media-run-n">{t("detail.runN", { n: r.runNumber })}</span>
+                            <span className={`media-run-st rs-${r.status}`}>{RUN_STATUS_LABEL[r.status]}</span>
+                            <span>{r.lastEpisode != null ? t("progress.ep", { ep: r.lastEpisode }) : t("progress.unknown")}</span>
+                            <span className="media-run-dates">{r.startedOn ?? "?"} ~ {r.finishedOn ?? (r.status === "completed" ? "?" : "")}</span>
+                            <button type="button" className="media-link-btn" onClick={() => setRunEdit({ entry: e, run: r })}>{t("edit")}</button>
+                          </li>
+                        ))}
+                      </ol>
+                      <Button size="sm" variant="ghost" onClick={() => setRunEdit({ entry: e, run: null })}>
+                        {t("detail.addPastRun")}
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
 
-      <WatchSection info={work.info} />
-
-      <InfoSection work={work} title={title} onChanged={load} />
-
-      {/* ── 후기 ── */}
-      <section className="media-section" aria-labelledby="media-sec-review">
-        <div className="media-section-head">
-          <h3 id="media-sec-review" className="media-section-title">{t("detail.reviews")}</h3>
-          {reviewEdit === null && <Button size="sm" onClick={() => setReviewEdit("new")}>{t("detail.writeReview")}</Button>}
+        <div>
+            <WatchSection work={work} onChanged={load} />
+            <InfoSection work={work} title={title} onChanged={load} />
         </div>
-        {reviewEdit === "new" && (
-          <ReviewEditor
-            review={null}
-            entries={work.entries}
-            onCancel={() => setReviewEdit(null)}
-            onSave={(body) => after(() => mediaApi.addReview(work.id, body), () => setReviewEdit(null), t("detail.reviewSaved"))}
-          />
-        )}
-        {work.reviews.length === 0 && reviewEdit === null && <p className="media-hint">{t("detail.noReviews")}</p>}
-        <ul className="media-reviews">
-          {work.reviews.map((r) =>
-            reviewEdit !== null && reviewEdit !== "new" && reviewEdit.id === r.id ? (
-              <li key={r.id}>
-                <ReviewEditor
-                  review={r}
-                  entries={work.entries}
-                  onCancel={() => setReviewEdit(null)}
-                  onSave={(body) => after(() => mediaApi.updateReview(r.id, body), () => setReviewEdit(null), t("detail.reviewUpdated"))}
-                  onDelete={() => {
-                    if (!window.confirm(t("detail.confirmDeleteReview"))) return Promise.resolve();
-                    return after(() => mediaApi.deleteReview(r.id), () => setReviewEdit(null), t("detail.reviewDeleted"));
-                  }}
-                />
-              </li>
-            ) : (
-              <li key={r.id} className="media-review">
-                <div className="media-review-meta">
-                  <span>{r.entryId && entryById.get(r.entryId) ? entryName(entryById.get(r.entryId)!) : t("wholeWork")}</span>
-                  <span>{formatDateTime(r.updatedAt)}</span>
-                  <button type="button" className="media-link-btn" onClick={() => setReviewEdit(r)}>{t("edit")}</button>
-                </div>
-                {r.body && <p className="media-review-body">{r.body}</p>}
-                {r.memo && <p className="media-review-memo">{t("detail.memoPrefix", { memo: r.memo })}</p>}
-              </li>
-            ),
+      </div>
+
+      <div className="media-cols">
+        {/* ── 후기 ── */}
+        <section className="media-section" aria-labelledby="media-sec-review">
+          <div className="media-section-head">
+            <h3 id="media-sec-review" className="media-section-title">{t("detail.reviews")}</h3>
+            {reviewEdit === null && <Button size="sm" onClick={() => setReviewEdit("new")}>{t("detail.writeReview")}</Button>}
+          </div>
+          {reviewEdit === "new" && (
+            <ReviewEditor
+              review={null}
+              entries={work.entries}
+              onCancel={() => setReviewEdit(null)}
+              onSave={(body) => after(() => mediaApi.addReview(work.id, body), () => setReviewEdit(null), t("detail.reviewSaved"))}
+            />
           )}
-        </ul>
-      </section>
-
-      <BookSection work={work} title={title} onChanged={load} />
-
-      {/* ── 소장 ── */}
-      <section className="media-section" aria-labelledby="media-sec-owned">
-        <div className="media-section-head">
-          <h3 id="media-sec-owned" className="media-section-title">{t("detail.owned")}</h3>
-          <Button size="sm" onClick={() => setOwnedEdit("new")}>{t("detail.addOwned")}</Button>
-        </div>
-        {work.owned.length === 0 ? (
-          <p className="media-hint">{t("detail.ownedHint")}</p>
-        ) : (
-          <ul className="media-rows">
-            {work.owned.map((o) => (
-              <li key={o.id} className={`media-row ${o.owned ? "" : "not-owned"}`}>
-                <span className="media-badge">{OWNED_TYPE_LABEL[o.itemType]}</span>
-                <span className="media-row-main">
-                  {o.label ?? OWNED_TYPE_LABEL[o.itemType]}
-                  {o.entryId && entryById.get(o.entryId) ? ` (${entryName(entryById.get(o.entryId)!)})` : ""}
-                </span>
-                <span className="media-row-qty">{o.quantity != null ? t("detail.quantity", { count: o.quantity }) : t("detail.quantityUnknown")}</span>
-                <span className={`media-owned-flag ${o.owned ? "yes" : "no"}`}>{o.owned ? t("detail.ownedYes") : t("detail.ownedNo")}</span>
-                {o.store && <span className="media-row-sub">{o.store}</span>}
-                <button type="button" className="media-link-btn" onClick={() => setOwnedEdit(o)}>{t("edit")}</button>
-              </li>
-            ))}
+          {work.reviews.length === 0 && reviewEdit === null && <p className="media-hint">{t("detail.noReviews")}</p>}
+          <ul className="media-reviews">
+            {work.reviews.map((r) =>
+              reviewEdit !== null && reviewEdit !== "new" && reviewEdit.id === r.id ? (
+                <li key={r.id}>
+                  <ReviewEditor
+                    review={r}
+                    entries={work.entries}
+                    onCancel={() => setReviewEdit(null)}
+                    onSave={(body) => after(() => mediaApi.updateReview(r.id, body), () => setReviewEdit(null), t("detail.reviewUpdated"))}
+                    onDelete={() => {
+                      if (!window.confirm(t("detail.confirmDeleteReview"))) return Promise.resolve();
+                      return after(() => mediaApi.deleteReview(r.id), () => setReviewEdit(null), t("detail.reviewDeleted"));
+                    }}
+                  />
+                </li>
+              ) : (
+                <li key={r.id} className="media-review">
+                  <div className="media-review-meta">
+                    <span>{r.entryId && entryById.get(r.entryId) ? entryName(entryById.get(r.entryId)!) : t("wholeWork")}</span>
+                    <span>{formatDateTime(r.updatedAt)}</span>
+                    <button type="button" className="media-link-btn" onClick={() => setReviewEdit(r)}>{t("edit")}</button>
+                  </div>
+                  {r.body && <p className="media-review-body">{r.body}</p>}
+                  {r.memo && <p className="media-review-memo">{t("detail.memoPrefix", { memo: r.memo })}</p>}
+                </li>
+              ),
+            )}
           </ul>
-        )}
-      </section>
+        </section>
 
-      {/* ── 링크 ── */}
-      <section className="media-section" aria-labelledby="media-sec-links">
-        <div className="media-section-head">
-          <h3 id="media-sec-links" className="media-section-title">{t("detail.links")}</h3>
-          <Button size="sm" onClick={() => setLinkEdit("new")}>{t("detail.addLink")}</Button>
+        <div>
+          <BookSection work={work} title={title} onChanged={load} />
+
+          {/* ── 소장 ── */}
+          <section className="media-section" aria-labelledby="media-sec-owned">
+            <div className="media-section-head">
+              <h3 id="media-sec-owned" className="media-section-title">{t("detail.owned")}</h3>
+              <Button size="sm" onClick={() => setOwnedEdit("new")}>{t("detail.addOwned")}</Button>
+            </div>
+            {work.owned.length === 0 ? (
+              <p className="media-hint">{t("detail.ownedHint")}</p>
+            ) : (
+              <ul className="media-rows">
+                {work.owned.map((o) => (
+                  <li key={o.id} className={`media-row ${o.owned ? "" : "not-owned"}`}>
+                    <span className="media-badge">{OWNED_TYPE_LABEL[o.itemType]}</span>
+                    <span className="media-row-main">
+                      {o.label ?? OWNED_TYPE_LABEL[o.itemType]}
+                      {o.entryId && entryById.get(o.entryId) ? ` (${entryName(entryById.get(o.entryId)!)})` : ""}
+                    </span>
+                    <span className="media-row-qty">{o.quantity != null ? t("detail.quantity", { count: o.quantity }) : t("detail.quantityUnknown")}</span>
+                    <span className={`media-owned-flag ${o.owned ? "yes" : "no"}`}>{o.owned ? t("detail.ownedYes") : t("detail.ownedNo")}</span>
+                    {o.store && <span className="media-row-sub">{o.store}</span>}
+                    <button type="button" className="media-link-btn" onClick={() => setOwnedEdit(o)}>{t("edit")}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* ── 링크 ── */}
+          <section className="media-section" aria-labelledby="media-sec-links">
+            <div className="media-section-head">
+              <h3 id="media-sec-links" className="media-section-title">{t("detail.links")}</h3>
+              <Button size="sm" onClick={() => setLinkEdit("new")}>{t("detail.addLink")}</Button>
+            </div>
+            {work.links.length === 0 ? (
+              <p className="media-hint">{t("detail.linksHint")}</p>
+            ) : (
+              <ul className="media-rows">
+                {work.links.map((l) => (
+                  <li key={l.id} className="media-row">
+                    <span className="media-badge">{LINK_TYPE_LABEL[l.linkType]}</span>
+                    <a className="media-row-main" href={l.url} target="_blank" rel="noopener noreferrer">
+                      {l.label ?? l.url}
+                    </a>
+                    {l.version && <span className="media-row-sub">{l.version}</span>}
+                    {l.entryId && entryById.get(l.entryId) && <span className="media-row-sub">{entryName(entryById.get(l.entryId)!)}</span>}
+                    <button type="button" className="media-link-btn" onClick={() => setLinkEdit(l)}>{t("edit")}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
         </div>
-        {work.links.length === 0 ? (
-          <p className="media-hint">{t("detail.linksHint")}</p>
-        ) : (
-          <ul className="media-rows">
-            {work.links.map((l) => (
-              <li key={l.id} className="media-row">
-                <span className="media-badge">{LINK_TYPE_LABEL[l.linkType]}</span>
-                <a className="media-row-main" href={l.url} target="_blank" rel="noopener noreferrer">
-                  {l.label ?? l.url}
-                </a>
-                {l.version && <span className="media-row-sub">{l.version}</span>}
-                {l.entryId && entryById.get(l.entryId) && <span className="media-row-sub">{entryName(entryById.get(l.entryId)!)}</span>}
-                <button type="button" className="media-link-btn" onClick={() => setLinkEdit(l)}>{t("edit")}</button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      </div>
 
       <div className="media-danger">
         <Button

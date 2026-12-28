@@ -4,6 +4,7 @@ import { t } from "./i18n";
 
 import type {
   BookOwnership,
+  BookSort,
   BookType,
   EntryType,
   LinkType,
@@ -20,6 +21,7 @@ import type {
   RunStatus,
   WatchStatus,
   WorkKind,
+  WorkSort,
 } from "../types/index";
 
 export type {
@@ -129,6 +131,7 @@ export interface WorkListQuery {
   status?: WatchStatus;
   kind?: WorkKind;
   category?: string;
+  sort?: WorkSort;
 }
 
 /** 서버의 한도(backend/file-store.ts IMAGE_MAX_BYTES)와 같게 */
@@ -191,7 +194,7 @@ export const mediaApi = {
   updateOwned: (id: string, body: unknown) => send<OwnedItem>("PUT", `/owned/${id}`, body),
   deleteOwned: (id: string) => send<void>("DELETE", `/owned/${id}`),
 
-  listBooks: (q?: string) => send<MediaBook[]>("GET", `/books${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  listBooks: (sort: BookSort, q?: string) => send<MediaBook[]>("GET", `/books?${new URLSearchParams({ sort, ...(q ? { q } : {}) })}`),
   addBook: (body: unknown) => send<MediaBook>("POST", "/books", body),
   updateBook: (id: string, body: unknown) => send<MediaBook>("PUT", `/books/${id}`, body),
   deleteBook: (id: string) => send<void>("DELETE", `/books/${id}`),

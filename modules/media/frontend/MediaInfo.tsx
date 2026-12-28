@@ -9,7 +9,7 @@ import { mainTitle, mediaApi, type MediaWorkDetail, type MediaWorkSummary, type 
 import { t } from "./i18n";
 import { infoApi, infoErrorText } from "./infoApi";
 import { BlobImg } from "./MediaParts";
-import { JustWatchCredit } from "./MediaWatch";
+import { JustWatchCredit, RegionsModal } from "./MediaWatch";
 import tmdbLogo from "./tmdb-logo.svg";
 
 import { INFO_PROVIDERS } from "../types/info";
@@ -336,6 +336,7 @@ export function MediaInfoBulk({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [finder, setFinder] = useState<FinderTarget | null>(null);
+  const [regionsOpen, setRegionsOpen] = useState(false);
   const stop = useRef(false);
 
   useEffect(() => {
@@ -399,6 +400,7 @@ export function MediaInfoBulk({ onBack }: { onBack: () => void }) {
       </button>
       <div className="media-header">
         <h2>{t("info.bulkTitle")}</h2>
+        <Button size="sm" onClick={() => setRegionsOpen(true)}>{t("watch.regions")}</Button>
       </div>
       <p className="media-hint">{t("info.bulkIntro")}</p>
       {(error ?? stateError) && <Alert variant="error" onClose={() => setError(null)}>{error ?? stateError}</Alert>}
@@ -424,7 +426,7 @@ export function MediaInfoBulk({ onBack }: { onBack: () => void }) {
               </>
             )}
           </div>
-          <ul className="media-import-list">
+          <ul className="media-import-list media-info-items">
             {open.map((w) => {
               const s = found[w.id];
               const isLinked = linked.has(w.id);
@@ -472,6 +474,7 @@ export function MediaInfoBulk({ onBack }: { onBack: () => void }) {
           )}
         </>
       )}
+      <RegionsModal open={regionsOpen} onClose={() => setRegionsOpen(false)} onSaved={() => setRegionsOpen(false)} />
       <InfoFinder
         target={finder}
         onClose={() => setFinder(null)}

@@ -73,7 +73,7 @@ function MediaTile({ work: w, catById }: { work: MediaWorkSummary; catById: Map<
           ))}
           {more > 0 && <li className="media-tile-more">{t("cards.moreEntries", { count: more })}</li>}
         </ul>
-        {w.infoBrief && <StreamingLogos services={w.infoBrief.streaming} />}
+        {w.infoBrief?.streaming && <StreamingLogos streaming={w.infoBrief.streaming} />}
         {originals.length > 0 && (
           <div className="media-tile-books">
             {originals.map((b) => (

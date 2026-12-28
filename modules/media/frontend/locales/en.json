@@ -501,16 +501,49 @@
     }
   },
   "watch": {
-    "title": "Where to watch (Korea)",
+    "title": "Where to watch",
     "type": {
       "flatrate": "Stream",
       "rent": "Rent",
       "buy": "Buy"
     },
-    "none": "No place to stream, rent or buy this in Korea was found.",
+    "none": "No place to stream, rent or buy was found.",
     "notYet": "Not fetched yet. Select \"Fetch again\" under Title info below.",
     "source": "Data from",
     "asOf": "As of {{date}}",
-    "cardLabel": "Streaming on {{names}}"
+    "cardLabel": "Streaming in {{region}}: {{names}}",
+    "fetching": "Fetching where to watch…",
+    "fetchingRegions": "{{names}}: fetching…",
+    "pending": "{{names}}: not fetched yet. It is fetched in the daily update, or select \"Fetch again\" under Title info.",
+    "regions": "Countries",
+    "regionsTitle": "Countries for where to watch",
+    "regionsHint": "Streaming, rental and purchase options are fetched for these countries. Cards show streaming services from the topmost country first.",
+    "regionAdd": "+ Add country",
+    "regionUp": "Move {{name}} up",
+    "regionRemove": "Remove {{name}}",
+    "own": "Links you added",
+    "how": {
+      "direct": "Direct link",
+      "search": "Search",
+      "home": "Home page",
+      "tmdb": "TMDB"
+    },
+    "addLink": "+ Service link",
+    "editLink": "Edit {{name}} link",
+    "linkTitle": "{{name}} link",
+    "linkHint": "With the address of this title, the service opens it directly instead of searching. It also appears under Links below.",
+    "addLinkHint": "Paste the title's address on a service that is not listed, such as Laftel.",
+    "wrongService": "This is not a title address on {{name}}.",
+    "unknownService": "This service is not recognized. Add the address under Links below."
+  },
+  "sort": {
+    "label": "Sort",
+    "updated": "Recently updated",
+    "title": "Title A–Z",
+    "title_desc": "Title Z–A",
+    "added": "Newest added",
+    "added_old": "Oldest added",
+    "year": "Newest release",
+    "year_old": "Oldest release"
   }
 }
