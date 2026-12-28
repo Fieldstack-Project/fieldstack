@@ -106,10 +106,11 @@ export async function findItems(query: string, kinds: InfoKind[], lang: InfoLang
   });
 }
 
-/** 이 속성 값을 가진 항목들 ('P4086=5001') */
-async function itemsWith(statements: string[], limit: number): Promise<Json[]> {
+/** 이 속성 값 중 하나를 가진 항목들 ('P4086=5001'). and: 그중 이것도 하나 가진 것만 */
+async function itemsWith(statements: string[], limit: number, and: string[] = []): Promise<Json[]> {
   if (statements.length === 0) return [];
-  const body = await get({ action: 'query', list: 'search', srsearch: `haswbstatement:${statements.join('|')}`, srlimit: String(limit) });
+  const srsearch = [statements, and].filter((x) => x.length > 0).map((x) => `haswbstatement:${x.join('|')}`).join(' ');
+  const body = await get({ action: 'query', list: 'search', srsearch, srlimit: String(limit) });
   return entities(records(record(body['query'])['search']).map((x) => String(x['title'])).filter((id) => ITEM.test(id)));
 }
 
@@ -135,20 +136,63 @@ export function idsOf(items: Json[]): { mal: string[]; tmdb: { kind: InfoKind; i
 const refs = (entity: Json, property: string): string[] => values(entity, property).map((v) => String(record(v)['id'])).filter((id) => ITEM.test(id));
 
 const MAX_SERIES = 20;
+const isAnime = (e: Json): boolean => parse(e, 'en').anime;
+const unique = (list: Json[]): Json[] => [...new Map(list.map((e) => [String(e['id']), e])).values()];
 
-/** 시리즈 구성: 같은 시리즈(P179)의 작품과 앞·뒤 작품(P155·P156), 그리고 MAL 번호가 있는 작품의 한국어 제목 */
-export async function wikidataSeries(items: Json[], malIds: string[], lang: InfoLang): Promise<FoundItem[]> {
-  const series = [...new Set(items.flatMap((e) => refs(e, 'P179')))].slice(0, 3);
+export interface Related {
+  /** 연결한 작품의 항목과, 그 시즌이 속한 애니 시리즈 */
+  shows: Json[];
+  /** shows 까지 포함해 이어지는 작품 전부 */
+  all: Json[];
+}
+
+/**
+ * 이어지는 작품 찾기. TV 시리즈 항목에는 시즌·극장판이 적혀 있지 않은 일이 많아 거꾸로 찾는다:
+ *   - 이 작품(또는 같은 시리즈)에 속한다(P179)고 적은 것 — 시즌
+ *   - 이 작품을 바탕으로 했다(P144)고 적은 것 — 스핀오프
+ *   - 같은 원작(P144)의 애니메이션 영화 — 극장판. 같은 원작의 다른 TV 시리즈는 다시 만든 것일 수 있어 넣지 않는다
+ *   - 앞·뒤 작품(P155·P156)
+ * 요청은 많아야 여섯.
+ */
+export async function relatedItems(items: Json[]): Promise<Related> {
+  const parents = [...new Set(items.flatMap((e) => refs(e, 'P179')))].slice(0, 3);
+  const shows = unique([...items, ...(await entities(parents)).filter(isAnime)]);
+  const ids = shows.map((e) => String(e['id'])).slice(0, 8);
+  const types = [...[...ANIME_TYPES].map((x) => `P31=${x}`), 'P4086'];
+  const belongs = await itemsWith([...new Set([...ids, ...parents])].map((id) => `P179=${id}`).concat(ids.map((id) => `P144=${id}`)), MAX_SERIES, types);
+  const sources = [...new Set(shows.flatMap((e) => refs(e, 'P144')))].slice(0, 3);
+  const films = await itemsWith(sources.map((id) => `P144=${id}`), MAX_SERIES, [...MOVIE_TYPES].map((x) => `P31=${x}`));
   const around = [...new Set(items.flatMap((e) => [...refs(e, 'P155'), ...refs(e, 'P156')]))].slice(0, MAX_SERIES);
-  const all = [
-    ...items,
-    ...(await itemsWith(series.map((id) => `P179=${id}`), MAX_SERIES)),
-    ...(await entities(around)),
-    ...(await itemsWith(malIds.slice(0, 50).map((id) => `P4086=${id}`), 50)),
-  ];
+  return { shows, all: unique([...shows, ...belongs, ...films, ...(await entities(around))]) };
+}
+
+/** MAL 에서 시작할 번호: 연결한 작품의 것, 없으면 그 시리즈의 앞쪽 시즌 셋, 그것도 없으면 아무 작품 하나 (나머지는 MAL 이 이어 준다) */
+export function malRootsOf(items: Json[], { shows, all }: Related): string[] {
+  const own = idsOf(items).mal;
+  if (own.length > 0) return own;
+  const showIds = new Set(shows.map((e) => String(e['id'])));
+  const byDate = all.filter((e) => ids(e, 'P4086').length > 0).sort((a, b) => (releaseDate(a) ?? '9999').localeCompare(releaseDate(b) ?? '9999'));
+  const seasons = byDate.filter((e) => refs(e, 'P179').some((x) => showIds.has(x)) && parse(e, 'en').kind === 'tv');
+  return idsOf(seasons.length > 0 ? seasons.slice(0, 3) : byDate.slice(0, 1)).mal;
+}
+
+/** 이어지는 애니메이션 영화의 TMDB 번호, 개봉 순서대로 */
+export function tmdbMoviesOf(all: Json[]): string[] {
+  const films = all.filter((e) => isAnime(e) && parse(e, 'en').kind === 'movie').sort((a, b) => (releaseDate(a) ?? '9999').localeCompare(releaseDate(b) ?? '9999'));
+  return [...new Set(films.flatMap((e) => ids(e, 'P4947').slice(0, 1)))];
+}
+
+/** MAL 번호를 가진 항목 (한국어 제목과 TMDB 번호를 보태려고). 이미 아는 것은 다시 묻지 않는다 */
+export async function withMalIds(all: Json[], malIds: string[]): Promise<Json[]> {
+  const known = new Set(all.flatMap((e) => ids(e, 'P4086')));
+  return unique([...all, ...(await itemsWith(malIds.filter((id) => !known.has(id)).slice(0, 50).map((id) => `P4086=${id}`), 50))]);
+}
+
+/** 시리즈 구성에 보일 모양으로 */
+export function wikidataSeries(items: Json[], all: Json[], lang: InfoLang): FoundItem[] {
   const before = new Set(items.flatMap((e) => refs(e, 'P155')));
   const after = new Set(items.flatMap((e) => refs(e, 'P156')));
-  return [...new Map(all.map((e) => [String(e['id']), e])).values()].flatMap((e) => {
+  return all.flatMap((e) => {
     const p = parse(e, lang);
     if (!p.anime || !p.details) return [];
     const id = String(e['id']);

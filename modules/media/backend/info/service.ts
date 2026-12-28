@@ -21,7 +21,7 @@ import { normalizeSearch } from '../search.js';
 import { mal } from './mal.js';
 import { download, type InfoDetails, type InfoProvider, type IntegrationDef } from './provider.js';
 import { infoRow, toInfo, type InfoRow } from './rows.js';
-import { dropSeries, SeriesService } from './series.js';
+import { dropSeries, purgeSeries, SeriesService } from './series.js';
 import { serviceLogoUrl, tmdb, watchIn } from './tmdb.js';
 import { missesRegion, packWatch, saveWatchRegions, servicesOf, WATCH_REFRESH_DAYS, WatchLogos, watchRegions, type FoundWatch } from './watch.js';
 import { findItems, itemsOf, koreanTitleOfMal, originsOf, wikidata, type WikidataHit } from './wikidata.js';
@@ -471,7 +471,7 @@ export class InfoService {
       [String(row['id'])],
     );
     await this.removeFile(row['poster_ref']);
-    await this.series.removeFiles(await dropSeries(this.db, String(row['work_id'])));
+    await this.series.removeFiles(await purgeSeries(this.db, String(row['work_id'])));
   }
 
   /** 저장소 이동·백업이 쓰는 받은 포스터 목록 */

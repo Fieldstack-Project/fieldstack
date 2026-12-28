@@ -69,6 +69,8 @@ export interface MediaEntry {
   runs: WatchRun[];
   /** 끝낸 회차 수 (재시청 포함) */
   completedCount: number;
+  /** 시리즈 구성에서 이 항목과 짝인 작품. episodes: 그 작품의 전체 회차(모르거나 항목 여럿이 나눠 가지면 null). 짝이 없으면 null */
+  series: { episodes: number | null; byUser: boolean } | null;
   /** 되돌릴 수 있는 마지막 빠른 기록 (없으면 null) */
   lastAction: ProgressAction | null;
   createdAt: string;

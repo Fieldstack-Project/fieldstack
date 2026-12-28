@@ -67,6 +67,34 @@ export const FAKE_TITLES: FakeTitle[] = [
   { kind: 'tv', ko: '위키에만 있는 가짜', en: 'Fake Only In Wiki', ja: 'ウィキだけのニセモノ', date: '2010', episodes: 13, anime: true, poster: false, wikidata: 'Q9004' },
 ];
 
+/**
+ * TV 시즌 셋과 극장판이 섞인 시리즈. 이어진 모양은 실제 Wikidata 와 같게:
+ * TV 항목(Q3100)에는 MAL 번호도 시리즈도 없고, 시즌이 TV 항목에 속하며(P179), 극장판은 같은 원작 소설(P144)로만, 스핀오프 극장판은 TV 항목(P144)으로 이어진다.
+ */
+export const FAKE_FRANCHISE: FakeTitle[] = [
+  {
+    kind: 'tv', ko: '노을 합주부', en: 'Sunset Ensemble', ja: '夕焼け合奏部', date: '2015-04-08', seasons: 3, episodes: 39, anime: true, poster: true, tmdb: 3101, wikidata: 'Q3100', basedOn: ['Q9910'],
+    seasonList: [
+      { n: 0, ko: '스페셜', en: 'Specials', date: '2015-06-01', episodes: 7 },
+      { n: 1, ko: '시즌 1', en: 'Season 1', date: '2015-04-08', episodes: 13 },
+      { n: 2, ko: '시즌 2', en: 'Season 2', date: '2016-10-06', episodes: 13 },
+      { n: 3, ko: '시즌 3', en: 'Season 3', date: '2024-04-07', episodes: 13 },
+    ],
+  },
+  { kind: 'tv', ko: '', en: 'Sunset Ensemble', ja: '夕焼け合奏部', date: '2015-04-08', episodes: 13, anime: true, poster: true, mal: 6101, wikidata: 'Q3101', series: 'Q3100', related: [[6102, 'sequel'], [6111, 'summary']] },
+  // 심야 방영이라 TMDB 와 날짜가 하루 다름
+  { kind: 'tv', ko: '', en: 'Sunset Ensemble 2', ja: '夕焼け合奏部2', date: '2016-10-05', episodes: 13, anime: true, poster: true, mal: 6102, wikidata: 'Q3102', series: 'Q3100', related: [[6101, 'prequel'], [6112, 'summary'], [6113, 'side_story'], [6114, 'sequel']] },
+  { kind: 'tv', ko: '', en: 'Sunset Ensemble 3', ja: '夕焼け合奏部3', date: '2024-04-07', episodes: 13, anime: true, poster: true, mal: 6103, wikidata: 'Q3103', series: 'Q3100', related: [[6114, 'prequel']] },
+  { kind: 'movie', ko: '극장판 노을 합주부 ~어서 오세요 합주부에~', en: 'Sunset Ensemble Movie 1: Welcome', ja: '劇場版 夕焼け合奏部 ようこそ', date: '2016-04-23', anime: true, poster: true, tmdb: 3111, mal: 6111, wikidata: 'Q3111', basedOn: ['Q9910'], collection: 78 },
+  { kind: 'movie', ko: '극장판 노을 합주부 ~닿았으면 하는 멜로디~', en: 'Sunset Ensemble Movie 2: Melody', ja: '劇場版 夕焼け合奏部 届けたい', date: '2017-09-30', anime: true, poster: true, tmdb: 3112, mal: 6112, wikidata: 'Q3112', basedOn: ['Q9910'], collection: 78 },
+  { kind: 'movie', ko: '리라와 파랑새', en: 'Lyra and the Blue Bird', ja: 'リラと青い鳥', date: '2018-04-21', anime: true, poster: true, tmdb: 3113, mal: 6113, wikidata: 'Q3113', basedOn: ['Q3100'] },
+  { kind: 'movie', ko: '극장판 노을 합주부 ~약속의 피날레~', en: 'Sunset Ensemble Movie: Promised Finale', ja: '劇場版 夕焼け合奏部 誓い', date: '2019-04-19', anime: true, poster: true, tmdb: 3114, mal: 6114, wikidata: 'Q3114', basedOn: ['Q9910'], collection: 78, related: [[6103, 'sequel']] },
+  // 어디에도 이어져 있지 않아 저절로는 못 찾는 단편
+  { kind: 'movie', ko: '노을 합주부 특별 연주회', en: 'Sunset Ensemble Special Concert', ja: '夕焼け合奏部 特別演奏会', date: '2023-08-04', anime: true, poster: true, tmdb: 3115, mal: 6115 },
+  // 같은 소설의 오래된 다른 TV 시리즈 — 시리즈 구성에 넣지 않는다
+  { kind: 'tv', ko: '노을 합주부 (옛 시리즈)', en: 'Sunset Ensemble (2005)', ja: '夕焼け合奏部 旧作', date: '2005-04-01', episodes: 26, anime: true, poster: true, tmdb: 3190, mal: 6190, wikidata: 'Q3190', basedOn: ['Q9910'] },
+];
+
 /** 1×1 PNG */
 export const FAKE_POSTER = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a1e1d7d10000000049454e44ae426082',
@@ -185,6 +213,8 @@ function mal(titles: FakeTitle[], url: URL, headers: Headers): Response {
   return json({ data: titles.filter((t) => t.mal && matches([t.en, t.ja], q)).map((t) => ({ node: node(t) })), paging: {} });
 }
 
+const typeOf = (t: FakeTitle): string => (t.kind === 'movie' ? 'Q20650540' : 'Q63952888');
+
 function wikidata(titles: FakeTitle[], p: URLSearchParams, headers: Headers): Response {
   if (!headers.get('user-agent')) return json({}, 403);
   const all = titles.filter((t) => t.wikidata);
@@ -195,11 +225,14 @@ function wikidata(titles: FakeTitle[], p: URLSearchParams, headers: Headers): Re
     return json({ search: [...(hits.length > 0 ? [{ id: 'Q9900' }] : []), ...hits.map((t) => ({ id: t.wikidata }))], success: 1 });
   }
   if (p.get('action') === 'query') {
-    // 'haswbstatement:P4086=5001|P4086=5002'
-    const wanted = (p.get('srsearch') ?? '').replace(/^haswbstatement:/, '').split('|').map((x) => x.split('='));
-    const has = (t: FakeTitle, property: string, value: string): boolean =>
-      value === { P4086: String(t.mal), P4983: t.kind === 'tv' ? String(t.tmdb) : '', P4947: t.kind === 'movie' ? String(t.tmdb) : '', P179: t.series }[property];
-    const hits = all.filter((t) => wanted.some(([property, value]) => has(t, property!, value!)));
+    // 'haswbstatement:P4086=5001|P4086=5002', 빈칸으로 이으면 둘 다, 값이 없으면 그 속성이 있는 것
+    const groups = (p.get('srsearch') ?? '').split(' ').map((g) => g.replace(/^haswbstatement:/, '').split('|').map((x) => x.split('=')));
+    const has = (t: FakeTitle, property: string, value: string | undefined): boolean => {
+      const own: Record<string, (string | number | undefined)[]> = { P31: [typeOf(t)], P4086: [t.mal], P4983: t.kind === 'tv' ? [t.tmdb] : [], P4947: t.kind === 'movie' ? [t.tmdb] : [], P179: [t.series], P144: t.basedOn ?? [] };
+      const values = (own[property] ?? []).filter((x) => x !== undefined).map(String);
+      return value === undefined ? values.length > 0 : values.includes(value);
+    };
+    const hits = all.filter((t) => groups.every((g) => g.some(([property, value]) => has(t, property!, value))));
     return json({ query: { search: hits.slice(0, Number(p.get('srlimit') ?? 10)).map((t) => ({ ns: 0, title: t.wikidata })) } });
   }
   const claim = (value: unknown) => [{ mainsnak: { snaktype: 'value', datavalue: { value } } }];
@@ -226,7 +259,7 @@ function wikidata(titles: FakeTitle[], p: URLSearchParams, headers: Headers): Re
         id,
         labels: { ko: { language: 'ko', value: t.ko }, en: { language: 'en', value: t.en }, ja: { language: 'ja', value: t.ja } },
         claims: {
-          P31: claim({ id: t.kind === 'movie' ? 'Q20650540' : 'Q63952888' }),
+          P31: claim({ id: typeOf(t) }),
           [t.kind === 'movie' ? 'P577' : 'P580']: claim({ time: `+${y}-${m}-${d}T00:00:00Z` }),
           ...(t.episodes ? { P1113: claim({ amount: `+${t.episodes}`, unit: '1' }) } : {}),
           ...(t.mal ? { P4086: claim(String(t.mal)) } : {}),

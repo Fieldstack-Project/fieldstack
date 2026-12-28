@@ -27,6 +27,7 @@ import { MediaError } from './errors.js';
 import { putImage, readImage, removeImage, type FileStore } from './file-store.js';
 import { infoBriefs, infoRow, toInfo } from './info/rows.js';
 import { dropSeries } from './info/series.js';
+import { forgetAutoPair, pairsByEntry, setPair, syncPairs } from './info/series-records.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
 import { sortWorks } from './sort.js';
 
@@ -655,6 +656,7 @@ export class MediaService {
     const logs = (
       await this.db.query(`SELECT * FROM media_progress_log WHERE user_id = $1${scope} AND undone_at IS NULL ORDER BY seq DESC`, p)
     ).map(toLog);
+    const pairs = await pairsByEntry(this.db, userId, single ? String(entryRows[0]!['work_id']) : workId);
     return entryRows.map((r) => {
       const id = String(r['id']);
       const myRuns = runs.filter((x) => x.entryId === id);
@@ -675,6 +677,7 @@ export class MediaService {
         sourceRef: str(r['source_ref']),
         runs: myRuns,
         completedCount: myRuns.filter((x) => x.status === 'completed').length,
+        series: pairs.get(id) ?? null,
         // 지금 상태가 그 기록 직후와 같을 때만 되돌리기를 보여 준다
         lastAction:
           last && sameState(stripSummary(last.after), current)
@@ -744,7 +747,8 @@ export class MediaService {
     return id;
   }
 
-  async addEntry(userId: string, workId: string, input: EntryInput): Promise<MediaEntry | null> {
+  /** seriesKeys: 시리즈 구성의 카드에서 만들 때 그 작품의 번호들 */
+  async addEntry(userId: string, workId: string, input: EntryInput, seriesKeys: string[] | null = null): Promise<MediaEntry | null> {
     const id = await this.db.transaction(async (tx) => {
       if (!(await this.workRow(tx, userId, workId))) return null;
       let sortOrder = input.sortOrder;
@@ -753,6 +757,8 @@ export class MediaService {
         sortOrder = (int(m[0]?.m) ?? -1) + 1;
       }
       const eid = await this.insertEntry(tx, userId, workId, { ...input, sortOrder });
+      if (seriesKeys) await setPair(tx, userId, workId, eid, seriesKeys);
+      await syncPairs(tx, userId, workId);
       await this.refreshSearchKey(tx, workId);
       await this.touchWork(tx, workId);
       return eid;
@@ -781,6 +787,8 @@ export class MediaService {
           userId,
         ],
       );
+      await forgetAutoPair(tx, entryId);
+      await syncPairs(tx, userId, String(row['work_id']));
       await this.refreshSearchKey(tx, String(row['work_id']));
       await this.touchWork(tx, String(row['work_id']));
       return true;
@@ -798,7 +806,9 @@ export class MediaService {
       }
       await tx.query('DELETE FROM media_progress_log WHERE entry_id = $1', [entryId]);
       await tx.query('DELETE FROM media_watch_runs WHERE entry_id = $1', [entryId]);
+      await tx.query('DELETE FROM media_series_pairs WHERE entry_id = $1', [entryId]);
       await tx.query('DELETE FROM media_entries WHERE id = $1 AND user_id = $2', [entryId, userId]);
+      await syncPairs(tx, userId, String(row['work_id']));
       await this.refreshSearchKey(tx, String(row['work_id']));
       await this.touchWork(tx, String(row['work_id']));
       return true;

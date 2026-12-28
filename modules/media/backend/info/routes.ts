@@ -19,6 +19,9 @@ const regionsSchema = z.object({
     .max(MAX_WATCH_REGIONS)
     .transform((list) => [...new Set(list)]),
 });
+const addSchema = z.object({ provider: z.enum(['tmdb', 'mal']), kind: z.enum(INFO_KINDS), externalId: z.string().regex(/^[1-9]\d{0,9}$/) });
+/** itemId 가 null 이면 짝을 푼다 */
+const pairSchema = z.object({ entryId: z.string().regex(ID_PATTERN), itemId: z.string().regex(ID_PATTERN).nullable() });
 const thumbSchema = z.object({ provider: z.enum(INFO_PROVIDERS), poster: z.string().max(200) });
 
 /** /api/media 바로 아래에 붙는다 (로그인 확인은 앞에서) */
@@ -102,6 +105,30 @@ export function createInfoRouter(info: InfoService): Router {
     const id = idOf(req);
     const s = id ? await info.series.fetch(uid(req), id) : null;
     if (!s) return notFound(res, '연결한 정보가 없습니다.');
+    res.json({ success: true, data: s });
+  }));
+  // 저절로 찾지 못한 작품을 더하고 빼기
+  router.post('/works/:id/series/added', handle('작품 더하기', async (req, res) => {
+    const id = idOf(req);
+    const body = parseBody(addSchema, req, res);
+    if (!body) return;
+    const s = id ? await info.series.add(uid(req), id, body) : null;
+    if (!s) return notFound(res, '연결한 정보가 없습니다.');
+    res.status(201).json({ success: true, data: s });
+  }));
+  router.delete('/works/:id/series/added/:itemId', handle('작품 빼기', async (req, res) => {
+    const id = idOf(req);
+    const s = id ? await info.series.removeAdded(uid(req), id, String(req.params['itemId'])) : null;
+    if (!s) return notFound(res, '더한 작품이 아닙니다.');
+    res.json({ success: true, data: s });
+  }));
+  // 시청 항목과 잇기·풀기
+  router.put('/works/:id/series/pair', handle('기록 연결', async (req, res) => {
+    const id = idOf(req);
+    const body = parseBody(pairSchema, req, res);
+    if (!body) return;
+    const s = id ? await info.series.pair(uid(req), id, body.entryId, body.itemId) : null;
+    if (!s) return notFound(res, '항목이나 작품을 찾을 수 없습니다.');
     res.json({ success: true, data: s });
   }));
   router.get('/works/:id/series/:itemId/poster', handle('포스터를 열지 못했습니다', async (req, res) => {

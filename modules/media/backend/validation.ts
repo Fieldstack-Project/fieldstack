@@ -81,6 +81,9 @@ export const createEntrySchema = z.object(entryFields);
 /** 수정에서는 상태를 받지 않는다 — 상태는 /status·/next·/rewatch 로만 (회차 기록과 어긋나지 않게) */
 export const updateEntrySchema = z.object(entryFields).omit({ status: true }).partial();
 
+/** seriesItemId: 시리즈 구성의 카드에서 만들면 바로 그 카드와 잇는다 */
+export const addEntrySchema = z.object({ ...entryFields, seriesItemId: uuid.optional() });
+
 export const createWorkSchema = z
   .object({
     ...workFields,

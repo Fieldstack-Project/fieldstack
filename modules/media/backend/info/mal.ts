@@ -194,3 +194,10 @@ function seriesItem(step: Step, r: Json | null): FoundItem | null {
     sameAs: [],
   };
 }
+
+/** 사용자가 더한 작품 하나 (이어지는 작품은 따라가지 않음) */
+export async function malItem(key: string, id: string): Promise<FoundItem> {
+  const item = seriesItem({ id, relation: null, follow: false, seen: null }, await get(key, `/anime/${id}`, { fields: LIST_FIELDS }));
+  if (!item) throw badAnswer(NAME);
+  return item;
+}

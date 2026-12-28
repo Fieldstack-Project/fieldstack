@@ -11,7 +11,7 @@ import type { MediaService } from './service.js';
 import {
   categorySchema,
   createBookSchema,
-  createEntrySchema,
+  addEntrySchema,
   createLinkSchema,
   createOwnedSchema,
   createRunSchema,
@@ -138,9 +138,12 @@ export function createMediaRouter(service: MediaService, books: BookService, imp
   // ── 항목 (시즌·파트·OVA·OAD·극장판) ─────────────────────────────────
   router.post('/works/:id/entries', handle('항목', async (req, res) => {
     const id = idOf(req);
-    const body = parseBody(createEntrySchema, req, res);
+    const body = parseBody(addEntrySchema, req, res);
     if (!body) return;
-    const e = id ? await service.addEntry(uid(req), id, body) : null;
+    const { seriesItemId, ...input } = body;
+    const keys = id && seriesItemId ? await info.series.keysOf(uid(req), id, seriesItemId) : null;
+    if (seriesItemId && !keys) return notFound(res, '시리즈 구성에서 작품을 찾을 수 없습니다. 새로 고친 뒤 다시 해 주세요.');
+    const e = id ? await service.addEntry(uid(req), id, input, keys) : null;
     if (!e) return notFound(res, '작품을 찾을 수 없습니다.');
     res.status(201).json({ success: true, data: e });
   }));

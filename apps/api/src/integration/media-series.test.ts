@@ -112,6 +112,7 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
       ['season', '시즌 2', 2022, 24, null],
       ['tv', '은하 우체부 2기', 2022, 12, 'sequel'], // 화수가 달라 시즌 2와 묶지 않음, 한국어 제목은 Wikidata
       ['movie', '극장판 은하 우체부', 2023, null, 'sequel'],
+      ['movie', '극장판 은하 우체부 둘째 편지', 2024, null, null], // Wikidata 가 알려 준 극장판의 TMDB 컬렉션에만
       ['other', '은하 우체부 신작', 2027, null, null], // Wikidata 에만
       ['other', 'Gone 6005', null, null, 'summary'], // MAL 이 답하지 않아 목록에서 본 이름만
       ['special', '스페셜', 2019, 2, null],
@@ -130,7 +131,7 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
 
     // ── 포스터는 서버에서, 다른 사용자는 못 봄 ──
     const poster = `/works/${show}/series/${s.items[0]!.id}/poster`;
-    expect(s.items.map((i) => i.posterVersion !== null)).toEqual([true, false, true, true, true, false, false, false]);
+    expect(s.items.map((i) => i.posterVersion !== null)).toEqual([true, false, true, true, true, true, false, false, false]);
     expect([await status(poster), await status(poster, OTHER), await status(`/works/${show}/series/${s.items[1]!.id}/poster`), await status(`/works/${show}/series/x/poster`)]).toEqual([200, 404, 404, 404]);
     expect((await call('GET', `/works/${show}/series`, undefined, OTHER)).status).toBe(404);
     expect((await call('POST', `/works/${show}/series`, {}, OTHER)).status).toBe(404);
@@ -141,7 +142,7 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     const movie = await create('극장판', 'movie');
     await link(movie, 'mal', 'movie', '6003');
     const linked = async () => (await call<Series>('GET', `/works/${show}/series`)).data.items.map((i) => i.workId);
-    expect(await linked()).toEqual([null, null, null, null, movie, null, null, null]);
+    expect(await linked()).toEqual([null, null, null, null, movie, null, null, null, null]);
     const twin = await create('극장판 (다시 적음)', 'movie');
     await link(twin, 'tmdb', 'movie', '3002'); // Wikidata 가 이어 준 같은 작품
     expect((await linked()).filter(Boolean)).toEqual([]);
