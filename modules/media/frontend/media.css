@@ -356,7 +356,13 @@ a.media-row-main { color: var(--primary); }
 /* ── 도서 ── */
 .media-card-books { display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; font-size: 0.78rem; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .media-book { align-items: flex-start; }
+.media-book-cover { width: 40px; height: 58px; border-radius: 4px; font-size: 1.1rem; }
+.media-book-cover.lg { width: 72px; height: 104px; border-radius: 6px; font-size: 1.8rem; }
+.media-cover-field { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.media-cover-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.media-cover-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .media-book-body { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.media-book-side { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; min-width: 0; }
 .media-book-name { font-weight: 600; overflow-wrap: anywhere; }
 .media-book-count { font-variant-numeric: tabular-nums; font-size: 0.88rem; }
 .media-book-memo { margin: 0; font-size: 0.8rem; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -417,6 +423,8 @@ a.media-row-main { color: var(--primary); }
   .media-detail-poster { flex-direction: row; justify-content: flex-start; }
   .media-poster-lg { width: 84px; height: 120px; }
   .media-poster-actions { flex-direction: column; align-items: flex-start; }
+  /* 권수·고치기는 표지 옆 제목에 맞춰 아랫줄로 */
+  .media-book-side { flex: 1 1 100%; padding-left: calc(40px + 0.5rem); }
   .media-row2 { grid-template-columns: minmax(0, 1fr); }
   .media-status-select { flex: 1 1 100%; width: 100%; }
 }

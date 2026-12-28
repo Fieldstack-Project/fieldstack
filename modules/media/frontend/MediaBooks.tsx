@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Alert, Button, Checkbox, FormField, Input, SearchInput, Select, Spinner, Textarea } from "@fieldstack/controls";
 
@@ -7,6 +7,7 @@ import {
   OWNERSHIP_LABEL,
   bookCount,
   bookRole,
+  checkImage,
   mainTitle,
   mediaApi,
   type BookOwnership,
@@ -16,6 +17,7 @@ import {
 } from "./api";
 import { t } from "./i18n";
 import { FormModal, parseCount } from "./MediaForms";
+import { BlobImg } from "./MediaParts";
 
 // ── 도서: 애니의 원작·관련 도서와 보유 권수 ────────────────────────────
 // 작품 상세의 한 부분(BookSection)과, 애니 없는 도서까지 모두 보는 목록(#media/books).
@@ -25,6 +27,70 @@ interface WorkOption {
   title: string;
 }
 
+const NO_COVER = "📖";
+
+/** 도서의 표지 — 없으면 책 그림이 있는 빈 자리 */
+function BookCover({ book, className = "" }: { book: MediaBook; className?: string }) {
+  return (
+    <BlobImg
+      load={book.coverVersion ? () => mediaApi.coverUrl(book.id) : null}
+      version={`${book.id}:${book.coverVersion ?? ""}`}
+      alt={t("book.coverAlt", { title: book.title })}
+      empty={NO_COVER}
+      className={`media-book-cover ${className}`}
+    />
+  );
+}
+
+/** 저장할 때 바꿀 표지: 새 파일 · null 빼기 · undefined 그대로 */
+type CoverChange = File | null | undefined;
+
+/** 도서 창의 표지 칸 — 고른 것은 "저장"을 눌러야 올라간다 */
+function CoverField({ book, change, onChange }: { book: MediaBook | null; change: CoverChange; onChange: (c: CoverChange) => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  useEffect(() => {
+    if (!change) return setPreview(null);
+    const url = URL.createObjectURL(change);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [change]);
+  const saved = Boolean(book?.coverVersion);
+  const has = change === undefined ? saved : change !== null;
+  return (
+    <div className="media-cover-field" role="group" aria-label={t("book.cover")}>
+      {preview ? (
+        <img className="media-poster media-book-cover lg" src={preview} alt={t("book.coverNew")} />
+      ) : book && change === undefined ? (
+        <BookCover book={book} className="lg" />
+      ) : (
+        <div className="media-poster media-poster-empty media-book-cover lg" aria-hidden="true">{NO_COVER}</div>
+      )}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/png,image/jpeg,image/gif,image/webp"
+        aria-label={t("book.cover")}
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) onChange(f);
+        }}
+      />
+      <div className="media-cover-side">
+        <div className="media-cover-actions">
+          <Button size="sm" onClick={() => fileRef.current?.click()}>{has ? t("book.coverChange") : t("book.coverAdd")}</Button>
+          {has && (
+            <Button size="sm" variant="ghost" onClick={() => onChange(saved ? null : undefined)}>{t("book.coverRemove")}</Button>
+          )}
+        </div>
+        <span className="media-row-sub">{t("book.coverHint")}</span>
+      </div>
+    </div>
+  );
+}
+
 function BookRow({ book, workTitle, onEdit }: { book: MediaBook; workTitle?: string | null; onEdit: () => void }) {
   const split = [
     book.ownedPaper !== null ? t("book.paper", { n: book.ownedPaper }) : null,
@@ -32,6 +98,7 @@ function BookRow({ book, workTitle, onEdit }: { book: MediaBook; workTitle?: str
   ].filter(Boolean);
   return (
     <li className="media-row media-book">
+      <BookCover book={book} />
       <div className="media-book-body">
         <span className="media-book-name">{book.title}</span>
         <span className="media-row-sub">
@@ -45,11 +112,13 @@ function BookRow({ book, workTitle, onEdit }: { book: MediaBook; workTitle?: str
         </span>
         {book.memo && <p className="media-book-memo">{book.memo}</p>}
       </div>
-      <span className="media-book-count">{bookCount(book)}</span>
-      {split.length > 0 && <span className="media-row-sub">{split.join(" · ")}</span>}
-      <button type="button" className="media-link-btn" onClick={onEdit}>
-        {t("edit")}
-      </button>
+      <div className="media-book-side">
+        <span className="media-book-count">{bookCount(book)}</span>
+        {split.length > 0 && <span className="media-row-sub">{split.join(" · ")}</span>}
+        <button type="button" className="media-link-btn" onClick={onEdit}>
+          {t("edit")}
+        </button>
+      </div>
     </li>
   );
 }
@@ -190,6 +259,9 @@ function BookFormModal({
   const [paper, setPaper] = useState("");
   const [ebook, setEbook] = useState("");
   const [memo, setMemo] = useState("");
+  const [cover, setCover] = useState<CoverChange>(undefined);
+  /** 도서는 저장됐는데 표지만 못 바꿨을 때 — 다시 눌러도 도서를 또 만들지 않고, 닫으면 목록을 새로 읽게 */
+  const [stored, setStored] = useState<MediaBook | null>(null);
   const [error, setError] = useState<string | null>(null);
   const defaultTitle = defaults?.title ?? "";
   const defaultWork = defaults?.workId ?? "";
@@ -208,6 +280,8 @@ function BookFormModal({
     setPaper(has ? n(book?.ownedPaper) : "");
     setEbook(has ? n(book?.ownedEbook) : "");
     setMemo(book?.memo ?? "");
+    setCover(undefined);
+    setStored(null);
     setError(null);
   }, [open, book, defaultTitle, defaultWork]);
 
@@ -231,7 +305,12 @@ function BookFormModal({
       ...(works || !book ? { workId: workId || null } : {}),
     };
     try {
-      await (book ? mediaApi.updateBook(book.id, body) : mediaApi.addBook(body));
+      if (cover) checkImage(cover);
+      const current = book ?? stored;
+      const saved = await (current ? mediaApi.updateBook(current.id, body) : mediaApi.addBook(body));
+      setStored(saved);
+      if (cover) await mediaApi.uploadCover(saved.id, cover);
+      else if (cover === null) await mediaApi.deleteCover(saved.id);
       await onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -249,10 +328,11 @@ function BookFormModal({
   };
 
   return (
-    <FormModal open={open} title={book ? t("book.editTitle") : t("book.addTitle")} onClose={onClose} onSave={save} onDelete={book ? remove : undefined} error={error}>
+    <FormModal open={open} title={book ? t("book.editTitle") : t("book.addTitle")} onClose={stored ? () => void onDone() : onClose} onSave={save} onDelete={book ? remove : undefined} error={error}>
       <FormField label={t("book.name")} htmlFor="mb-title">
         <Input id="mb-title" value={title} onChange={(e) => setTitle(e.target.value)} />
       </FormField>
+      <CoverField book={book} change={cover} onChange={setCover} />
       {works && (
         <FormField label={t("book.work")} htmlFor="mb-work">
           <Select id="mb-work" value={workId} onChange={(e) => setWorkId(e.target.value)} options={[{ value: "", label: t("book.noWork") }, ...works.map((w) => ({ value: w.id, label: w.title }))]} />

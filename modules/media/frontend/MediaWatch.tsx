@@ -109,7 +109,7 @@ export function WatchSection({ info }: { info: WorkInfo | null }) {
           )}
           <p className="media-ott-foot">
             <JustWatchCredit />
-            <span>{t("watch.asOf", { date: formatDateTime(info.fetchedAt) })}</span>
+            <span>{t("watch.asOf", { date: formatDateTime(watch.fetchedAt) })}</span>
             {watch.link && (
               <a href={watch.link} target="_blank" rel="noopener noreferrer">
                 {t("info.openPage", { source: "TMDB" })} ↗

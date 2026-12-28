@@ -92,7 +92,15 @@
     "noWork": "On its own, no linked title",
     "needTitle": "Enter a title.",
     "countInvalid": "Volumes must be whole numbers of 0 or more (leave blank if unknown).",
-    "confirmDelete": "Delete the book record \"{{title}}\"?"
+    "confirmDelete": "Delete the book record \"{{title}}\"?",
+    "cover": "Cover",
+    "coverAdd": "Add cover",
+    "coverChange": "Change",
+    "coverRemove": "Remove",
+    "coverHint": "PNG, JPEG, GIF or WebP, up to 5 MB. Applied when you save.",
+    "coverAlt": "Cover of {{title}}",
+    "coverNew": "Newly chosen cover",
+    "coverUploadFailed": "Could not upload the cover."
   },
   "untitled": "(untitled)",
   "entryNumbered": "{{type}} {{n}}",
@@ -104,6 +112,7 @@
     "ep": "Ep {{ep}}"
   },
   "requestFailed": "Request failed ({{status}})",
+  "imageTooLarge": "Images can be up to 5 MB.",
   "posterUploadFailed": "Could not upload the poster.",
   "title": "Media log",
   "categories": {

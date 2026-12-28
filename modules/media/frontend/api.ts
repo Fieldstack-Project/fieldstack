@@ -131,6 +131,32 @@ export interface WorkListQuery {
   category?: string;
 }
 
+/** 서버의 한도(backend/file-store.ts IMAGE_MAX_BYTES)와 같게 */
+const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** 너무 큰 그림이면 보내기 전에 알린다 */
+export function checkImage(file: File): void {
+  if (file.size > IMAGE_MAX_BYTES) throw new Error(t("imageTooLarge"));
+}
+
+/** 그림 올리기 (포스터·도서 표지) */
+async function uploadImage(path: string, file: File, failed: string): Promise<void> {
+  checkImage(file);
+  const res = await apiFetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
+    body: file,
+  });
+  const json = (await res.json()) as { success: boolean; error?: string };
+  if (!res.ok || !json.success) throw new Error(json.error ?? failed);
+}
+
+/** 그림은 로그인 토큰이 필요해 <img src>로 바로 못 씀 → 받아서 blob 주소로 */
+async function imageUrl(path: string): Promise<string | null> {
+  const res = await apiFetch(`${BASE}${path}`);
+  return res.ok ? URL.createObjectURL(await res.blob()) : null;
+}
+
 export const mediaApi = {
   listWorks(query: WorkListQuery = {}): Promise<MediaWorkSummary[]> {
     const p = new URLSearchParams();
@@ -179,20 +205,11 @@ export const mediaApi = {
   updateCategory: (id: string, body: unknown) => send<MediaCategory>("PUT", `/categories/${id}`, body),
   deleteCategory: (id: string) => send<void>("DELETE", `/categories/${id}`),
 
-  async uploadPoster(workId: string, file: File): Promise<void> {
-    const res = await apiFetch(`${BASE}/works/${workId}/poster`, {
-      method: "POST",
-      headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
-      body: file,
-    });
-    const json = (await res.json()) as { success: boolean; error?: string };
-    if (!res.ok || !json.success) throw new Error(json.error ?? t("posterUploadFailed"));
-  },
+  uploadPoster: (workId: string, file: File) => uploadImage(`/works/${workId}/poster`, file, t("posterUploadFailed")),
   deletePoster: (workId: string) => send<void>("DELETE", `/works/${workId}/poster`),
-  /** 포스터는 로그인 토큰이 필요해 <img src>로 바로 못 씀 → 받아서 blob 주소로 */
-  async posterUrl(workId: string): Promise<string | null> {
-    const res = await apiFetch(`${BASE}/works/${workId}/poster`);
-    if (!res.ok) return null;
-    return URL.createObjectURL(await res.blob());
-  },
+  posterUrl: (workId: string) => imageUrl(`/works/${workId}/poster`),
+
+  uploadCover: (bookId: string, file: File) => uploadImage(`/books/${bookId}/cover`, file, t("book.coverUploadFailed")),
+  deleteCover: (bookId: string) => send<MediaBook>("DELETE", `/books/${bookId}/cover`),
+  coverUrl: (bookId: string) => imageUrl(`/books/${bookId}/cover`),
 };
