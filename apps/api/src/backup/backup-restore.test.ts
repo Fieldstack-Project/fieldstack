@@ -337,6 +337,10 @@ async function addMedia(db: DbProvider, storage: StorageService, userId: string,
      VALUES ($1, $2, $3, 'mal', '5003', 'movie', 'sequel', '가짜 애니 극장판', '2024-07-01', 1, $4, '["tmdb:movie:2001"]')`,
     [crypto.randomUUID(), work.id, userId, partRef],
   );
+  // 시청 항목과의 짝(하나는 사용자가 푼 것)과 직접 더한 작품
+  await db.query("INSERT INTO media_series_pairs (entry_id, work_id, user_id, item_keys, by_user, episodes) VALUES ($1, $2, $3, '[\"tmdb:season:1001:1\",\"mal:5001\"]', $4, 13)", [work.entries[0]!.id, work.id, userId, false]);
+  await db.query("INSERT INTO media_series_pairs (entry_id, work_id, user_id, item_keys, by_user) VALUES ($1, $2, $3, '[]', $4)", [s2!.id, work.id, userId, true]);
+  await db.query("INSERT INTO media_series_added (work_id, user_id, provider, external_kind, external_id, added_at) VALUES ($1, $2, 'tmdb', 'movie', '3115', $3)", [work.id, userId, '2026-12-21T00:00:00.000Z']);
 }
 
 function ctxOf(src: Source, over: Partial<BackupContext> = {}): BackupContext {
@@ -390,6 +394,12 @@ async function snapshot(db: DbProvider) {
     `SELECT w.title_ko, s.root, s.fetched_at, i.external_id, i.item_type, i.relation, i.title, i.episodes, i.poster_ref, i.same_as
        FROM media_series s JOIN media_works w ON w.id = s.work_id JOIN media_series_items i ON i.work_id = s.work_id AND i.provider = s.provider`,
   );
+  const pairs = await db.query<{ label: string; item_keys: string; by_user: unknown; episodes: unknown }>(
+    'SELECT e.label, p.item_keys, p.by_user, p.episodes FROM media_series_pairs p JOIN media_entries e ON e.id = p.entry_id ORDER BY e.label',
+  );
+  const added = await db.query<{ title_ko: string; provider: string; external_kind: string; external_id: string; added_at: unknown }>(
+    'SELECT w.title_ko, a.provider, a.external_kind, a.external_id, a.added_at FROM media_series_added a JOIN media_works w ON w.id = a.work_id',
+  );
   const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
   return {
     ledger: ledger.map((r) => ({ date: day(r.date), amount: Number(r.amount).toFixed(2), type: r.type, description: r.description, receipt: r.receipt_path })),
@@ -404,6 +414,8 @@ async function snapshot(db: DbProvider) {
     info: info.map((i) => [i.title_ko, i.provider, i.external_id, i.original_title, i.release_date, Number(i.episodes), i.genres, i.poster_ref, i.watch, day(i.watch_fetched_at), i.logo_ref]),
     regions: regions.map((r) => r.watch_regions),
     series: series.map((s) => [s.title_ko, s.root, day(s.fetched_at), s.external_id, s.item_type, s.relation, s.title, Number(s.episodes), s.poster_ref, s.same_as]),
+    pairs: pairs.map((p) => [p.label, p.item_keys, Boolean(p.by_user), p.episodes === null ? null : Number(p.episodes)]),
+    added: added.map((a) => [a.title_ko, a.provider, a.external_kind, a.external_id, day(a.added_at)]),
     owned: owned.map((r) => [r.item_type, Number(r.quantity), Boolean(r.owned)]),
   };
 }
@@ -464,6 +476,8 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
     ]);
     expect(original.regions).toEqual(['JP,KR']);
     expect(original.series).toEqual([['가짜 애니', '5001', '2026-12-20', '5003', 'movie', 'sequel', '가짜 애니 극장판', 1, expect.stringMatching(/^file:/), '["tmdb:movie:2001"]']]);
+    expect(original.pairs).toEqual([['1기', '["tmdb:season:1001:1","mal:5001"]', false, 13], ['2기', '[]', true, null]]);
+    expect(original.added).toEqual([['가짜 애니', 'tmdb', 'movie', '3115', '2026-12-21']]);
     expect(m.db.migrations.some((x) => x.module === 'ledger')).toBe(true);
     expect(m.files).toHaveLength(src.files.size);
     expect(new Set(m.files.map((f) => f.backendKind))).toEqual(new Set(['local', 'nas', 's3']));
