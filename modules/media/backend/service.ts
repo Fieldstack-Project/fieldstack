@@ -41,6 +41,7 @@ import { sortWorks } from './sort.js';
 //                                   ▼  │                           ▼
 //                                   보류                       후속작 대기
 // 회차(media_watch_runs): 처음 볼 때 1회차, "다시 보기"마다 새 회차. 지난 회차(완료 날짜·화수)는 그대로 남는다.
+// 회차를 직접 지워 하나도 안 남으면 어떤 상태였든 "예정"으로 돌아간다 (남아 있으면 상태는 그대로).
 // 빠른 기록(다음 화·상태 바꾸기·다시 보기)은 전·후를 media_progress_log 에 남겨 되돌리기를 할 수 있다.
 // 되돌리기는 지금 상태가 그 기록 직후와 같을 때만 (그 뒤에 손으로 고쳤으면 409 — 고친 것을 덮어쓰지 않음).
 
@@ -997,7 +998,9 @@ export class MediaService {
       if (log.createdRunId) await tx.query('DELETE FROM media_watch_runs WHERE id = $1 AND entry_id = $2', [log.createdRunId, entryId]);
       if (log.before.run && log.before.run.id !== log.createdRunId) await this.writeRun(tx, log.before.run);
       const at = nowIso();
-      await tx.query('UPDATE media_entries SET status = $1, updated_at = $2 WHERE id = $3', [log.before.entryStatus, at, entryId]);
+      // 되돌아갈 회차를 그 사이 직접 지워 하나도 안 남았으면 예전 상태(완료 등)가 아니라 "예정"
+      const lost = log.before.run !== null && (await this.runsOf(tx, entryId)).length === 0;
+      await tx.query('UPDATE media_entries SET status = $1, updated_at = $2 WHERE id = $3', [lost ? 'planned' : log.before.entryStatus, at, entryId]);
       await tx.query('UPDATE media_progress_log SET undone_at = $1 WHERE id = $2', [at, log.id]);
       await this.touchWork(tx, String(entry['work_id']));
       return `되돌렸습니다: ${log.after.summary ?? '마지막 기록'}`;
@@ -1058,13 +1061,19 @@ export class MediaService {
     return entryId ? this.getEntry(userId, entryId) : null;
   }
 
-  /** 회차 지우기 — 사용자가 직접 지울 때만 (빠른 기록·상태 바꾸기는 회차를 지우지 않음) */
+  /** 회차 지우기 — 사용자가 직접 지울 때만 (빠른 기록·상태 바꾸기는 회차를 지우지 않음). 마지막 하나였으면 "예정"으로 */
   async deleteRun(userId: string, runId: string): Promise<MediaEntry | null> {
     const entryId = await this.db.transaction(async (tx) => {
       const row = await this.runRow(tx, userId, runId);
       if (!row) return null;
+      const entryId = String(row['entry_id']);
       await tx.query('DELETE FROM media_watch_runs WHERE id = $1', [runId]);
-      return String(row['entry_id']);
+      const entry = await this.entryRow(tx, userId, entryId);
+      if (entry && String(entry['status']) !== 'planned' && (await this.runsOf(tx, entryId)).length === 0) {
+        await tx.query('UPDATE media_entries SET status = $1, updated_at = $2 WHERE id = $3', ['planned', nowIso(), entryId]);
+        await this.touchWork(tx, String(entry['work_id']));
+      }
+      return entryId;
     });
     return entryId ? this.getEntry(userId, entryId) : null;
   }

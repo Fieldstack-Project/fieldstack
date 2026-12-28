@@ -343,6 +343,33 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     const undo2 = await s.call<{ entry: Entry }>('POST', `/entries/${s1!.id}/undo`);
     expect(undo2.json.data!.entry.runs.map((r) => r.lastEpisode)).toEqual([12, 1]);
 
+    // ── 회차를 지워 하나도 안 남으면 어떤 상태였든 "예정"으로, 남아 있으면 그대로 ──
+    const runWork = (await s.call<Work>('POST', '/works', { kind: 'series', titleKo: '회차 지우기 시험', entries: [{ entryType: 'season', seqNumber: 1, label: '1기' }] })).json.data!;
+    const eid = runWork.entries[0]!.id;
+    const setTo = async (status: string) => (await s.call<{ entry: Entry }>('POST', `/entries/${eid}/status`, { status })).json.data!.entry;
+    const drop = async (e: Entry, i = 0) => (await s.call<Entry>('DELETE', `/runs/${e.runs[i]!.id}`)).json.data!;
+    const planned = { status: 'planned', runs: [], completedCount: 0, lastAction: null };
+    for (const steps of [['watching'], ['completed'], ['watching', 'on_hold'], ['completed', 'waiting_sequel'], ['completed', 'planned']]) {
+      let e: Entry | null = null;
+      for (const status of steps) e = await setTo(status);
+      expect(e!.runs, steps.join()).toHaveLength(1);
+      expect(await drop(e!), steps.join()).toMatchObject(planned);
+    }
+    // 회차를 직접 넣을 때 상태가 따라가는 것과 짝이 맞음
+    const added = (await s.call<Entry>('POST', `/entries/${eid}/runs`, { status: 'completed' })).json.data!;
+    expect(added.status).toBe('completed');
+    expect(await drop(added)).toMatchObject(planned);
+    // 둘 중 하나만 지우면 그대로, 남의 회차는 못 지움
+    await setTo('completed');
+    const twice = (await s.call<{ entry: Entry }>('POST', `/entries/${eid}/rewatch`, {})).json.data!.entry;
+    expect((await s.call('DELETE', `/runs/${twice.runs[1]!.id}`, undefined, OTHER)).status).toBe(404);
+    const one = await drop(twice);
+    expect([one.status, one.runs.map((r) => r.runNumber)]).toEqual(['watching', [2]]);
+    // 그 뒤 "다시 보기"를 되돌리면 회차가 없으므로 완료가 아니라 예정
+    expect((await s.call<{ entry: Entry }>('POST', `/entries/${eid}/undo`)).json.data!.entry).toMatchObject({ status: 'planned', runs: [] });
+    // 새 회차는 1회차부터
+    expect((await s.call<{ entry: Entry }>('POST', `/entries/${eid}/next`, {})).json.data!.entry).toMatchObject({ status: 'watching', runs: [{ runNumber: 1, lastEpisode: 1 }] });
+
     // 작품을 지우면 포스터 파일도 저장소에서 지움
     expect((await s.call('DELETE', `/works/${work.id}`)).status).toBe(200);
     expect(await db.query('SELECT id FROM media_entries WHERE work_id = $1', [work.id])).toEqual([]);
