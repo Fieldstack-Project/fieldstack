@@ -18,18 +18,21 @@ Tailscale Serve(권장)나 리버스 프록시로 엽니다. 바깥 공개는 �
 | 방식 | 좋은 점 | 아쉬운 점 |
 | --- | --- | --- |
 | **비특권 LXC + 직접 설치** (가벼운 기본) | 메모리·디스크가 적게 듦, 빨리 켜짐, 호스트 폴더를 바로 붙일 수 있음(바인드 마운트) | 커널을 호스트와 같이 씀, systemd 보호 설정이 막힐 수 있음, uid가 밀려서(100000+) 바인드 마운트 소유권을 맞춰야 함, 실시간 이전(live migration) 없음 |
-| **VM + 직접 설치** | 7단계에서 확인한 것과 가장 같은 환경(Ubuntu 24.04), 보호 설정이 그대로 동작 | LXC보다 무거움(커널·메모리 따로) |
-| **VM + Docker** | 이미지 하나로 업데이트, 5단계 Compose 예제를 그대로 씀, PostgreSQL도 같은 Compose로 | Docker 자체를 관리해야 함, 가장 무거움 |
+| **VM + 직접 설치** | 직접 설치를 확인한 것과 가장 비슷한 환경(Ubuntu 24.04), 보호 설정이 그대로 동작 | LXC보다 무거움(커널·메모리 따로) |
+| **VM + Docker** | 이미지 하나로 업데이트, 저장소의 Compose 예제를 그대로 씀, PostgreSQL도 같은 Compose로 | Docker 자체를 관리해야 함, 가장 무거움 |
 | LXC + Docker | — | **권장 안 함.** Proxmox 문서는 격리가 중요하면 컨테이너를 VM 안에서 돌리라고 권장하고, LXC 안 Docker에는 `keyctl=1`(문서: systemd-networkd와 Docker 중 하나를 고르는 셈)과 `nesting=1`이 필요합니다 |
 
-**권장 사양** (추정값 — 실기 미검증)
+**권장 사양** (게스트 크기는 추정값 — 실기 미검증)
 
 | | LXC | VM |
 | --- | --- | --- |
-| OS | Ubuntu 24.04 LTS 템플릿 (Debian 12·13은 미검증) | Ubuntu 24.04 LTS 클라우드 이미지 |
+| OS | Ubuntu 24.04 LTS 템플릿 (Debian 템플릿은 미검증) | Ubuntu 24.04 LTS 클라우드 이미지 |
 | CPU | 2 | 2 |
 | 메모리 | 2 GB + 스왑 512 MB (빌드할 때 모자라면 잠시 4 GB로) | 4 GB |
 | 디스크 | 12 GB (프로그램 묶음 빌드에 소스·의존성 공간 필요) | 20 GB (Docker 이미지·빌드 캐시 포함) |
+
+Docker로 재 보니 앱은 가벼운 사용에서 메모리 약 50MB(프로세스 RSS 약 95MB), PostgreSQL은 약 60MB였고, 빌드는 스왑 없이 768MB로 제한한
+컨테이너에서도 됐습니다(저장소 README "하드웨어 사양"). 그래서 위 크기는 넉넉한 값이고, 도우미의 기본값이기도 합니다. 줄이려면 `--memory`로 정하세요.
 
 SQLite를 쓸 때는 데이터(`/var/lib/fieldstack`)를 로컬 디스크에 두세요. NFS·SMB 같은 네트워크 공유에는 두지 마세요.
 
@@ -181,7 +184,7 @@ qm start <ID>
 
 ### 3. VM 안에서 설치 — 둘 중 하나
 
-- **직접 설치:** [`deploy/linux/README.md`](../linux/README.md) 그대로(`sudo` 사용). 7단계에서 확인한 환경(Ubuntu 24.04)과 같습니다.
+- **직접 설치:** [`deploy/linux/README.md`](../linux/README.md) 그대로(`sudo` 사용). 직접 설치를 확인한 배포판(Ubuntu 24.04)과 같습니다.
 - **Docker:** Docker 공식 문서대로 Docker Engine을 설치한 뒤 저장소 README의 Compose 예제(`compose.sqlite.yml` 또는 `compose.postgres.yml`).
   예제는 `127.0.0.1:3000`에만 게시하고 DB 포트는 내보내지 않습니다. 데이터는 이름 있는 볼륨과 `.env`에 있습니다(`down -v` 금지).
 
@@ -238,15 +241,15 @@ qm start <ID>
 | 도우미 셸 문법 | 확인 | `bash -n`, shellcheck 0.10.0 경고 0 |
 | 도우미 미리보기·멈춤 조건 | 확인 (가짜 명령) | `test-preview.sh` 17개: 미리보기는 아무것도 안 만듦·폴더도 안 만듦, 이미 쓰는 ID·남은 디스크·없는 템플릿/스토리지/브리지/이미지/키·비어 있지 않은 데이터 폴더·시스템 폴더·상대 경로·root 아님이면 `--yes`여도 멈춤, `--yes`일 때 넘기는 인자 |
 | 명령·옵션 이름 | 확인 (문서 대조) | Proxmox VE 9.3.1 문서(2026-11-25): `pct create`(`--unprivileged`, `--features nesting=1`, `--rootfs`, `--mp0`, `--net0`, `--onboot`, `--ssh-public-keys`, `--dev0`, `--force`), `pct set/start/enter/exec/pull/config/restore`, `qm create`(`import-from`, `cloudinit`, `--sshkeys`, `--ipconfig0`), `qm disk resize`, `qmrestore`, `pvesm status/list`, `pveam`, `pvesh get /cluster/nextid --vmid`("비어 있는지 확인"), vzdump 모드·바인드 마운트 제외, 호스트 경로 마운트는 `root@pam`만. Cloud-Init 위키(2025-11-19 수정). Tailscale 문서(LXC 2026-01-09, Proxmox 2026-01-05, Serve 2026-01-20 확인일) |
-| 게스트 안 설치 흐름 자체 | 확인 (7단계, 다른 환경) | WSL2 Ubuntu 24.04에서 `install.sh` 설치·재시작·업데이트·되돌리기 |
+| 게스트 안 설치 흐름 자체 | 확인 (Proxmox가 아닌 환경) | WSL2 Ubuntu 24.04, systemd 컨테이너 Ubuntu 24.04·Debian 12에서 `install.sh` 설치·재시작·업데이트·되돌리기 |
 | 실제 Proxmox에서 도우미 실행 (`pct create`·`qm create`가 이 인자를 받는지, 클라우드 이미지 부팅, 디스크 늘리기) | **미검증** | Proxmox 없음 |
 | 비특권 LXC 안에서 `fieldstack.service` 시작 (nesting=1만으로 되는지, 덮어쓰기 1·2단계 중 무엇이 필요한지) | **미검증** | |
 | 바인드 마운트 소유권 흐름 (100000 소유 폴더를 게스트 `install.sh`가 바꾸는지, `--reuse-data` 후 같은 uid) | **미검증** | 기본 이동값 100000은 Proxmox 위키 기준 |
 | LXC 안 Tailscale (`--dev0 /dev/net/tun`), userspace 모드에서 Serve | **미검증** | |
 | vzdump·`pct restore`·`qmrestore` 뒤 로그인·데이터, snapshot 모드의 SQLite | **미검증** | |
-| VM 안 Docker(Compose) | **미검증** | 5단계는 Windows Docker Desktop에서 확인 |
+| VM 안 Docker(Compose) | **미검증** | Compose 예제는 Windows Docker Desktop에서 확인 |
 | 호스트 재부팅 뒤 게스트 자동 시작(`onboot`)과 서비스 자동 시작 | **미검증** | |
-| 권장 사양(메모리·디스크), Debian 템플릿, arm64, 템플릿의 SSH 서버 유무 | **미검증** | 추정값 |
+| 게스트 권장 크기(메모리·디스크), Debian 템플릿, arm64, 템플릿의 SSH 서버 유무 | **미검증** | 추정값 |
 
 ## 처음 실기로 확인할 때
 

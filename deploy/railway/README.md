@@ -132,7 +132,7 @@ Railway 공식 CLI 문서(`railway ssh`)에 SSH 포트 넘기기가 있습니다
    ```
 
 4. 자기 컴퓨터 브라우저에서 `http://127.0.0.1:3000` → 설치 코드 입력 → DB 확인 → 관리자 만들기(4~6자리 PIN) →
-   설치. 같은 프로세스에서 로그인 화면으로 넘어갑니다(재시작 없음).
+   설치. 끝나면 방금 만든 관리자로 로그인된 메인 화면이 바로 열립니다(재시작 없음).
 5. `FIELDSTACK_SETUP_CODE`를 정했다면 설치 뒤 지웁니다(설치가 끝나면 쓰이지 않음).
 
 이 방법은 공식 문서의 명령 형식만 확인했고, 실제 Railway에서 돌려 보지는 못했습니다(**미검증**).
@@ -297,11 +297,10 @@ GitHub 저장소에 새 커밋을 올리면(또는 Railway에서 다시 배포�
 
 - 공식 문서: "Volumes are mounted as the `root` user. If you run an image that uses a non-root user, you should set …
   `RAILWAY_RUN_UID=0`". 이 이미지는 `node`(uid 1000)로 돕니다.
-- 로컬 Docker에서 root 소유 볼륨을 붙여 시험한 결과: `node` 사용자로는 설치 첫 단계에서
-  `EACCES: permission denied, open '/data/setup-state.json…'`로 멈춤. root로 실행하면(= `RAILWAY_RUN_UID=0`) 설치·로그인·
-  재시작 뒤 유지가 됨.
+- 로컬 Docker에서 root 소유 볼륨을 붙여 시험한 결과: `node` 사용자로는 시작할 때 `DATA_DIR_NOT_WRITABLE`(데이터 폴더에 쓸 수 없음)로
+  멈추고 저절로 다시 확인함. root로 실행하면(= `RAILWAY_RUN_UID=0`) `PORT=8080`에서 바로 뜸(설치·로그인·재시작 뒤 유지는 2026-12-23 시험에서 확인).
 - 그래서 Railway에서는 컨테이너 안 프로그램이 root로 돕니다. 다른 설치 방식(Compose·리눅스 직접 설치)은 그대로 비루트입니다.
-  설치 중 위 `EACCES`가 보이면 이 변수를 빠뜨린 것입니다.
+  로그나 화면에 `DATA_DIR_NOT_WRITABLE`이 보이면 이 변수를 빠뜨린 것입니다.
 
 ## railway.json / railway.toml을 저장소에 두지 않는 이유
 

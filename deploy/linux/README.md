@@ -7,10 +7,16 @@ Docker 없이 서버에 바로 설치합니다. 프로그램은 전용 시스템
 
 | 항목 | 확인함 | 확인하지 않음 |
 | --- | --- | --- |
-| OS | Ubuntu 24.04.3 LTS (WSL2, systemd 켬) | 실제 Ubuntu 서버·VM, Ubuntu 22.04, Debian 12·13, arm64 |
-| Node.js | 22.24.0 (nodejs.org 공식 tarball, `/opt`) | NodeSource 22.x 패키지(`/usr/bin/node`)로 서비스 실행 |
-| DB | SQLite, PostgreSQL 16.16 (Ubuntu 패키지 `postgresql-16`) | 다른 PostgreSQL 버전 |
-| 확인한 흐름 | 설치 → 설치 화면 → 로그인 → 거래·영수증 저장 → 서비스 재시작 → 배포판 재시작(`wsl --terminate`) 뒤 저절로 시작 → 업데이트 → 되돌리기 → 다시 업데이트 → 데이터 백업 복원·`pg_restore` → `migrate-data` → 제거 | 실제 전원 재부팅, 설치 화면을 브라우저로 클릭 |
+| OS | Ubuntu 24.04 LTS (WSL2, systemd 컨테이너), Debian 12 (systemd 컨테이너) | 실제 Ubuntu·Debian 서버·VM, Ubuntu 22.04, Debian 13, arm64 |
+| Node.js | 22.24.0 — NodeSource 패키지(`/usr/bin/node`), nodejs.org 공식 tarball(`/opt`) | 다른 버전 |
+| DB | SQLite, PostgreSQL 16.16 (WSL2 Ubuntu 24.04의 `postgresql-16` 패키지) | Debian의 PostgreSQL, 다른 PostgreSQL 버전 |
+| 확인한 흐름 | 설치 → 로그인 → 거래·영수증 저장 → 서비스 재시작 → 앱 강제 종료 뒤 저절로 다시 시작 → 배포판·컨테이너 재시작 뒤 저절로 시작 → 업데이트 → 되돌리기 → 백업 복원(`fieldstack restore`, WSL2에서는 데이터 폴더 묶음·`pg_restore`도) → `migrate-data`(WSL2) → 제거 → 다시 설치 | 실제 전원 재부팅, 이 설치에서 설치 화면을 브라우저로 클릭(설치 API로 확인, 브라우저 클릭은 Docker에서만) |
+
+## 하드웨어 사양
+
+최소 1코어·메모리 1GB·남은 디스크 5GB, 권장 2코어·2GB·10GB(+ 첨부파일·백업 크기). 앱은 가만히 있을 때 메모리 약 40MB
+(프로세스 RSS 약 95MB), 설치된 릴리스 하나는 63MB입니다. 서버에서 묶음을 만들 때는 빌드에 쓸 남은 메모리가 768MB 이상 있어야 합니다
+(스왑 없이 768MB로 제한한 컨테이너에서 확인, 2코어로 약 4분). 잰 방법과 값은 저장소 README의 "하드웨어 사양"에 있습니다.
 
 ## 무엇이 어디에 생기나
 
