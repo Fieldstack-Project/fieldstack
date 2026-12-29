@@ -498,8 +498,8 @@ and does not write the URL into the settings file.
 - **Notion import** (`#media/import`): reads a Notion "Markdown & CSV" export ZIP (HTML exports are refused). You see a preview
   (new, possible duplicate, conflict, not understood) and pick what to import. Importing the same file again adds nothing, and
   reviews you edited in the app are not overwritten. Dates and counts missing from the source stay empty.
-- **Work information** (optional): the server asks TMDB, MyAnimeList or Wikidata only when you press "find", and you choose what
-  to link. TMDB and MyAnimeList need your own API key (Admin → Integrations); without keys the module works as a plain log.
+- **Work information** (optional): the server asks TMDB, MyAnimeList or Wikidata only when you press "find" or type in the
+  search box for adding a title (aliases you wrote are never sent), and you choose what to link. TMDB and MyAnimeList need your own API key (Admin → Integrations); without keys the module works as a plain log.
   What you typed is never overwritten. Real calls to MyAnimeList are untested.
 
 ### Network access (default: this computer only)

@@ -1,5 +1,7 @@
 // ── 작품 정보 찾기 (밖의 공급자에서 받은 정보) 공통 타입 ─────────────────────
 
+import type { SeriesType } from './series.js';
+
 export const INFO_PROVIDERS = ['tmdb', 'mal', 'wikidata'] as const;
 export type InfoProviderId = (typeof INFO_PROVIDERS)[number];
 
@@ -13,6 +15,8 @@ export type InfoLang = (typeof INFO_LANGS)[number];
 export interface InfoCandidate {
   provider: InfoProviderId;
   kind: InfoKind;
+  /** TV·극장판·OVA… (kind 보다 자세히). 공급자가 알려 주지 않으면 null */
+  format: SeriesType | null;
   externalId: string;
   title: string;
   /** Wikidata 에서 보탠 한국어 제목 (MyAnimeList 후보) */
@@ -38,6 +42,21 @@ export interface InfoProblem {
 export interface InfoSearchResult {
   candidates: InfoCandidate[];
   problems: InfoProblem[];
+}
+
+/** 작품 더하기의 후보. workId: 이미 이 작품에 연결한 내 작품 */
+export interface AddCandidate extends InfoCandidate {
+  workId: string | null;
+}
+
+/**
+ * 작품 더하기에서 찾은 결과.
+ * held 가 있으면 밖으로 보내지 않았다 — off: TMDB·MyAnimeList 를 모두 쓸 수 없음 · alias: 검색어가 내 작품의 별칭
+ */
+export interface AddSearchResult {
+  candidates: AddCandidate[];
+  problems: InfoProblem[];
+  held: 'off' | 'alias' | null;
 }
 
 /** 볼 수 있는 서비스 하나. logo: 로고 버전 (GET /info/logo/:id 로 봄), 받은 로고가 없으면 null */

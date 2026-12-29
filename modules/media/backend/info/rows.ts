@@ -1,6 +1,7 @@
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import type { InfoKind, InfoProviderId, WorkInfo, WorkInfoBrief } from '../../types/info.js';
+import { normalizeSearch } from '../search.js';
 import { logoVersions, unpackWatch, watchRegions } from './watch.js';
 
 // ── 연결한 정보 행 읽기 (작품 목록·상세와 정보 서비스가 함께 씀) ─────────────────
@@ -74,4 +75,10 @@ export async function infoBriefs(db: DbProvider, userId: string): Promise<Map<st
       },
     ]),
   );
+}
+
+/** 연결해 받은 정보의 제목·원제가 검색어(정규화한 것)를 담은 작품들 — 사용자가 적지 않은 원제로도 내 목록에서 찾게 */
+export async function worksByInfoTitle(db: DbProvider, userId: string, q: string): Promise<string[]> {
+  const rows = await db.query<InfoRow>('SELECT work_id, title, title_local, original_title FROM media_work_info WHERE user_id = $1', [userId]);
+  return rows.filter((r) => [r['title'], r['title_local'], r['original_title']].some((x) => normalizeSearch(text(x)).includes(q))).map((r) => String(r['work_id']));
 }

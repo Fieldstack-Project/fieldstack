@@ -1,7 +1,7 @@
 import { apiFetch } from "../../../apps/web/src/lib/apiFetch";
 import { t } from "./i18n";
 
-import type { InfoCandidate, InfoKind, InfoLang, InfoProviderId, InfoSearchResult, InfoStates, InfoSuggestion, WorkInfo } from "../types/info";
+import type { AddSearchResult, InfoCandidate, InfoKind, InfoLang, InfoProviderId, InfoSearchResult, InfoStates, InfoSuggestion, WorkInfo } from "../types/info";
 
 import type { BookOriginCandidate } from "../types/index";
 import type { WorkSeries } from "../types/series";
@@ -30,6 +30,8 @@ export type InfoPick = Pick<InfoCandidate, "provider" | "kind" | "externalId">;
 export const infoApi = {
   states: () => send<InfoStates>("GET", "/info/status"),
   search: (query: string, kind: InfoKind, lang: InfoLang) => send<InfoSearchResult>("POST", "/info/search", { query, kinds: [kind], lang }),
+  /** 작품 더하기 — 적는 동안 찾기. force: 내 별칭과 같은 검색어여도 밖에서 찾는다 */
+  searchNew: (query: string, lang: InfoLang, force: boolean) => send<AddSearchResult>("POST", "/info/search-new", { query, lang, force }),
   suggest: (workIds: string[], lang: InfoLang) => send<InfoSuggestion[]>("POST", "/info/suggest", { workIds, lang }),
   link: (workId: string, c: InfoPick, lang: InfoLang) =>
     send<WorkInfo>("PUT", `/works/${workId}/info`, { provider: c.provider, kind: c.kind, externalId: c.externalId, lang }),

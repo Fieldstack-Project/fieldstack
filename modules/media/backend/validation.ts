@@ -89,6 +89,8 @@ export const createWorkSchema = z
     ...workFields,
     /** 처음 항목 (없으면: 영화는 '영화' 하나, 시리즈는 '1기' 하나) */
     entries: z.array(createEntrySchema).max(50).optional(),
+    /** 작품 전체에 대한 첫 후기 */
+    review: longText(50000).optional(),
   })
   .refine((w) => Boolean(w.titleKo || w.titleJa || w.titleEn), { message: '제목을 하나 이상 적어 주세요.' });
 

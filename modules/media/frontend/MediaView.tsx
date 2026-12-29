@@ -23,13 +23,14 @@ import {
   type WorkKind,
 } from "./api";
 import { t } from "./i18n";
+import { MediaAdd } from "./MediaAdd";
 import { MediaBooks } from "./MediaBooks";
 import { MediaCards, loadViewMode, saveViewMode, type MediaViewMode } from "./MediaCards";
 import { MediaDetail } from "./MediaDetail";
 import { MediaImport } from "./MediaImport";
 import { InfoCredits, MediaInfoBulk } from "./MediaInfo";
 import { SortSelect, WORK_SORT_KEY, loadSort, saveSort } from "./MediaSort";
-import { CategoryModal, UndoBar, WorkFormModal, WorkPoster, type UndoState } from "./MediaParts";
+import { CategoryModal, UndoBar, WorkPoster, type UndoState } from "./MediaParts";
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
 
@@ -65,7 +66,7 @@ function MediaList() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [undo, setUndo] = useState<UndoState | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const [showAdd, setShowAdd] = useState(false);
   const [showCats, setShowCats] = useState(false);
   const [sort, setSort] = useState<WorkSort>(() => loadSort(WORK_SORT_KEY, WORK_SORTS));
   const [view, setView] = useState<MediaViewMode>(loadViewMode);
@@ -133,7 +134,7 @@ function MediaList() {
           <Button variant="ghost" size="sm" onClick={() => setShowCats(true)}>
             {t("categories.title")}
           </Button>
-          <Button variant="primary" className="media-add-btn" onClick={() => setShowForm(true)}>
+          <Button variant="primary" className="media-add-btn" onClick={() => setShowAdd(true)}>
             {t("list.addWork")}
           </Button>
         </div>
@@ -232,7 +233,7 @@ function MediaList() {
               icon="🎬"
               title={query || status !== "all" || kind !== "all" ? t("list.noMatch") : t("list.empty")}
               description={query ? t("list.noMatchHelp") : t("list.emptyHelp")}
-              action={query || status !== "all" || kind !== "all" ? undefined : { label: t("list.addWorkLong"), onClick: () => setShowForm(true) }}
+              action={query || status !== "all" || kind !== "all" ? undefined : { label: t("list.addWorkLong"), onClick: () => setShowAdd(true) }}
             />
           ) : view === "cards" ? (
             <MediaCards works={works} catById={catById} />
@@ -299,15 +300,16 @@ function MediaList() {
         onClose={() => setUndo(null)}
         onUndo={(entryId) => void quick(entryId, () => mediaApi.undo(entryId))}
       />
-      <WorkFormModal
-        open={showForm}
-        onClose={() => setShowForm(false)}
-        categories={categories}
-        onSaved={(w) => {
-          setShowForm(false);
-          window.location.hash = `#media/${w.id}`;
-        }}
-      />
+      {showAdd && (
+        <MediaAdd
+          categories={categories}
+          onClose={() => setShowAdd(false)}
+          onSaved={(w) => {
+            setShowAdd(false);
+            window.location.hash = `#media/${w.id}`;
+          }}
+        />
+      )}
       <CategoryModal open={showCats} onClose={() => setShowCats(false)} categories={categories} onChanged={() => void load()} />
     </div>
   );

@@ -419,6 +419,16 @@ a.media-row-main { color: var(--primary); }
 .media-info-ok { color: var(--ok); }
 .media-info-failed { margin: 0; font-size: 0.8rem; color: var(--err); }
 
+/* ── 작품 더하기 (검색부터) ── */
+.media-add-search { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.media-add-search .fs-search-wrap { flex: 1 1 14rem; min-width: 0; }
+.media-add-mine { width: 100%; box-sizing: border-box; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.media-add-mine:hover { border-color: var(--border); }
+.media-badge-owned { border-color: var(--ok); color: var(--ok); }
+.media-add-wait { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+.media-add-held { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; }
+.media-add-picked { display: flex; flex-direction: column; gap: 0.4rem; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 0.6rem; }
+
 /* ── 볼 수 있는 곳 ── */
 .media-ott-logo { width: 28px; height: 28px; border-radius: 6px; flex: none; object-fit: cover; }
 .media-ott-letter { display: inline-flex; align-items: center; justify-content: center; background: var(--bg-elevated); border: 1px solid var(--border); box-sizing: border-box; font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }

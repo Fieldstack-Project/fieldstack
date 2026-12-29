@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Alert, Button, Checkbox, FormField, Input, Modal, Select, Textarea } from "@fieldstack/controls";
 
@@ -15,6 +15,7 @@ import {
   type WatchStatus,
   type WorkKind,
 } from "./api";
+import type { WorkPrefill } from "./addSearch";
 import { t } from "./i18n";
 
 // ── 포스터 (로그인 토큰이 필요해 받아서 blob 주소로) ────────────────────
@@ -117,12 +118,23 @@ interface WorkFormProps {
   categories: MediaCategory[];
   /** 고칠 작품 (없으면 새 작품) */
   work?: MediaWorkDetail | null;
+  /** 새 작품: 미리 채워 둘 것, 위에 보일 것 (밖에서 고른 후보) */
+  prefill?: WorkPrefill | null;
+  intro?: ReactNode;
+  /** 새 작품: 찾기로 돌아가기 */
+  onBack?: () => void;
+  /** 새 작품을 만든 뒤에 이어서 할 일 (고른 후보 연결). 실패하면 창을 닫지 않고, 다시 저장하면 이것만 다시 한다 */
+  onCreated?: (w: MediaWorkDetail) => Promise<void>;
   onSaved: (w: MediaWorkDetail) => void;
 }
 
 const statusOptions = () => (Object.keys(STATUS_LABEL) as WatchStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }));
 
-export function WorkFormModal({ open, onClose, categories, work, onSaved }: WorkFormProps) {
+/** 첫 항목의 종류와 이름 */
+const firstLabelOf = (type: EntryType): string =>
+  type === "season" ? t("form.firstLabelSeason") : type === "movie" ? t("form.firstLabelMovie") : ENTRY_TYPE_LABEL[type];
+
+export function WorkFormModal({ open, onClose, categories, work, prefill, intro, onBack, onCreated, onSaved }: WorkFormProps) {
   const [kind, setKind] = useState<WorkKind>("series");
   const [titleKo, setTitleKo] = useState("");
   const [titleJa, setTitleJa] = useState("");
@@ -136,37 +148,40 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
   const [firstType, setFirstType] = useState<EntryType>("season");
   const [firstTotal, setFirstTotal] = useState("");
   const [firstStatus, setFirstStatus] = useState<WatchStatus>("planned");
+  const [review, setReview] = useState("");
+  /** 만들었지만 onCreated 가 실패한 작품 — 다시 저장해도 또 만들지 않는다 */
+  const [created, setCreated] = useState<MediaWorkDetail | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setKind(work?.kind ?? "series");
-    setTitleKo(work?.titleKo ?? "");
-    setTitleJa(work?.titleJa ?? "");
-    setTitleEn(work?.titleEn ?? "");
+    const from = work ?? prefill;
+    setKind(from?.kind ?? "series");
+    setTitleKo(from?.titleKo ?? "");
+    setTitleJa(from?.titleJa ?? "");
+    setTitleEn(from?.titleEn ?? "");
     setAliases((work?.aliases ?? []).join(", "));
     setTags((work?.tags ?? []).join(", "));
     setMemo(work?.memo ?? "");
     setCats(work?.categoryIds ?? []);
-    setFirstLabel(t("form.firstLabelSeason"));
-    setFirstType("season");
+    setFirstLabel(firstLabelOf(prefill?.firstType ?? "season"));
+    setFirstType(prefill?.firstType ?? "season");
     setFirstTotal("");
     setFirstStatus("planned");
+    setReview("");
+    setCreated(null);
     setError(null);
-  }, [open, work]);
+  }, [open, work, prefill]);
 
-  useEffect(() => {
-    if (work) return;
+  const changeKind = (next: WorkKind) => {
+    if (next === kind) return;
+    setKind(next);
     // 영화를 고르면 첫 항목은 '영화'
-    if (kind === "movie") {
-      setFirstType("movie");
-      setFirstLabel(t("form.firstLabelMovie"));
-    } else {
-      setFirstType("season");
-      setFirstLabel(t("form.firstLabelSeason"));
-    }
-  }, [kind, work]);
+    const type = next === "movie" ? "movie" : "season";
+    setFirstType(type);
+    setFirstLabel(firstLabelOf(type));
+  };
 
   const save = async () => {
     if (!titleKo.trim() && !titleJa.trim() && !titleEn.trim()) {
@@ -191,8 +206,9 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
       categoryIds: cats,
     };
     try {
-      const saved = work
-        ? await mediaApi.updateWork(work.id, body)
+      const existing = work ?? created;
+      const saved = existing
+        ? await mediaApi.updateWork(existing.id, body)
         : await mediaApi.createWork({
             ...body,
             entries: [
@@ -204,7 +220,17 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
                 status: firstStatus,
               },
             ],
+            review,
           });
+      if (!work && onCreated) {
+        setCreated(saved);
+        try {
+          await onCreated(saved);
+        } catch (e) {
+          setError(t("add.linkFailed", { error: (e as Error).message }));
+          return;
+        }
+      }
       onSaved(saved);
     } catch (e) {
       setError((e as Error).message);
@@ -213,28 +239,37 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
     }
   };
 
+  // 이미 만든 작품이 있으면 닫을 때 그 작품으로
+  const close = created ? () => onSaved(created) : onClose;
+
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={work ? t("form.editWork") : t("form.addWork")}
       size="md"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
-            {t("cancel")}
+          {onBack && !created && (
+            <Button variant="ghost" className="media-modal-delete" disabled={saving} onClick={onBack}>
+              {t("add.back")}
+            </Button>
+          )}
+          <Button variant="ghost" onClick={close}>
+            {t(created ? "add.openWithout" : "cancel")}
           </Button>
           <Button variant="primary" loading={saving} onClick={() => void save()}>
-            {t("save")}
+            {t(created ? "add.linkAgain" : "save")}
           </Button>
         </>
       }
     >
       <div className="media-form">
         {error && <Alert variant="error">{error}</Alert>}
+        {intro}
         <div className="media-seg" role="radiogroup" aria-label={t("form.kind")}>
           {(["series", "movie"] as WorkKind[]).map((k) => (
-            <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
+            <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => changeKind(k)}>
               {KIND_LABEL[k]}
             </button>
           ))}
@@ -251,7 +286,7 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
         <FormField label={t("form.aliases")} htmlFor="mw-alias" helpText={t("form.aliasesHelp")}>
           <Input id="mw-alias" value={aliases} onChange={(e) => setAliases(e.target.value)} />
         </FormField>
-        {!work && (
+        {!work && !created && (
           <fieldset className="media-fieldset">
             <legend>{t("form.firstEntry")}</legend>
             <div className="media-row2">
@@ -276,6 +311,11 @@ export function WorkFormModal({ open, onClose, categories, work, onSaved }: Work
               </FormField>
             </div>
           </fieldset>
+        )}
+        {!work && !created && (
+          <FormField label={t("form.review")} htmlFor="mw-review">
+            <Textarea id="mw-review" rows={3} value={review} onChange={(e) => setReview(e.target.value)} />
+          </FormField>
         )}
         {categories.length > 0 && (
           <fieldset className="media-fieldset">

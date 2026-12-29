@@ -120,8 +120,8 @@ export class SeriesService {
     return rows.map((r) => ({ provider: String(r['provider']) as AddedTarget['provider'], kind: String(r['external_kind']) as InfoKind, externalId: String(r['external_id']) }));
   }
 
-  /** 같은 번호에 연결한 내 다른 작품: 번호 → 작품들 */
-  private async ownWorks(userId: string, except: string): Promise<Map<string, string[]>> {
+  /** 같은 번호에 연결한 내 (다른) 작품: 번호(keyOfTarget) → 작품들 */
+  async ownWorks(userId: string, except: string | null = null): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
     for (const row of await this.db.query<InfoRow>('SELECT work_id, provider, external_kind, external_id FROM media_work_info WHERE user_id = $1', [userId])) {
       const [key, workId] = [keyOfTarget(row), String(row['work_id'])];

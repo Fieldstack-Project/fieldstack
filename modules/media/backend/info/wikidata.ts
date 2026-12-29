@@ -14,8 +14,10 @@ const API = 'https://www.wikidata.org/w/api.php';
 const HEADERS = { 'User-Agent': 'self-hosted-media-log/1.0' };
 
 /** 속성: 종류 P31, 시작 P580, 공개 P577, 화수 P1113, MAL P4086, AniList P8729, TMDB 시리즈 P4983·영화 P4947 */
+const OVA_TYPE = 'Q220898';
+const TV_TYPES = new Set(['Q63952888', 'Q100269041']); // TV 시리즈·시즌
 const MOVIE_TYPES = new Set(['Q20650540']); // 애니메이션 영화(일본)
-const ANIME_TYPES = new Set(['Q63952888', 'Q100269041', 'Q220898', 'Q1107', ...MOVIE_TYPES]); // TV 시리즈·시즌·OVA·애니
+const ANIME_TYPES = new Set(['Q63952888', 'Q100269041', OVA_TYPE, 'Q1107', ...MOVIE_TYPES]); // TV 시리즈·시즌·OVA·애니
 const ITEM = /^Q[1-9]\d{0,11}$/;
 
 export interface WikidataHit extends InfoCandidate {
@@ -43,7 +45,7 @@ function releaseDate(entity: Json): string | null {
   return null;
 }
 
-function parse(entity: Json, lang: InfoLang): { kind: InfoKind; anime: boolean; malIds: string[]; tmdbId: string | null; details: InfoDetails | null } {
+function parse(entity: Json, lang: InfoLang): { kind: InfoKind; format: 'movie' | 'ova' | 'tv' | null; anime: boolean; malIds: string[]; tmdbId: string | null; details: InfoDetails | null } {
   const types = values(entity, 'P31').map((v) => String(record(v)['id']));
   const malIds = ids(entity, 'P4086');
   const movieId = ids(entity, 'P4947')[0] ?? null;
@@ -52,6 +54,7 @@ function parse(entity: Json, lang: InfoLang): { kind: InfoKind; anime: boolean; 
   const episodes = Number(record(values(entity, 'P1113')[0])['amount']);
   return {
     kind,
+    format: kind === 'movie' ? 'movie' : types.includes(OVA_TYPE) ? 'ova' : types.some((x) => TV_TYPES.has(x)) ? 'tv' : null,
     anime: types.some((x) => ANIME_TYPES.has(x)) || malIds.length > 0 || ids(entity, 'P8729').length > 0,
     malIds,
     tmdbId: kind === 'movie' ? movieId : (ids(entity, 'P4983')[0] ?? null),
@@ -90,6 +93,7 @@ export async function findItems(query: string, kinds: InfoKind[], lang: InfoLang
     return {
       provider: 'wikidata' as const,
       kind: p.kind,
+      format: p.format,
       externalId: String(e['id']),
       title,
       titleLocal: null,
@@ -265,7 +269,7 @@ export const wikidata: InfoProvider = {
   integration: {
     id: 'wikidata',
     name: 'Wikidata 작품 정보',
-    description: '미디어 기록의 원제·한국어 제목 (키 없음, 포스터 없음). "정보 찾기"를 누를 때 작품 제목이 Wikidata로 전송됩니다. 쓰지 않으려면 멈추세요.',
+    description: '미디어 기록의 원제·한국어 제목 (키 없음, 포스터 없음). "정보 찾기"를 누를 때 작품 제목이, 작품을 추가할 때 검색어가 Wikidata로 전송됩니다. 쓰지 않으려면 멈추세요.',
     usedBy: '미디어 기록 — 정보 찾기',
     homepage: 'https://www.wikidata.org',
     keyMode: 'none',

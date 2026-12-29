@@ -26,7 +26,7 @@ const TMDB_NOTICE = "This product uses the TMDB API but is not endorsed or certi
 
 const kindOf = (kind: WorkKind): InfoKind => (kind === "movie" ? "movie" : "tv");
 
-function useInfoLang(): InfoLang {
+export function useInfoLang(): InfoLang {
   return useTranslation("media").i18n.language.startsWith("en") ? "en" : "ko";
 }
 
@@ -67,7 +67,7 @@ function ProviderStates({ states }: { states: InfoStates }) {
   );
 }
 
-function useInfoStates(enabled: boolean): { states: InfoStates | null; error: string | null } {
+export function useInfoStates(enabled: boolean): { states: InfoStates | null; error: string | null } {
   const [states, setStates] = useState<InfoStates | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -87,11 +87,11 @@ function useInfoStates(enabled: boolean): { states: InfoStates | null; error: st
 
 const anyReady = (states: InfoStates | null): boolean => states !== null && INFO_PROVIDERS.some((p) => states[p] === "ready");
 
-/** '2023 · 시리즈 · 시즌 2개 · 24화' */
-function factsOf(c: { year?: number | null; releaseDate?: string | null; kind: InfoKind; seasons: number | null; episodes: number | null }): string {
+/** '2023 · 시리즈 · 시즌 2개 · 24화'. 종류를 자세히 알면(후보) 'TV'·'OVA'·'극장판' */
+function factsOf(c: { year?: number | null; releaseDate?: string | null; kind: InfoKind; format?: InfoCandidate["format"]; seasons: number | null; episodes: number | null }): string {
   return [
     c.releaseDate ?? c.year ?? null,
-    t(c.kind === "movie" ? "kind.movie" : "kind.series"),
+    t(c.format ? `series.type.${c.format}` : c.kind === "movie" ? "kind.movie" : "kind.series"),
     c.seasons !== null ? t("info.seasons", { count: c.seasons }) : null,
     c.kind === "tv" && c.episodes !== null ? t("info.episodes", { count: c.episodes }) : null,
   ]
@@ -99,7 +99,8 @@ function factsOf(c: { year?: number | null; releaseDate?: string | null; kind: I
     .join(" · ");
 }
 
-function CandidateBody({ c }: { c: InfoCandidate }) {
+/** owned: 이미 내 목록에 있는 작품 */
+export function CandidateBody({ c, owned = false }: { c: InfoCandidate; owned?: boolean }) {
   const { provider, poster } = c;
   const subs = [...new Set([c.titleLocal !== null ? c.title : null, c.originalTitle])].filter((x) => x !== null && x !== (c.titleLocal ?? c.title));
   return (
@@ -120,6 +121,7 @@ function CandidateBody({ c }: { c: InfoCandidate }) {
         <span className="media-tile-badges">
           <span className="media-badge">{PROVIDER_NAME[provider]}</span>
           {!c.isAnimation && <span className="media-badge">{t("info.notAnimation")}</span>}
+          {owned && <span className="media-badge media-badge-owned">{t("add.owned")}</span>}
         </span>
       </div>
     </>

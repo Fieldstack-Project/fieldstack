@@ -8,6 +8,8 @@ import type { InfoService } from './service.js';
 
 const lang = z.enum(INFO_LANGS).default('ko');
 const searchSchema = z.object({ query: z.string().trim().min(1).max(200), kinds: z.array(z.enum(INFO_KINDS)).min(1).max(2), lang });
+/** force: 내 별칭과 같은 검색어여도 밖에서 찾는다 */
+const addSearchSchema = z.object({ query: z.string().trim().min(1).max(200), lang, force: z.boolean().default(false) });
 const suggestSchema = z.object({ workIds: z.array(z.string().regex(ID_PATTERN)).min(1).max(10), lang });
 const linkSchema = z
   .object({ provider: z.enum(INFO_PROVIDERS), kind: z.enum(INFO_KINDS), externalId: z.string(), lang })
@@ -36,6 +38,12 @@ export function createInfoRouter(info: InfoService): Router {
     const body = parseBody(searchSchema, req, res);
     if (!body) return;
     res.json({ success: true, data: await info.search(body.query, [...new Set(body.kinds)], body.lang) });
+  }));
+  // 작품 더하기 — 적는 동안 부른다
+  router.post('/info/search-new', handle('작품 찾기', async (req, res) => {
+    const body = parseBody(addSearchSchema, req, res);
+    if (!body) return;
+    res.json({ success: true, data: await info.searchToAdd(uid(req), body.query, body.lang, body.force) });
   }));
   router.post('/info/suggest', handle('정보 찾기', async (req, res) => {
     const body = parseBody(suggestSchema, req, res);

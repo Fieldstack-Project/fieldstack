@@ -25,7 +25,7 @@ import type {
 import { readBooks } from './book-rows.js';
 import { MediaError } from './errors.js';
 import { putImage, readImage, removeImage, type FileStore } from './file-store.js';
-import { infoBriefs, infoRow, toInfo } from './info/rows.js';
+import { infoBriefs, infoRow, toInfo, worksByInfoTitle } from './info/rows.js';
 import { dropSeries } from './info/series.js';
 import { forgetAutoPair, pairsByEntry, setPair, syncPairs } from './info/series-records.js';
 import { buildSearchKey, normalizeSearch } from './search.js';
@@ -274,6 +274,8 @@ export interface WorkInput {
   memo?: string | null;
   categoryIds?: string[];
   entries?: EntryInput[];
+  /** 새 작품과 함께 적은 후기 (작품 전체) */
+  review?: string | null;
   sourceRef?: string | null;
 }
 
@@ -312,6 +314,8 @@ export interface LinkInput {
 
 export interface ListFilter {
   q?: string;
+  /** 연결해 받은 정보의 제목·원제로도 찾는다 (화면의 목록만 — media.library 로는 쓰지 않음) */
+  matchInfo?: boolean;
   status?: WatchStatus;
   kind?: WorkKind;
   category?: string;
@@ -496,6 +500,7 @@ export class MediaService {
           : [input.kind === 'movie' ? { entryType: 'movie' as const, label: '영화' } : { entryType: 'season' as const, seqNumber: 1, label: '1기' }];
       let order = 0;
       for (const e of entries) await this.insertEntry(tx, userId, id, { ...e, sortOrder: e.sortOrder ?? order++ });
+      if (input.review) await this.insertReview(tx, userId, id, { body: input.review }, at, at);
       await this.refreshSearchKey(tx, id);
     });
     return (await this.getWork(userId, id))!;
@@ -580,7 +585,9 @@ export class MediaService {
     if (filter.q && filter.q.trim() !== '' && q === '') return []; // 기호만 적은 검색어
     if (q) {
       params.push(`%${q}%`);
-      where += ` AND search_key LIKE $${params.length}`;
+      const byKey = `search_key LIKE $${params.length}`;
+      const linked = filter.matchInfo ? await worksByInfoTitle(this.db, userId, q) : [];
+      where += linked.length > 0 ? ` AND (${byKey} OR id IN (${linked.map((id) => `$${params.push(id)}`).join(', ')}))` : ` AND ${byKey}`;
     }
     if (filter.kind) {
       params.push(filter.kind);
@@ -1092,17 +1099,22 @@ export class MediaService {
     return rows[0] ?? null;
   }
 
+  private async insertReview(tx: DbProvider, userId: string, workId: string, input: ReviewInput & { sourceRef?: string | null }, at: string, editedAt: string | null): Promise<string> {
+    const id = randomUUID();
+    await tx.query(
+      `INSERT INTO media_reviews (id, user_id, work_id, entry_id, body, memo, source_ref, user_edited_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
+      [id, userId, workId, input.entryId ?? null, input.body ?? null, input.memo ?? null, input.sourceRef ?? null, editedAt, at],
+    );
+    return id;
+  }
+
   async addReview(userId: string, workId: string, input: ReviewInput & { sourceRef?: string | null }, opts: { byUser?: boolean } = {}): Promise<MediaReview | null> {
     return this.db.transaction(async (tx) => {
       if (!(await this.workRow(tx, userId, workId))) return null;
       await this.checkEntryOfWork(tx, userId, workId, input.entryId);
-      const id = randomUUID();
       const at = nowIso();
-      await tx.query(
-        `INSERT INTO media_reviews (id, user_id, work_id, entry_id, body, memo, source_ref, user_edited_at, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
-        [id, userId, workId, input.entryId ?? null, input.body ?? null, input.memo ?? null, input.sourceRef ?? null, opts.byUser === false ? null : at, at],
-      );
+      const id = await this.insertReview(tx, userId, workId, input, at, opts.byUser === false ? null : at);
       await this.touchWork(tx, workId);
       return toReview((await tx.query('SELECT * FROM media_reviews WHERE id = $1', [id]))[0]!);
     });

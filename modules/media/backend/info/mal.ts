@@ -30,6 +30,8 @@ function poster(picture: unknown, size: 'medium' | 'large'): string | null {
 }
 
 const isMovie = (r: Json): boolean => r['media_type'] === 'movie';
+const TYPES: Record<string, SeriesType> = { tv: 'tv', movie: 'movie', ova: 'ova', ona: 'ona', special: 'special', tv_special: 'special' };
+const formatOf = (r: Json): SeriesType | null => TYPES[String(r['media_type'])] ?? null;
 
 export const mal: InfoProvider = {
   id: 'mal',
@@ -38,7 +40,7 @@ export const mal: InfoProvider = {
     id: 'mal',
     name: 'MyAnimeList 작품 정보',
     description:
-      '미디어 기록의 원제·애니 정보·포스터. MyAnimeList에서 등록한 앱의 클라이언트 ID를 넣으면 켜집니다. 비상업용이어야 하고, "정보 찾기"를 누를 때 작품 제목이 MyAnimeList로 전송됩니다.',
+      '미디어 기록의 원제·애니 정보·포스터. MyAnimeList에서 등록한 앱의 클라이언트 ID를 넣으면 켜집니다. 비상업용이어야 하고, "정보 찾기"를 누를 때 작품 제목이, 작품을 추가할 때 검색어가 MyAnimeList로 전송됩니다.',
     usedBy: '미디어 기록 — 정보 찾기, 받은 정보 갱신(30일마다)',
     homepage: 'https://myanimelist.net/apiconfig',
     keyMode: 'required',
@@ -64,6 +66,7 @@ export const mal: InfoProvider = {
       return {
         provider: 'mal' as const,
         kind,
+        format: formatOf(r),
         externalId: String(id),
         title,
         titleLocal: null,
@@ -84,6 +87,7 @@ export const mal: InfoProvider = {
     if (!title) throw badAnswer(NAME);
     return {
       title,
+      format: formatOf(r),
       titleLocal: null,
       originalTitle: text(record(r['alternative_titles'])['ja'], 300),
       overview: null,
@@ -119,7 +123,6 @@ const RELATIONS: Record<string, { relation: SeriesRelation; follow: boolean }> =
   alternative_version: { relation: 'alternative', follow: false },
   alternative_setting: { relation: 'alternative', follow: false },
 };
-const TYPES: Record<string, SeriesType> = { tv: 'tv', movie: 'movie', ova: 'ova', ona: 'ona', special: 'special', tv_special: 'special' };
 const NOT_SERIES = new Set(['music', 'cm', 'pv']);
 
 interface Step {
@@ -183,7 +186,7 @@ function seriesItem(step: Step, r: Json | null): FoundItem | null {
   if (!title || NOT_SERIES.has(String(r['media_type']))) return null;
   return {
     externalId: step.id,
-    type: TYPES[String(r['media_type'])] ?? 'other',
+    type: formatOf(r) ?? 'other',
     relation: step.relation,
     title,
     titleLocal: null,
