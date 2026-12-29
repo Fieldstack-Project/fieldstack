@@ -168,6 +168,7 @@
   "posterAlt": "{{title}} 포스터",
   "undo": "되돌리기",
   "close": "닫기",
+  "done": "완료",
   "cancel": "취소",
   "save": "저장",
   "add": "추가",
@@ -631,6 +632,8 @@
     "addTitle": "시리즈 구성에 작품 더하기",
     "addPick": "더하기",
     "addNamed": "{{title}} ({{source}}) 더하기",
+    "added": "추가됨",
+    "addFailed": "{{title}}: 더하지 못했습니다. {{error}}",
     "remove": "빼기",
     "confirmRemove": "\"{{title}}\"을(를) 시리즈 구성에서 뺄까요? 시청 기록은 그대로 남습니다.",
     "progress": {

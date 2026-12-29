@@ -1,5 +1,5 @@
 import type { EntryType, MediaEntry } from './index.js';
-import type { InfoProblem, InfoProviderId } from './info.js';
+import type { InfoKind, InfoProblem, InfoProviderId } from './info.js';
 
 // ── 시리즈 구성 (밖에서 받아 보여 주는 것)과 시청 기록 잇기 — 백엔드·화면이 함께 씀 ─────────
 
@@ -41,11 +41,17 @@ export interface WorkSeries {
   /** 받은 때 (공급자 중 가장 오래된 것), 한 번도 받지 않았으면 null */
   fetchedAt: string | null;
   items: SeriesItem[];
+  /** 이미 들어 있는 작품의 번호 전부 (seriesKeyOf) — 연결한 작품 자신과 한 카드로 묶인 다른 공급자의 번호까지 */
+  keys: string[];
   /** 보이는 자료의 출처 */
   providers: InfoProviderId[];
   /** 방금 받을 때 답하지 못한 공급자 */
   problems: InfoProblem[];
 }
+
+/** 공급자의 작품 하나를 가리키는 번호 — TMDB 는 시리즈와 영화의 번호가 따로라 종류까지 */
+export const seriesKeyOf = (c: { provider: InfoProviderId; kind: InfoKind; externalId: string }): string =>
+  c.provider === 'tmdb' ? `tmdb:${c.kind}:${c.externalId}` : `${c.provider}:${c.externalId}`;
 
 /** 시리즈 구성에 직접 더할 수 있는 작품 수 (작품마다 다시 받을 때 요청이 하나씩 든다) */
 export const MAX_ADDED = 20;

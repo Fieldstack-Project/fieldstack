@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'import' };
 
 import type { InfoKind, InfoLang, InfoProblem, InfoProviderId, InfoStates } from '../../types/info.js';
-import { MAX_ADDED, type SeriesRelation, type SeriesType, type WorkSeries } from '../../types/series.js';
+import { MAX_ADDED, seriesKeyOf, type SeriesRelation, type SeriesType, type WorkSeries } from '../../types/series.js';
 import { MediaError } from '../errors.js';
 import { detectImageType, type FileStore } from '../file-store.js';
 import { mal, malItem, malSeries } from './mal.js';
@@ -110,6 +110,7 @@ export class SeriesService {
           added: keys.some((key) => added.has(key)),
         };
       }),
+      keys: [...new Set([keyOfTarget(info), ...merged.flatMap((m) => m.keys)])],
       providers: [...new Set(merged.flatMap((m) => m.links.map((l) => l.provider)))],
       problems,
     };
@@ -221,7 +222,7 @@ export class SeriesService {
     const info = await infoRow(this.db, userId, workId);
     if (!info) return null;
     const externalId = itemIdOf(target);
-    const key = `${target.provider}:${externalId}`;
+    const key = seriesKeyOf(target);
     const items = await readItems(this.db, info);
     if (key === keyOfTarget(info) || items.some((i) => i.keys.includes(key))) throw new MediaError(409, 'SERIES_EXISTS', '이미 시리즈 구성에 있는 작품입니다.');
     if ((await this.addedTo(workId)).length >= MAX_ADDED) throw new MediaError(409, 'SERIES_FULL', `직접 더할 수 있는 작품은 ${MAX_ADDED}개까지입니다.`);

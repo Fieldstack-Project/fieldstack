@@ -470,7 +470,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
         </>
       )}
 
-      <SeriesSection work={work} state={series} />
+      <SeriesSection key={work.id} work={work} state={series} />
 
       {!layout?.plain && (
         <div className={below.length > 0 ? "media-cols" : ""}>

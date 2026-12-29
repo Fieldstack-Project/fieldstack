@@ -2,7 +2,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 
 import type { EntryType, WorkKind } from '../../types/index.js';
 import type { InfoProviderId } from '../../types/info.js';
-import type { SeriesRelation, SeriesType } from '../../types/series.js';
+import { seriesKeyOf, type SeriesRelation, type SeriesType } from '../../types/series.js';
 import { normalizeSearch } from '../search.js';
 import { infoRow, type InfoRow } from './rows.js';
 import { daysApart, mergeSeries, type MergedItem, type SeriesRow } from './series-merge.js';
@@ -36,7 +36,7 @@ function toRow(r: Record<string, unknown>): SeriesRow {
 
 /** media_series_items 에서 쓰는 번호 (TMDB 시리즈 자신은 시즌으로만 나오므로 항목이 아님) */
 export const keyOfTarget = (row: InfoRow): string =>
-  row['provider'] === 'tmdb' ? `tmdb:${String(row['external_kind'])}:${String(row['external_id'])}` : `${String(row['provider'])}:${String(row['external_id'])}`;
+  seriesKeyOf({ provider: String(row['provider']) as InfoProviderId, kind: row['external_kind'] === 'movie' ? 'movie' : 'tv', externalId: String(row['external_id']) });
 
 /** 받아 둔 시리즈 구성을 하나로 묶어 읽는다 */
 export async function readItems(db: DbProvider, info: InfoRow): Promise<MergedItem[]> {

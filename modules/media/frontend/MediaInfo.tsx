@@ -99,8 +99,8 @@ function factsOf(c: { year?: number | null; releaseDate?: string | null; kind: I
     .join(" · ");
 }
 
-/** owned: 이미 내 목록에 있는 작품 */
-export function CandidateBody({ c, owned = false }: { c: InfoCandidate; owned?: boolean }) {
+/** owned: 이미 내 목록에 있는 작품, failed: 고른 일이 실패한 까닭 */
+export function CandidateBody({ c, owned = false, failed }: { c: InfoCandidate; owned?: boolean; failed?: string }) {
   const { provider, poster } = c;
   const subs = [...new Set([c.titleLocal !== null ? c.title : null, c.originalTitle])].filter((x) => x !== null && x !== (c.titleLocal ?? c.title));
   return (
@@ -123,6 +123,7 @@ export function CandidateBody({ c, owned = false }: { c: InfoCandidate; owned?: 
           {!c.isAnimation && <span className="media-badge">{t("info.notAnimation")}</span>}
           {owned && <span className="media-badge media-badge-owned">{t("add.owned")}</span>}
         </span>
+        {failed && <p className="media-info-failed" role="alert">{failed}</p>}
       </div>
     </>
   );
@@ -157,6 +158,14 @@ export function InfoFinder({ target, onClose, onLinked }: { target: FinderTarget
   );
 }
 
+/** 창을 닫지 않고 여러 후보를 고를 때 (고르기는 부르는 쪽이 이어서 한다) */
+export interface PickMany {
+  /** 이미 고른 후보인지 — 단추 대신 doneLabel 을 보여 준다 */
+  picked: (c: InfoCandidate) => boolean;
+  failed: (c: InfoCandidate) => string | undefined;
+  doneLabel: string;
+}
+
 /** only: 이 공급자의 후보만 */
 export function CandidateFinder({
   heading,
@@ -165,6 +174,7 @@ export function CandidateFinder({
   pickLabel,
   pickNamed,
   only = INFO_PROVIDERS,
+  many,
   onPick,
   onClose,
 }: {
@@ -174,7 +184,8 @@ export function CandidateFinder({
   pickLabel: string;
   pickNamed: string;
   only?: readonly InfoProviderId[];
-  onPick: (c: InfoCandidate) => Promise<void>;
+  many?: PickMany;
+  onPick: (c: InfoCandidate) => Promise<void> | void;
   onClose: () => void;
 }) {
   const lang = useInfoLang();
@@ -215,7 +226,7 @@ export function CandidateFinder({
   };
 
   return (
-    <Modal open onClose={onClose} title={heading} size="lg">
+    <Modal open onClose={onClose} title={heading} size="lg" footer={many && <Button variant="primary" onClick={onClose}>{t("done")}</Button>}>
       <div className="media-form">
         {(error ?? stateError) && <Alert variant="error">{error ?? stateError}</Alert>}
         {states ? <ProviderStates states={states} /> : !stateError && <Spinner />}
@@ -251,11 +262,25 @@ export function CandidateFinder({
               {result.candidates.map((c) => {
                 const key = `${c.provider}:${c.externalId}`;
                 return (
-                  <li key={key} className="media-info-cand">
-                    <CandidateBody c={c} />
-                    <Button size="sm" loading={busy === key} disabled={busy !== null} aria-label={t(pickNamed, { title: c.titleLocal ?? c.title, source: PROVIDER_NAME[c.provider] })} onClick={() => void pick(c)}>
-                      {t(pickLabel)}
-                    </Button>
+                  <li key={key} className="media-info-cand" tabIndex={many ? -1 : undefined}>
+                    <CandidateBody c={c} failed={many?.failed(c)} />
+                    {many?.picked(c) ? (
+                      <span className="media-badge media-badge-owned">{t(many.doneLabel)}</span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        loading={busy === key}
+                        disabled={busy !== null}
+                        aria-label={t(pickNamed, { title: c.titleLocal ?? c.title, source: PROVIDER_NAME[c.provider] })}
+                        onClick={(e) => {
+                          // 단추가 사라져도 키보드 자리가 이 줄에 남게
+                          if (many) e.currentTarget.closest("li")?.focus();
+                          void pick(c);
+                        }}
+                      >
+                        {t(pickLabel)}
+                      </Button>
+                    )}
                   </li>
                 );
               })}

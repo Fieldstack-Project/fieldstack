@@ -29,7 +29,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-media-records-'));
 afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
 interface Item { id: string; type: string; title: string; year: number | null; episodes: number | null; seasonNumber: number | null; posterVersion: string | null; links: { provider: string }[]; entryIds: string[]; added: boolean }
-interface Series { fetchedAt: string | null; items: Item[]; problems: { provider: string }[] }
+interface Series { fetchedAt: string | null; items: Item[]; keys: string[]; problems: { provider: string }[] }
 interface Entry { id: string; entryType: string; seqNumber: number | null; title: string | null; status: string; totalEpisodes: number | null; runs: { lastEpisode: number | null; status: string }[]; series: { episodes: number | null; byUser: boolean } | null }
 interface Work { id: string; entries: Entry[] }
 
@@ -184,9 +184,14 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     // ── 저절로 못 찾은 작품 더하기: 두 번은 안 됨, 다시 받아도 남음, 빼면 짝도 풀림 ──
     const addTo = (body: unknown, user = USER) => call<Series>('POST', `/works/${show.id}/series/added`, body, user);
     const concert = { provider: 'tmdb', kind: 'movie', externalId: '3115' };
+    // 이미 든 번호: 연결한 작품 자신, 한 카드로 묶인 다른 공급자의 번호까지 — 화면이 "추가됨"으로 보인다
+    const inSeries = (await series(show.id)).keys;
+    expect(inSeries).toEqual(expect.arrayContaining(['tmdb:tv:3101', 'tmdb:movie:3113', 'mal:6113']));
+    expect(inSeries.filter((k) => ['tmdb:movie:3115', 'tmdb:tv:3190'].includes(k))).toEqual([]);
     fake.requests.length = 0;
     const more = await addTo(concert);
     expect(more.status).toBe(201);
+    expect(more.data.keys).toContain('tmdb:movie:3115');
     expect(card(more.data, '연주회')).toMatchObject({ added: true, type: 'movie', year: 2023, seasonNumber: null });
     expect(more.data.items.filter((i) => i.added)).toHaveLength(1);
     expect(fake.requests).toEqual(['api.themoviedb.org /3/movie/3115', 'image.tmdb.org /t/p/w342/fake3115.png']); // 요청 하나와 포스터
@@ -197,6 +202,11 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     expect((await addTo({ provider: 'wikidata', kind: 'movie', externalId: 'Q1' })).status).toBe(400);
     expect((await addTo(concert, OTHER)).status).toBe(404);
     const extra = (await call<Entry>('POST', `/works/${show.id}/entries`, { entryType: 'movie', title: '특별 연주회', seriesItemId: card(more.data, '연주회').id })).data;
+    // 이어서 더하다 실패하면 앞서 더한 것은 그대로, 실패한 것은 들어가지 않고, 다시 하면 됨
+    fake.fail = [{ match: '/3/tv/3190', status: 500 }];
+    expect((await addTo({ provider: 'tmdb', kind: 'tv', externalId: '3190' })).code).toBe('INFO_UNAVAILABLE');
+    expect((await series(show.id)).keys.sort()).toEqual([...more.data.keys].sort());
+    fake.fail = [];
     // 옛 TV 시리즈는 저절로는 안 나오지만 더할 수는 있음
     expect(names((await addTo({ provider: 'tmdb', kind: 'tv', externalId: '3190' })).data)[0]).toBe('노을 합주부 (옛 시리즈)');
     const again = await receive(show.id);

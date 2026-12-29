@@ -168,6 +168,7 @@
   "posterAlt": "Poster for {{title}}",
   "undo": "Undo",
   "close": "Close",
+  "done": "Done",
   "cancel": "Cancel",
   "save": "Save",
   "add": "Add",
@@ -631,6 +632,8 @@
     "addTitle": "Add a title to this series",
     "addPick": "Add",
     "addNamed": "Add {{title}} ({{source}})",
+    "added": "Added",
+    "addFailed": "{{title}}: could not be added. {{error}}",
     "remove": "Remove",
     "confirmRemove": "Remove \"{{title}}\" from this series? Your watch entries stay.",
     "progress": {

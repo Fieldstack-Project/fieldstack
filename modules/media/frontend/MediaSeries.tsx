@@ -9,8 +9,9 @@ import { t } from "./i18n";
 import { infoApi, infoErrorText } from "./infoApi";
 import { CandidateFinder, InfoCredits, PROVIDER_NAME } from "./MediaInfo";
 import { BlobImg } from "./MediaParts";
+import { AddQueue, NO_ADDS } from "./seriesAdds";
 
-import { entryFor, seriesProgress } from "../types/series";
+import { entryFor, seriesKeyOf, seriesProgress } from "../types/series";
 import type { SeriesItem, WorkSeries } from "../types/series";
 
 // ── 시리즈 구성 ───────────────────────────────────────────────────────
@@ -87,7 +88,10 @@ export function useSeries(work: MediaWorkDetail | null, reload: () => Promise<vo
     clearError: () => setError(null),
     refetch: () => void (workId && receive(workId, true)),
     change: async (fn) => {
-      setSeries(await fn());
+      const mine = shown.current;
+      const s = await fn();
+      if (mine !== shown.current) return;
+      setSeries(s);
       await reload();
     },
   };
@@ -111,6 +115,11 @@ export function SeriesSection({ work, state }: { work: MediaWorkDetail; state: S
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // 더하기는 창을 닫은 뒤에도 이어진다 (이 구역은 작품마다 따로라 work.id 가 바뀌지 않는다)
+  const [adds, setAdds] = useState(NO_ADDS);
+  const latest = useRef(state);
+  latest.current = state;
+  const [queue] = useState(() => new AddQueue((c) => latest.current.change(() => infoApi.addSeriesItem(work.id, c)), setAdds));
 
   const run = async (id: string, fn: () => Promise<WorkSeries>, done?: () => void) => {
     setBusy(id);
@@ -140,12 +149,19 @@ export function SeriesSection({ work, state }: { work: MediaWorkDetail; state: S
         <h3 id="media-sec-series" className="media-section-title">{t("series.title")}</h3>
         <div className="media-head-actions">
           <Button size="sm" disabled={series === null || fetching} onClick={() => setAdding(true)}>{t("series.add")}</Button>
-          <Button size="sm" variant="ghost" loading={fetching} disabled={series === null} onClick={state.refetch}>
+          <Button size="sm" variant="ghost" loading={fetching} disabled={series === null || adds.pending.size > 0} onClick={state.refetch}>
             {t("info.refresh")}
           </Button>
         </div>
       </div>
       {(error ?? failed) && <Alert variant="error" onClose={() => (error ? state.clearError() : setFailed(null))}>{error ?? failed}</Alert>}
+      {!adding && adds.failed.size > 0 && (
+        <Alert variant="error" onClose={() => queue.clearFailed()}>
+          {[...adds.failed].map(([key, f]) => (
+            <div key={key}>{t("series.addFailed", f)}</div>
+          ))}
+        </Alert>
+      )}
       {series?.problems.map((p) => (
         <Alert key={p.provider} variant="warning">
           {PROVIDER_NAME[p.provider]}: {infoErrorText(p.code, p.error)}
@@ -199,11 +215,16 @@ export function SeriesSection({ work, state }: { work: MediaWorkDetail; state: S
           pickLabel="series.addPick"
           pickNamed="series.addNamed"
           only={["tmdb", "mal"]}
-          onClose={() => setAdding(false)}
-          onPick={async (c) => {
-            await state.change(() => infoApi.addSeriesItem(work.id, c));
+          many={{
+            picked: (c) => adds.pending.has(seriesKeyOf(c)) || (series?.keys.includes(seriesKeyOf(c)) ?? false),
+            failed: (c) => adds.failed.get(seriesKeyOf(c))?.error,
+            doneLabel: "series.added",
+          }}
+          onClose={() => {
+            queue.clearFailed();
             setAdding(false);
           }}
+          onPick={(c) => queue.push(c)}
         />
       )}
     </section>

@@ -100,7 +100,7 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     expect((await call('GET', `/works/${show}/series`)).status).toBe(404); // 연결 전
     expect((await call('GET', `/works/${show}/origins`)).status).toBe(404);
     await link(show, 'tmdb', 'tv', '3001');
-    expect((await call<Series>('GET', `/works/${show}/series`)).data).toEqual({ fetchedAt: null, items: [], providers: [], problems: [] });
+    expect((await call<Series>('GET', `/works/${show}/series`)).data).toMatchObject({ fetchedAt: null, items: [], providers: [], problems: [] });
 
     // ── 세 곳에서 받아 확실한 것만 묶음 ──
     fake.requests.length = 0;
