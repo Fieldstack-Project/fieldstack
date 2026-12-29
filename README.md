@@ -27,8 +27,8 @@ Fieldstack is an open-source, self-hosted modular framework for personal product
 
 Fieldstack is being **refactored** so that a single person can install it on their own server and use it every day, with data and attachments preserved across updates and server moves.
 
-- Working in code today: core auth (email/password, TOTP 2FA, admin PIN), setup wizard, module system, Docker and
-  Linux installs, file storage (local, NAS, S3-compatible), backup and restore, in-app notifications, and the
+- Working in code today: core auth (email/password, TOTP 2FA, passkeys, single sign-on, invite links, admin PIN), setup
+  wizard, module system, Docker and Linux installs, file storage (local, NAS, S3-compatible), backup and restore, in-app notifications, and the
   **Ledger**, **Subscription** and **Media log** modules.
 - Progress (steps, order, done-criteria) is not tracked in this README. It lives in a single plan document kept
   outside this repo (`Current_Plan.md` in the maintainer's documentation vault).
@@ -42,7 +42,7 @@ Fieldstack is being **refactored** so that a single person can install it on the
 | Frontend | React 19, Vite, TypeScript (strict) |
 | Backend | Node.js, Express 5, tsx |
 | Database | PostgreSQL 16 (primary) · SQLite via `better-sqlite3` |
-| Auth | JWT, TOTP 2FA, bcrypt (`bcryptjs`) for passwords and the admin PIN |
+| Auth | JWT, TOTP 2FA, passkeys (WebAuthn), single sign-on (OpenID Connect), bcrypt (`bcryptjs`) for passwords and the admin PIN |
 | i18n | i18next · react-i18next (ko / en) |
 | Scheduler | node-cron (Core Scheduler with DB logging) |
 | Exchange rates | Frankfurter API (DB-cached) |
@@ -55,6 +55,30 @@ Fieldstack is being **refactored** so that a single person can install it on the
 ---
 
 ## Getting Started
+
+### Hardware
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| CPU | 1 core (x86-64) | 2 cores |
+| Memory | 1 GB | 2 GB |
+| Free disk | 5 GB | 10 GB, plus your attachments and backups |
+
+The server needs little; the headroom is for the operating system, Docker and building on the same machine. Measured on
+2026-12-29 (Docker Desktop, PostgreSQL 16, almost empty data, one user clicking through the screens for a minute):
+
+| | App (SQLite) | App (PostgreSQL) | PostgreSQL container |
+| --- | --- | --- | --- |
+| Memory, idle after install (average) | 38 MB | 40 MB | 36 MB |
+| Memory, light use (average / highest) | 48 / 51 MB | 54 / 70 MB | 62 / 66 MB |
+| CPU, idle / light use (average, 100% = one core) | 0.4% / 3.0% | 0.5% / 3.8% | 1.3% / 3.1% |
+
+- Memory is what `docker stats` shows (without file cache). The app process itself (RSS) is about 95 MB. CPU was measured on a desktop PC; slower CPUs show higher percentages.
+- The same use also worked with the app limited to 256 MB and half a core, and PostgreSQL to 128 MB and half a core.
+- Building (install + build) worked in a container limited to 768 MB without swap, and took about 4 minutes with 2 cores.
+- Disk: app image 413 MB, PostgreSQL image 395 MB, a new PostgreSQL database 49 MB; the rest is build cache.
+- The two columns in the first table are our judgement from these numbers. A real 1 GB machine, arm64 (Raspberry Pi), large data
+  and many users at once were not measured.
 
 ### Install with Docker
 
@@ -79,13 +103,13 @@ docker compose -f compose.postgres.yml up -d --build    # or the lighter SQLite 
 docker compose -f compose.postgres.yml logs app          # shows the setup code
 ```
 
-Open `http://127.0.0.1:3000`, enter the setup code, create the admin, and press "connection test" — the database
-is already chosen by the Compose file. After installing, you land on the main screen, already signed in as the admin you just created.
+Open `http://127.0.0.1:3000`, enter the setup code, press "connection test" (the database is already chosen by the
+Compose file), create the admin, and install. After installing, you land on the main screen, already signed in as the admin you just created.
 
 - By default the port is published on `127.0.0.1` only. For other devices use Tailscale Serve on the same host
   (`tailscale serve --bg 3000`, and set `TRUST_PROXY=on` — see below). For direct LAN access, swap the
   `ports` line as the comment in the Compose file shows.
-- Update: `git pull`, then `docker compose -f <file> up -d --build`. Data stays in the volumes.
+- Update, going back and restoring: see [Update and restore with Docker](#update-and-restore-with-docker). Data stays in the volumes.
   **Do not use `down -v`** (it deletes the volumes) and do not change `name:` in the Compose file.
 - Back up the volumes **and** `.env` (the DB password is only there). App backups go to
   `/data/backups/app` inside the data volume by default; make one with Admin → Backup or
@@ -98,6 +122,31 @@ is already chosen by the Compose file. After installing, you land on the main sc
 - SQLite notes: run one app container per data volume, keep the volume on a local disk (not a network share), and
   there is no tool yet to move data between SQLite and PostgreSQL.
 - Cloudflare Tunnel: the image has no `cloudflared` binary, so starting a tunnel from the admin screen fails for now.
+
+#### Update and restore with Docker
+
+```bash
+F=compose.postgres.yml                                   # or compose.sqlite.yml
+# Update: back up, keep the current image, rebuild
+docker compose -f $F exec app node dist/cli/fieldstack.js backup
+docker tag fieldstack:local fieldstack:before-update
+git pull && docker compose -f $F up -d --build
+
+# Restore a backup into this install (the current state is backed up first)
+docker compose -f $F exec app node dist/cli/fieldstack.js backup --list
+docker compose -f $F stop app
+docker compose -f $F run --rm app node dist/cli/fieldstack.js restore /data/backups/app/<file> --dry-run
+docker compose -f $F run --rm app node dist/cli/fieldstack.js restore /data/backups/app/<file> --yes
+docker compose -f $F up -d
+```
+
+- **Going back to the previous version:** stop the app, restore the backup made before the update as above, then start the old
+  image with `FIELDSTACK_IMAGE=fieldstack:before-update docker compose -f $F up -d --no-build`. Use the old image for the
+  `restore` commands too (same `FIELDSTACK_IMAGE=…` in front). Without the restore, the old program would run on a database
+  the new version already changed.
+- **New machine:** set up `.env`, do not run the setup wizard, and restore from a mounted folder before the first start:
+  `docker compose -f $F run --rm -v "$PWD/backups:/restore:ro" app node dist/cli/fieldstack.js restore /restore/<file> --dry-run`,
+  then the same with `--yes`, then `up -d`.
 
 ### Install on Linux (Ubuntu/Debian, systemd)
 
@@ -125,7 +174,8 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1   # the setup c
   switch → start and check). Roll back: `sudo ./deploy/linux/install.sh rollback`. That update backup does not include
   a PostgreSQL database — make an app backup first (Admin → Backup, or `sudo fieldstack backup`), which does.
 - Status and logs: `systemctl status fieldstack`, `journalctl -u fieldstack -f`.
-- Tested on Ubuntu 24.04.3 LTS (WSL2 with systemd), Node 22.24.0, SQLite and PostgreSQL 16.16. Real servers and Debian are untested.
+- Tested with SQLite and Node 22.24.0 (NodeSource package) on Ubuntu 24.04 and Debian 12 in systemd containers, and with SQLite and
+  PostgreSQL 16.16 on Ubuntu 24.04 (WSL2). Real servers and VMs, a real power cycle, Debian 13 and arm64 are untested.
 
 ### Install on Proxmox VE (VM or unprivileged LXC) — untested on real Proxmox
 
@@ -167,7 +217,8 @@ pnpm install
 docker compose up -d
 
 # Run dev server (web + api in parallel)
-pnpm dev              # web + api (includes install wizard)
+pnpm dev              # web + api (includes install wizard) — Linux, macOS, WSL
+# On Windows `pnpm dev` starts only the web server: run `pnpm dev:api` and `pnpm dev:web` in two terminals
 # → Web:  http://127.0.0.1:5173
 # → API:  http://127.0.0.1:3000
 
@@ -219,6 +270,16 @@ There are no built-in dev accounts. Create the first admin account in the instal
   (ledger, subscriptions, …) — and returns to the setup wizard. Files in the data folder (uploaded receipts, …) are kept.
   **Partial reset** only empties shared links and their access log.
 
+### Sign-in methods and new accounts
+
+All of these are set in Admin → Security and are off by default, except password sign-in.
+
+- **Passkeys**: sign in without an email. They work only on `https://` or `localhost` (use Tailscale Serve or another HTTPS proxy).
+- **Single sign-on (OpenID Connect)**: tested with test providers only, not with real Google, Authentik or Keycloak.
+- **New accounts**: open registration on/off, or invite links made by an admin (always normal users).
+- **Two-factor requirement**: TOTP or a passkey. The last working sign-in method of the admins cannot be turned off.
+- The admin PIN is asked only for sensitive actions (restore, factory reset, security settings, …) and stays valid for 5 minutes.
+
 ### Admin status screen
 
 Admin → **Status** (admin only) shows on one page: version, run mode, running user (root or not), listen address and
@@ -227,8 +288,8 @@ connection, migrations per module), recent backups (last success and failure, sc
 (on / off / failed with the reason), tunnel and sharing state, and where each setting came from. Secrets (DB password,
 JWT keys, API keys, tunnel token, setup code) are never shown — only "set" / "not set".
 
-- **External APIs**: each external API the server calls (currently only the keyless Frankfurter exchange-rate API)
-  has a request count, an optional daily/monthly limit and a pause switch. Over the limit only that integration stops
+- **External APIs**: each external API the server calls (Frankfurter exchange rates and Wikidata without a key; TMDB and
+  MyAnimeList only after you enter a key) has a request count, an optional daily/monthly limit and a pause switch. Over the limit only that integration stops
   (HTTP 429); cached values keep working. API keys, for integrations that need one, are stored encrypted and never
   shown again (only the last few characters). The encryption key is `ENCRYPTION_KEY` or, if unset,
   `<data folder>/secret.key` — back it up with the data folder; without it saved keys can't be read and must be entered
@@ -432,7 +493,14 @@ and does not write the URL into the settings file.
   dates stay empty. "+1 ep" records the next episode in one tap and can be undone (several steps).
 - Reviews (text, memo), user-editable categories (TOP Pick / Middle Pick / HOT by default), tags, a collection list
   separate from watching (paper books, ebooks, goods, with quantity) and links (OTT, version, original, wiki).
-- Posters go through the file storage (Admin → Storage, kind `media:poster`). Nothing is filled from outside services.
+- Posters and book covers go through the file storage (Admin → Storage, kind `media:poster`).
+- **Source books** (manga, novels): total and owned volumes, paper or ebook, attached to a work or on their own.
+- **Notion import** (`#media/import`): reads a Notion "Markdown & CSV" export ZIP (HTML exports are refused). You see a preview
+  (new, possible duplicate, conflict, not understood) and pick what to import. Importing the same file again adds nothing, and
+  reviews you edited in the app are not overwritten. Dates and counts missing from the source stay empty.
+- **Work information** (optional): the server asks TMDB, MyAnimeList or Wikidata only when you press "find", and you choose what
+  to link. TMDB and MyAnimeList need your own API key (Admin → Integrations); without keys the module works as a plain log.
+  What you typed is never overwritten. Real calls to MyAnimeList are untested.
 
 ### Network access (default: this computer only)
 

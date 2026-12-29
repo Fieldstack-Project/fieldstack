@@ -27,7 +27,7 @@ Fieldstack은 개인 생산성과 재무 관리를 위한 오픈소스 기반의
 
 Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데이트나 서버 이전 후에도 기록과 첨부파일이 그대로 남도록 **리팩토링 중**입니다.
 
-- 지금 코드에 있는 것: 기본 인증(이메일·비밀번호, TOTP 2단계 인증, 관리자 PIN), 설치 마법사, 모듈 시스템, Docker·리눅스
+- 지금 코드에 있는 것: 기본 인증(이메일·비밀번호, TOTP 2단계 인증, 패스키, 싱글 사인온, 초대 링크, 관리자 PIN), 설치 마법사, 모듈 시스템, Docker·리눅스
   설치, 파일 저장소(로컬·NAS·S3 호환), 백업·복원, 앱 안 알림, **가계부(Ledger)**·**구독 관리(Subscription)**·**미디어 기록(Media)** 모듈
 - 진행 상황(단계·순서·완료 기준)은 이 README에 적지 않습니다. 저장소 밖의 계획 문서 한 곳(오너 문서 볼트의
   `Current_Plan.md`)에서 관리합니다.
@@ -41,7 +41,7 @@ Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데�
 | 프론트엔드 | React 19, Vite, TypeScript (strict) |
 | 백엔드 | Node.js, Express 5, tsx |
 | 데이터베이스 | PostgreSQL 16 (1순위) · SQLite (`better-sqlite3`) |
-| 인증 | JWT, TOTP 2FA, bcrypt(`bcryptjs`, 비밀번호·관리자 PIN) |
+| 인증 | JWT, TOTP 2FA, 패스키(WebAuthn), 싱글 사인온(OpenID Connect), bcrypt(`bcryptjs`, 비밀번호·관리자 PIN) |
 | 국제화 | i18next · react-i18next (ko / en) |
 | 스케줄러 | node-cron (DB 로그 포함 Core Scheduler) |
 | 환율 | Frankfurter API (DB 캐시) |
@@ -54,6 +54,30 @@ Fieldstack은 한 사람이 자기 서버에 설치해서 매일 쓰고, 업데�
 ---
 
 ## 시작하기
+
+### 하드웨어 사양
+
+| | 최소 | 권장 |
+| --- | --- | --- |
+| CPU | 1코어 (x86-64) | 2코어 |
+| 메모리 | 1GB | 2GB |
+| 남은 디스크 | 5GB | 10GB + 첨부파일·백업 크기 |
+
+앱 자체는 가볍습니다. 여유는 운영체제·Docker와, 같은 컴퓨터에서 하는 빌드를 위한 것입니다. 2026-12-29에 잰 값입니다
+(Docker Desktop, PostgreSQL 16, 거의 빈 데이터, 한 사람이 1분 동안 화면을 돌아다님):
+
+| | 앱 (SQLite형) | 앱 (PostgreSQL형) | PostgreSQL 컨테이너 |
+| --- | --- | --- | --- |
+| 메모리, 설치 직후 가만히 (평균) | 38MB | 40MB | 36MB |
+| 메모리, 가벼운 사용 (평균 / 최고) | 48 / 51MB | 54 / 70MB | 62 / 66MB |
+| CPU, 가만히 / 가벼운 사용 (평균, 100% = 코어 하나) | 0.4% / 3.0% | 0.5% / 3.8% | 1.3% / 3.1% |
+
+- 메모리는 `docker stats` 값입니다(파일 캐시 제외). 앱 프로세스 자체의 메모리(RSS)는 약 95MB입니다. CPU는 데스크톱 PC에서 쟀고, 느린 CPU에서는 비율이 더 높습니다.
+- 앱을 256MB·0.5코어, PostgreSQL을 128MB·0.5코어로 제한해도 같은 사용이 문제없이 됐습니다.
+- 빌드(의존성 설치 + 빌드)는 스왑 없이 768MB로 제한한 컨테이너에서도 됐고, 2코어로 약 4분 걸렸습니다.
+- 디스크: 앱 이미지 413MB, PostgreSQL 이미지 395MB, 새 PostgreSQL DB 49MB. 나머지는 빌드 캐시입니다.
+- 첫 표의 최소·권장은 이 값을 보고 정한 판단입니다. 실제 1GB 컴퓨터, arm64(Raspberry Pi), 많은 데이터, 여러 사람의
+  동시 사용은 재지 않았습니다.
 
 ### Docker로 설치
 
@@ -78,13 +102,13 @@ docker compose -f compose.postgres.yml up -d --build    # 가벼운 SQLite형: -
 docker compose -f compose.postgres.yml logs app          # 설치 코드 확인
 ```
 
-`http://127.0.0.1:3000`을 열고 설치 코드 → 관리자 → "연결 테스트"(DB는 Compose 파일이 정해 둠) → 설치.
+`http://127.0.0.1:3000`을 열고 설치 코드 → "연결 테스트"(DB는 Compose 파일이 정해 둠) → 관리자 → 설치.
 끝나면 방금 만든 관리자로 로그인된 메인 화면이 바로 열립니다.
 
 - 기본은 이 컴퓨터(`127.0.0.1`)에만 게시합니다. 다른 기기에서는 같은 컴퓨터의 Tailscale Serve로
   (`tailscale serve --bg 3000`, 그리고 `TRUST_PROXY=on` — 아래 참고). 내부망에서 바로 열려면 Compose 파일의
   `ports` 주석대로 바꾸세요.
-- 업데이트: `git pull` → `docker compose -f <파일> up -d --build`. 데이터는 볼륨에 남습니다.
+- 업데이트·되돌리기·복원은 [Docker에서 업데이트·복원](#docker에서-업데이트복원)을 보세요. 데이터는 볼륨에 남습니다.
   **`down -v`는 볼륨까지 지우니 쓰지 마세요.** Compose 파일의 `name:`도 바꾸지 마세요(볼륨 이름이 바뀜).
 - 백업할 것: 볼륨 **그리고** `.env`(DB 비밀번호는 여기에만 있음). 앱 백업은 기본으로 데이터 볼륨 안
   `/data/backups/app`에 생깁니다 — 관리자 → 백업 또는 `docker compose -f <파일> exec app node dist/cli/fieldstack.js backup`으로
@@ -95,6 +119,30 @@ docker compose -f compose.postgres.yml logs app          # 설치 코드 확인
 - SQLite형 주의: 데이터 볼륨 하나에 앱 컨테이너 하나만, 볼륨은 로컬 디스크에(네트워크 공유 폴더 X).
   SQLite와 PostgreSQL 사이에 데이터를 옮기는 도구는 아직 없습니다.
 - Cloudflare Tunnel: 이미지에 `cloudflared` 실행 파일이 없어서, 지금은 관리 화면에서 터널을 시작하면 실패합니다.
+
+#### Docker에서 업데이트·복원
+
+```bash
+F=compose.postgres.yml                                   # 또는 compose.sqlite.yml
+# 업데이트: 백업 → 지금 이미지 남겨 두기 → 새로 빌드
+docker compose -f $F exec app node dist/cli/fieldstack.js backup
+docker tag fieldstack:local fieldstack:before-update
+git pull && docker compose -f $F up -d --build
+
+# 이 설치에 백업 복원 (지금 상태를 먼저 자동으로 백업함)
+docker compose -f $F exec app node dist/cli/fieldstack.js backup --list
+docker compose -f $F stop app
+docker compose -f $F run --rm app node dist/cli/fieldstack.js restore /data/backups/app/<파일> --dry-run
+docker compose -f $F run --rm app node dist/cli/fieldstack.js restore /data/backups/app/<파일> --yes
+docker compose -f $F up -d
+```
+
+- **예전 버전으로 되돌리기:** 앱을 멈추고, 위 방법으로 업데이트 전에 만든 백업을 복원한 뒤, 예전 이미지로 켭니다:
+  `FIELDSTACK_IMAGE=fieldstack:before-update docker compose -f $F up -d --no-build`. `restore` 명령도 예전 이미지로 하세요
+  (앞에 같은 `FIELDSTACK_IMAGE=…`). 복원하지 않으면 예전 프로그램이 새 버전이 바꾼 DB를 쓰게 됩니다.
+- **새 컴퓨터:** `.env`를 준비하고 설치 화면은 진행하지 않은 채, 처음 켜기 전에 백업 폴더를 붙여 복원합니다:
+  `docker compose -f $F run --rm -v "$PWD/backups:/restore:ro" app node dist/cli/fieldstack.js restore /restore/<파일> --dry-run`
+  → 같은 명령에 `--yes` → `up -d`.
 
 ### 리눅스 직접 설치 (Ubuntu·Debian, systemd)
 
@@ -122,7 +170,8 @@ sudo journalctl -u fieldstack | grep '설치 코드' | tail -n 1
   되돌리기: `sudo ./deploy/linux/install.sh rollback`. 이 업데이트 백업에는 PostgreSQL DB가 없으니 업데이트 전에 앱 백업(관리자 → 백업 또는
   `sudo fieldstack backup` — PostgreSQL 데이터 포함)을 만드세요.
 - 상태·로그: `systemctl status fieldstack`, `journalctl -u fieldstack -f`.
-- 확인한 환경: Ubuntu 24.04.3 LTS(WSL2, systemd), Node 22.24.0, SQLite·PostgreSQL 16.16. 실제 서버·Debian은 미검증.
+- 확인한 환경: Ubuntu 24.04·Debian 12(systemd 컨테이너, Node 22.24.0 NodeSource 패키지, SQLite), Ubuntu 24.04(WSL2, SQLite·PostgreSQL 16.16).
+  실제 서버·VM, 실제 전원 재부팅, Debian 13, arm64는 미검증.
 
 ### Proxmox VE에 설치 (VM · 비특권 LXC) — 실기 미검증
 
@@ -162,7 +211,8 @@ pnpm install
 docker compose up -d
 
 # 개발 서버 실행 (web + api 병렬)
-pnpm dev              # web + api 병렬 (설치 마법사 포함)
+pnpm dev              # web + api 병렬 (설치 마법사 포함) — 리눅스·macOS·WSL
+# Windows에서는 `pnpm dev`가 web만 켭니다: 터미널 두 개에서 `pnpm dev:api`와 `pnpm dev:web`
 # → Web:  http://127.0.0.1:5173
 # → API:  http://127.0.0.1:3000
 
@@ -209,6 +259,16 @@ pnpm test
 - **완전 초기화**는 Fieldstack이 DB에 만든 표를 모두 지웁니다(계정·설정·가계부·구독 등 모듈 데이터). 그리고 설치 화면으로
   돌아갑니다. 데이터 폴더의 파일(올린 영수증 등)은 지우지 않습니다. **부분 초기화**는 공유 링크와 그 열람 기록만 비웁니다.
 
+### 로그인 방법 · 새 계정
+
+모두 관리자 → 보안에서 정하고, 비밀번호 로그인 말고는 기본으로 꺼져 있습니다.
+
+- **패스키**: 이메일 없이 로그인. `https://`나 `localhost`에서만 됩니다(Tailscale Serve나 HTTPS 프록시를 쓰세요).
+- **싱글 사인온(OpenID Connect)**: 시험용 공급자로만 확인했습니다. 실제 Google·Authentik·Keycloak은 미검증.
+- **새 계정**: 회원가입 켜기·끄기, 또는 관리자가 만든 초대 링크(늘 일반 사용자).
+- **2단계 인증 요구**: TOTP나 패스키. 관리자가 쓸 수 있는 마지막 로그인 방법은 끌 수 없습니다.
+- 관리자 PIN은 중요한 동작(복원·완전 초기화·보안 설정 등)에만 묻고, 맞히면 5분 동안 다시 묻지 않습니다.
+
 ### 관리 상태 화면
 
 관리자 → **상태**(관리자만)에서 한 화면으로 봅니다: 버전, 실행 모드, 실행 사용자(root인지), 듣는 주소·포트, 컨테이너/직접
@@ -216,7 +276,7 @@ pnpm test
 최근 백업(마지막 성공·실패, 예약, 보관, 폴더), 모듈(켜짐·꺼짐·실패와 이유), 터널·공유 상태, 설정값의
 출처. 비밀값(DB 비밀번호, JWT 키, API 키, 터널 토큰, 설치 코드)은 어디에도 보이지 않고 "설정됨/없음"만 나옵니다.
 
-- **외부 API**: 서버가 부르는 외부 API(지금은 키 없는 Frankfurter 환율 하나)마다 요청 수, 하루·한 달 한도(선택), 멈추기
+- **외부 API**: 서버가 부르는 외부 API(키 없는 Frankfurter 환율·Wikidata, 키를 넣어야 켜지는 TMDB·MyAnimeList)마다 요청 수, 하루·한 달 한도(선택), 멈추기
   스위치가 있습니다. 한도를 넘으면 그 연동만 멈추고(HTTP 429) 저장해 둔 값은 계속 씁니다. 키가 필요한 연동의 API 키는
   암호화해 저장하고 다시 보여 주지 않습니다(끝 몇 글자만). 암호화 키는 `ENCRYPTION_KEY`, 없으면
   `<데이터 폴더>/secret.key`입니다 — 데이터 폴더와 같이 백업하세요. 없으면 저장한 키를 읽지 못해 다시 넣어야 합니다.
@@ -397,7 +457,14 @@ SQLite 상대 경로는 데이터 폴더 기준입니다. `DB_PROVIDER`(PostgreS
   빈칸으로 둡니다. "+1화"는 한 번에 다음 화를 기록하고 되돌릴 수 있습니다(여러 번).
 - 후기(본문·메모), 직접 고치는 분류(기본 TOP Pick / Middle Pick / HOT), 태그, 시청과 따로인 소장 목록(종이책·전자책·굿즈,
   수량), 링크(OTT·버전·원작·위키).
-- 포스터는 파일 저장소를 거칩니다(관리 → 저장소, 종류 `media:poster`). 바깥 서비스에서 자동으로 채우지 않습니다.
+- 포스터와 도서 표지는 파일 저장소를 거칩니다(관리 → 저장소, 종류 `media:poster`).
+- **원작 도서**(만화·소설): 총 권수와 보유 권수, 종이책·전자책. 작품에 붙이거나 따로 둘 수 있습니다.
+- **노션 가져오기**(`#media/import`): 노션의 "Markdown & CSV" 내보내기 ZIP을 읽습니다(HTML은 거절). 신규·중복 후보·충돌·미해석을
+  미리 보고 고른 것만 가져옵니다. 같은 파일을 다시 넣어도 늘지 않고, 앱에서 고친 후기는 덮어쓰지 않습니다. 원문에 없는
+  날짜·수량은 빈칸으로 둡니다.
+- **작품 정보 찾기**(선택): "찾기"를 눌렀을 때만 서버가 TMDB·MyAnimeList·Wikidata에 묻고, 무엇을 연결할지는 직접 고릅니다.
+  TMDB·MyAnimeList는 자기 API 키가 필요하고(관리 → 연동), 키가 없어도 기록 기능은 모두 됩니다. 직접 적은 값은 덮어쓰지
+  않습니다. MyAnimeList 실제 호출은 미검증입니다.
 
 ### 다른 기기에서 접속 (기본: 이 컴퓨터에서만)
 
