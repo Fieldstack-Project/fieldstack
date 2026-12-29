@@ -18,6 +18,7 @@ import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiF
 import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
 import {
+  amountStep,
   currentMonthString,
   effectiveCurrency,
   formatDate,
@@ -205,7 +206,8 @@ interface EntryModalProps {
   onSaved: () => Promise<void>;
 }
 
-function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: EntryModalProps) {
+/** 시험에서 그려 보려고 내보냄 (apps/web/test/amountInputs.test.tsx) */
+export function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: EntryModalProps) {
   const [form, setForm] = useState<EntryFormData>(() => editing ? entryToForm(editing) : emptyForm());
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -296,7 +298,7 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
           <label className="ledger-form-label" htmlFor="entry-amount">{t("form.amountRequired")}</label>
           <div className="ledger-amount-row">
             <input id="entry-amount" type="number" className="ledger-form-input"
-              placeholder="0" min="0.01" step={form.currency === "KRW" || form.currency === "JPY" ? "1" : "0.01"}
+              placeholder="0" min={amountStep(form.currency)} step={amountStep(form.currency)}
               value={form.amount} onChange={(e) => set("amount", e.target.value)} required />
             <select aria-label={t("form.currency")} className="ledger-form-input ledger-currency-select"
               value={form.currency} onChange={(e) => set("currency", e.target.value)}>
@@ -312,8 +314,8 @@ function EntryModal({ editing, categories, paymentMethods, onClose, onSaved }: E
           <div className="ledger-form-field">
             <label className="ledger-form-label" htmlFor="entry-settled">{t("form.settledLabel", { currency: effectiveCurrency() })}</label>
             <input id="entry-settled" type="number" className="ledger-form-input"
-              placeholder={t("form.settledPlaceholder")} min="0.01"
-              step={effectiveCurrency() === "KRW" || effectiveCurrency() === "JPY" ? "1" : "0.01"}
+              placeholder={t("form.settledPlaceholder")}
+              min={amountStep(effectiveCurrency())} step={amountStep(effectiveCurrency())}
               value={form.settled} onChange={(e) => set("settled", e.target.value)} />
             <p className="ledger-form-hint">
               {t("form.settledHelp")}

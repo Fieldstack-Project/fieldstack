@@ -18,6 +18,7 @@ import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiF
 import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
 import {
+  amountStep,
   effectiveCurrency,
   formatDate,
   formatMoney,
@@ -1019,7 +1020,7 @@ export function SubscriptionView() {
                 <Input
                   type="number"
                   min={0}
-                  step="0.01"
+                  step={amountStep(historyForm.currency)}
                   value={historyForm.amount}
                   onChange={(e) => setHistoryForm((p) => ({ ...p, amount: e.target.value }))}
                 />
@@ -1219,7 +1220,7 @@ function SubscriptionForm({
           <Input
             type="number"
             min={0}
-            step="0.01"
+            step={amountStep(form.currency)}
             value={form.currentAmount}
             onChange={set("currentAmount")}
           />

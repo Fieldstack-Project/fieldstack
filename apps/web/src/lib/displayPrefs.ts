@@ -163,6 +163,15 @@ export function currentMonthString(now: Date = new Date()): string {
 
 const ZERO_DECIMAL: CurrencyCode[] = ["KRW", "JPY"];
 
+/**
+ * 금액 입력 칸의 한 단위: 원화·엔화는 1, 나머지는 0.01.
+ * 브라우저는 min 부터 step 씩 센 값만 받으므로, 0보다 큰 금액만 받는 칸은 min 도 이 값으로 맞출 것
+ * (min 0.01 + step 1 이면 1.01, 2.01 …만 맞아 정수 금액을 저장할 수 없다)
+ */
+export function amountStep(currency: string): "1" | "0.01" {
+  return (ZERO_DECIMAL as string[]).includes(currency.toUpperCase()) ? "1" : "0.01";
+}
+
 /** 금액 표시. currency 를 주지 않으면 표시 통화. 숫자는 바꾸지 않음 (환산 없음) */
 export function formatMoney(amount: number, currency?: string, opts: { sign?: boolean } = {}): string {
   const p = current;

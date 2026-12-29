@@ -4,6 +4,7 @@ import { Alert, Button, FormField, Input, Modal, Select, Spinner } from "@fields
 import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
 import { apiCall } from "../../../apps/web/src/lib/apiFetch";
 import {
+  amountStep,
   currentMonthString,
   effectiveCurrency,
   formatDate,
@@ -425,7 +426,7 @@ export function ConfirmPaymentModal({
                 <Input type="date" value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
               </FormField>
               <FormField label={t("form.amount")}>
-                <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <Input type="number" min={0} step={amountStep(currency)} value={amount} onChange={(e) => setAmount(e.target.value)} />
               </FormField>
               <FormField label={t("form.currency")}>
                 <Select options={CURRENCY_OPTIONS} value={currency} onChange={(e) => setCurrency(e.target.value)} />
@@ -439,7 +440,7 @@ export function ConfirmPaymentModal({
                 <Input
                   type="number"
                   min={0}
-                  step={displayCurrency === "KRW" || displayCurrency === "JPY" ? "1" : "0.01"}
+                  step={amountStep(displayCurrency)}
                   placeholder={t("pay.settledPlaceholder")}
                   value={settled}
                   onChange={(e) => setSettled(e.target.value)}
