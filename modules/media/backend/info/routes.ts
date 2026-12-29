@@ -45,6 +45,12 @@ export function createInfoRouter(info: InfoService): Router {
     if (!body) return;
     res.json({ success: true, data: await info.searchToAdd(uid(req), body.query, body.lang, body.force) });
   }));
+  // 고른 후보의 전체 화수 (방영이 끝난 것만)
+  router.post('/info/final-episodes', handle('작품 찾기', async (req, res) => {
+    const body = parseBody(linkSchema, req, res);
+    if (!body) return;
+    res.json({ success: true, data: { episodes: await info.finalEpisodes(body) } });
+  }));
   router.post('/info/suggest', handle('정보 찾기', async (req, res) => {
     const body = parseBody(suggestSchema, req, res);
     if (!body) return;

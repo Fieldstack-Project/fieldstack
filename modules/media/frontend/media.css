@@ -308,7 +308,7 @@ a.media-row-main { color: var(--primary); }
 
 /* ── 창 안 양식 ── */
 .media-form { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
-.media-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+.media-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; align-items: start; }
 .media-fieldset { border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.5rem 0.75rem 0.75rem; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .media-fieldset legend { font-size: 0.78rem; color: var(--text-muted); padding: 0 0.25rem; }
 .media-check-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }

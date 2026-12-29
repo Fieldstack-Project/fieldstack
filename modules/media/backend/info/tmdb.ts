@@ -88,6 +88,8 @@ export const tmdb: InfoProvider = {
       releaseDate,
       seasons: kind === 'tv' ? count(r['number_of_seasons']) : null,
       episodes: kind === 'tv' ? count(r['number_of_episodes']) : null,
+      // 번호 하나가 시리즈 전체라, 시즌이 여럿이면 어느 시즌의 화수인지 알 수 없다. 'Canceled'는 다 나온 화수인지 몰라 빼 둔다
+      finalEpisodes: kind === 'tv' && r['status'] === 'Ended' && r['number_of_seasons'] === 1 ? count(r['number_of_episodes']) : null,
       genres: records(r['genres']).flatMap((g) => text(g['name'], 60) ?? []),
       poster: poster(r['poster_path']),
     };

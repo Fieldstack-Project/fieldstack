@@ -122,6 +122,43 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     expect(owned(await add('Fake Extra Disc'))).toEqual([['mal', '5900', 'ova', made.id]]);
     expect((await create({ titleKo: '후기 없이', review: '' })).reviews).toEqual([]);
 
+    // ── 전체 화수 미리 채우기: 방영이 끝난 시즌 하나만 ──
+    const show = (n: number, over: Partial<FakeInfo['titles'][number]>) =>
+      fake.titles.push({ kind: 'tv', ko: `화수 ${n}`, en: `Count ${n}`, ja: `話数${n}`, date: '2020-01-01', seasons: 1, episodes: 12, anime: true, poster: false, ...over });
+    show(1, { tmdb: 7001, airing: 'ended' });
+    show(2, { tmdb: 7002, airing: 'ongoing' });
+    show(3, { tmdb: 7003 }); // 상태를 모름
+    show(4, { tmdb: 7004, airing: 'ended', seasons: 3, episodes: 36 }); // 어느 시즌인지 모름
+    show(5, { tmdb: 7005, airing: 'canceled' });
+    show(6, { mal: 7006, airing: 'ended', episodes: 13 });
+    show(7, { mal: 7007, airing: 'ongoing' });
+    show(8, { mal: 7008, airing: 'ended', episodes: undefined }); // 화수를 모름
+    show(9, { mal: 7009, tmdb: 7009, kind: 'movie', airing: 'ended', episodes: undefined });
+    const final = async (provider: string, externalId: string, kind = 'tv') =>
+      (await call<{ episodes: number | null }>('POST', '/info/final-episodes', { provider, kind, externalId, lang: 'ko' })).data.episodes;
+    expect(await Promise.all(['7001', '7002', '7003', '7004', '7005'].map((id) => final('tmdb', id)))).toEqual([12, null, null, null, null]);
+    expect(await Promise.all(['7006', '7007', '7008'].map((id) => final('mal', id)))).toEqual([13, null, null]);
+    fake.requests.length = 0;
+    expect([await final('tmdb', '7009', 'movie'), await final('mal', '7009', 'movie'), await final('wikidata', 'Q9001')]).toEqual([null, null, null]);
+    expect(fake.requests).toEqual([]);
+    expect(await final('mal', '7009')).toBe(null); // MAL 이 극장판이라고 하면
+    expect((await call('POST', '/info/final-episodes', { provider: 'tmdb', kind: 'tv', externalId: '../1' })).status).toBe(400);
+
+    // ── 저장한 화수는 사용자가 적은 값: 공급자의 화수가 바뀌어 다시 받아도, 보관 기한이 지나 지워져도 그대로 ──
+    const kept = await create({ titleKo: '화수 1', entries: [{ entryType: 'season', seqNumber: 1, label: '1기', totalEpisodes: 12 }] });
+    await link(kept.id, 'tmdb', 'tv', '7001');
+    fake.titles.find((x) => x.tmdb === 7001)!.episodes = 99;
+    const after = async () => (await call<Work & { info: { episodes: number | null } | null }>('GET', `/works/${kept.id}`)).data;
+    expect((await call('POST', `/works/${kept.id}/info/refresh`)).status).toBe(200);
+    expect([(await after()).info?.episodes, (await after()).entries[0]!.totalEpisodes]).toEqual([99, 12]);
+    fake.fail.push({ match: 'api.themoviedb.org', status: 500 });
+    const { InfoService } = (await import(path.join(REPO, 'modules', 'media', 'backend', 'info', 'service.ts'))) as {
+      InfoService: new (db: DbProvider, files: StorageService, integrations: IntegrationService, now: () => Date) => { maintain(): Promise<{ expired: number }> };
+    };
+    expect((await new InfoService(db, storage, integrations, () => new Date(Date.now() + 200 * 86_400_000)).maintain()).expired).toBeGreaterThan(0);
+    expect([(await after()).info?.episodes ?? null, (await after()).entries[0]!.totalEpisodes]).toEqual([null, 12]);
+    fake.fail.length = 0;
+
     // ── 한 곳이 답하지 못해도 나머지는 보임 ──
     fake.fail.push({ match: 'api.themoviedb.org', status: 500 });
     const partial = await add('가짜 바다의 여름');

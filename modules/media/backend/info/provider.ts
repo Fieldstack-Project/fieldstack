@@ -30,6 +30,8 @@ export interface InfoDetails {
   releaseDate: string | null;
   seasons: number | null;
   episodes: number | null;
+  /** 방영이 끝났다고 공급자가 알려 준, 시즌 하나짜리의 전체 화수 — 더 늘지 않는 값일 때만 */
+  finalEpisodes?: number | null;
   genres: string[];
   poster: string | null;
 }

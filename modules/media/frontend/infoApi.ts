@@ -32,6 +32,9 @@ export const infoApi = {
   search: (query: string, kind: InfoKind, lang: InfoLang) => send<InfoSearchResult>("POST", "/info/search", { query, kinds: [kind], lang }),
   /** 작품 더하기 — 적는 동안 찾기. force: 내 별칭과 같은 검색어여도 밖에서 찾는다 */
   searchNew: (query: string, lang: InfoLang, force: boolean) => send<AddSearchResult>("POST", "/info/search-new", { query, lang, force }),
+  /** 고른 후보의 전체 화수 — 방영이 끝난 것만, 아니면 null */
+  finalEpisodes: async (c: InfoPick, lang: InfoLang): Promise<number | null> =>
+    (await send<{ episodes: number | null }>("POST", "/info/final-episodes", { provider: c.provider, kind: c.kind, externalId: c.externalId, lang })).episodes,
   suggest: (workIds: string[], lang: InfoLang) => send<InfoSuggestion[]>("POST", "/info/suggest", { workIds, lang }),
   link: (workId: string, c: InfoPick, lang: InfoLang) =>
     send<WorkInfo>("PUT", `/works/${workId}/info`, { provider: c.provider, kind: c.kind, externalId: c.externalId, lang }),

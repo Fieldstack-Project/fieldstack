@@ -150,8 +150,8 @@ export interface WorkPrefill {
 }
 
 /**
- * 새 작품 창에 미리 적어 둘 것 — 종류와 제목만. 제목은 글자를 보고 칸을 고른다.
- * 화수·공개일·장르·포스터는 적지 않는다: 저장할 때 연결한 정보로 따로 두고, 그쪽이 보관 기한과 갱신을 지킨다.
+ * 새 작품 창에 미리 적어 둘 것 — 종류와 제목. 제목은 글자를 보고 칸을 고른다. 전체 화수는 방영이 끝난 것만 따로 받아 채운다(fillTotal).
+ * 공개일·장르·포스터는 적지 않는다: 저장할 때 연결한 정보로 따로 두고, 그쪽이 보관 기한과 갱신을 지킨다.
  */
 export function prefillOf(c: Pick<InfoCandidate, "kind" | "format" | "title" | "titleLocal" | "originalTitle">): WorkPrefill {
   const out: WorkPrefill = { kind: c.kind === "movie" ? "movie" : "series", titleKo: "", titleJa: "", titleEn: "", firstType: "season" };
@@ -163,4 +163,25 @@ export function prefillOf(c: Pick<InfoCandidate, "kind" | "format" | "title" | "
   if (c.kind === "movie") out.firstType = "movie";
   else if (c.format === "ova" || c.format === "special") out.firstType = c.format;
   return out;
+}
+
+/** 전체 화수 칸. source: 미리 채운 곳의 이름 — 사용자가 고치면 사라진다 */
+export interface TotalField {
+  text: string;
+  source: string | null;
+  /** 사용자가 손댄 칸은 늦게 온 값으로 채우지 않는다 */
+  touched: boolean;
+}
+
+export const EMPTY_TOTAL: TotalField = { text: "", source: null, touched: false };
+
+export const editTotal = (text: string): TotalField => ({ text, source: null, touched: true });
+
+export function fillTotal(field: TotalField, episodes: number, source: string, type: EntryType): TotalField {
+  return field.touched || type === "movie" ? field : { text: String(episodes), source, touched: false };
+}
+
+/** 첫 항목을 극장판으로 바꾸면 미리 채운 화수는 뺀다 (사용자가 적은 값은 그대로) */
+export function totalForType(field: TotalField, type: EntryType): TotalField {
+  return type === "movie" && field.source !== null ? EMPTY_TOTAL : field;
 }

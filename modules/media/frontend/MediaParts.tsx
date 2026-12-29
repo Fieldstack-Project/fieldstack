@@ -15,7 +15,7 @@ import {
   type WatchStatus,
   type WorkKind,
 } from "./api";
-import type { WorkPrefill } from "./addSearch";
+import { EMPTY_TOTAL, editTotal, fillTotal, totalForType, type WorkPrefill } from "./addSearch";
 import { t } from "./i18n";
 
 // ── 포스터 (로그인 토큰이 필요해 받아서 blob 주소로) ────────────────────
@@ -112,6 +112,12 @@ export function splitList(text: string): string[] {
 
 // ── 작품 만들기·고치기 ────────────────────────────────────────────────
 
+/** 밖에서 받은 전체 화수와 그 공급자 이름 */
+export interface FilledTotal {
+  episodes: number;
+  source: string;
+}
+
 interface WorkFormProps {
   open: boolean;
   onClose: () => void;
@@ -121,6 +127,8 @@ interface WorkFormProps {
   /** 새 작품: 미리 채워 둘 것, 위에 보일 것 (밖에서 고른 후보) */
   prefill?: WorkPrefill | null;
   intro?: ReactNode;
+  /** 새 작품: 첫 항목의 전체 화수에 채울 것 — 창이 열린 뒤에 와도 됨 */
+  total?: FilledTotal;
   /** 새 작품: 찾기로 돌아가기 */
   onBack?: () => void;
   /** 새 작품을 만든 뒤에 이어서 할 일 (고른 후보 연결). 실패하면 창을 닫지 않고, 다시 저장하면 이것만 다시 한다 */
@@ -134,7 +142,7 @@ const statusOptions = () => (Object.keys(STATUS_LABEL) as WatchStatus[]).map((s)
 const firstLabelOf = (type: EntryType): string =>
   type === "season" ? t("form.firstLabelSeason") : type === "movie" ? t("form.firstLabelMovie") : ENTRY_TYPE_LABEL[type];
 
-export function WorkFormModal({ open, onClose, categories, work, prefill, intro, onBack, onCreated, onSaved }: WorkFormProps) {
+export function WorkFormModal({ open, onClose, categories, work, prefill, intro, total: filled, onBack, onCreated, onSaved }: WorkFormProps) {
   const [kind, setKind] = useState<WorkKind>("series");
   const [titleKo, setTitleKo] = useState("");
   const [titleJa, setTitleJa] = useState("");
@@ -146,7 +154,7 @@ export function WorkFormModal({ open, onClose, categories, work, prefill, intro,
   // 새 작품의 첫 항목
   const [firstLabel, setFirstLabel] = useState(() => t("form.firstLabelSeason"));
   const [firstType, setFirstType] = useState<EntryType>("season");
-  const [firstTotal, setFirstTotal] = useState("");
+  const [firstTotal, setFirstTotal] = useState(EMPTY_TOTAL);
   const [firstStatus, setFirstStatus] = useState<WatchStatus>("planned");
   const [review, setReview] = useState("");
   /** 만들었지만 onCreated 가 실패한 작품 — 다시 저장해도 또 만들지 않는다 */
@@ -167,19 +175,30 @@ export function WorkFormModal({ open, onClose, categories, work, prefill, intro,
     setCats(work?.categoryIds ?? []);
     setFirstLabel(firstLabelOf(prefill?.firstType ?? "season"));
     setFirstType(prefill?.firstType ?? "season");
-    setFirstTotal("");
+    setFirstTotal(EMPTY_TOTAL);
     setFirstStatus("planned");
     setReview("");
     setCreated(null);
     setError(null);
   }, [open, work, prefill]);
 
+  useEffect(() => {
+    if (filled) setFirstTotal((field) => fillTotal(field, filled.episodes, filled.source, firstType));
+    // 값이 왔을 때 한 번만 — 그 뒤에 종류를 바꾼 것으로 다시 채우지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filled]);
+
+  const changeFirstType = (type: EntryType) => {
+    setFirstType(type);
+    setFirstTotal((field) => totalForType(field, type));
+  };
+
   const changeKind = (next: WorkKind) => {
     if (next === kind) return;
     setKind(next);
     // 영화를 고르면 첫 항목은 '영화'
     const type = next === "movie" ? "movie" : "season";
-    setFirstType(type);
+    changeFirstType(type);
     setFirstLabel(firstLabelOf(type));
   };
 
@@ -188,7 +207,7 @@ export function WorkFormModal({ open, onClose, categories, work, prefill, intro,
       setError(t("form.needTitle"));
       return;
     }
-    const total = firstTotal.trim() === "" ? null : Number(firstTotal);
+    const total = firstTotal.text.trim() === "" ? null : Number(firstTotal.text);
     if (total !== null && (!Number.isInteger(total) || total < 0)) {
       setError(t("form.totalInvalid"));
       return;
@@ -294,7 +313,7 @@ export function WorkFormModal({ open, onClose, categories, work, prefill, intro,
                 <Select
                   id="mw-ftype"
                   value={firstType}
-                  onChange={(e) => setFirstType(e.target.value as EntryType)}
+                  onChange={(e) => changeFirstType(e.target.value as EntryType)}
                   options={(Object.keys(ENTRY_TYPE_LABEL) as EntryType[]).map((type) => ({ value: type, label: ENTRY_TYPE_LABEL[type] }))}
                 />
               </FormField>
@@ -303,8 +322,8 @@ export function WorkFormModal({ open, onClose, categories, work, prefill, intro,
               </FormField>
             </div>
             <div className="media-row2">
-              <FormField label={t("form.totalEpisodes")} htmlFor="mw-ftotal">
-                <Input id="mw-ftotal" inputMode="numeric" value={firstTotal} onChange={(e) => setFirstTotal(e.target.value)} />
+              <FormField label={t("form.totalEpisodes")} htmlFor="mw-ftotal" helpText={firstTotal.source ? t("add.filledFrom", { name: firstTotal.source }) : undefined}>
+                <Input id="mw-ftotal" inputMode="numeric" value={firstTotal.text} onChange={(e) => setFirstTotal(editTotal(e.target.value))} />
               </FormField>
               <FormField label={t("form.status")} htmlFor="mw-fstatus">
                 <Select id="mw-fstatus" value={firstStatus} onChange={(e) => setFirstStatus(e.target.value as WatchStatus)} options={statusOptions()} />

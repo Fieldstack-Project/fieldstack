@@ -7,7 +7,7 @@ import { KIND_LABEL, mainTitle, mediaApi, originalLine, type MediaCategory, type
 import { t } from "./i18n";
 import { infoApi, infoErrorText } from "./infoApi";
 import { CandidateBody, InfoCredits, PROVIDER_NAME, useInfoLang, useInfoStates } from "./MediaInfo";
-import { WorkFormModal, WorkPoster } from "./MediaParts";
+import { WorkFormModal, WorkPoster, type FilledTotal } from "./MediaParts";
 
 import { INFO_PROVIDERS, type AddCandidate } from "../types/info";
 
@@ -30,7 +30,7 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<AddSearchState | null>(null);
   /** 편집 창: 고른 후보, 또는 직접 입력(candidate 없음) */
-  const [form, setForm] = useState<{ candidate: AddCandidate | null; prefill: WorkPrefill | null } | null>(null);
+  const [form, setForm] = useState<{ candidate: AddCandidate | null; prefill: WorkPrefill | null; total?: FilledTotal } | null>(null);
 
   // 창 하나에 하나 — 언어를 바꾸려면 이 창을 닫아야 하므로 처음 언어를 그대로 쓴다
   const searchRef = useRef<AddSearch | null>(null);
@@ -53,6 +53,21 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
     window.location.hash = `#media/${workId}`;
   };
 
+  const pick = (candidate: AddCandidate) => {
+    const prefill = prefillOf(candidate);
+    setForm({ candidate, prefill });
+    if (prefill.firstType === "movie") return;
+    // 창은 바로 열고, 끝난 작품이면 화수를 뒤이어 채운다. 못 받으면 빈칸 그대로 (연결할 때 다시 알려 준다)
+    infoApi
+      .finalEpisodes(candidate, lang)
+      .then((episodes) => {
+        if (episodes === null) return;
+        const total = { episodes, source: PROVIDER_NAME[candidate.provider] };
+        setForm((f) => (f?.prefill === prefill ? { ...f, total } : f));
+      })
+      .catch(() => undefined);
+  };
+
   if (form) {
     const { candidate } = form;
     return (
@@ -60,6 +75,7 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
         open
         categories={categories}
         prefill={form.prefill}
+        total={form.total}
         intro={
           candidate && (
             <div className="media-add-picked">
@@ -170,7 +186,7 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
                         {t("add.open")}
                       </Button>
                     ) : (
-                      <Button size="sm" aria-label={t("add.pickNamed", names)} onClick={() => setForm({ candidate: c, prefill: prefillOf(c) })}>
+                      <Button size="sm" aria-label={t("add.pickNamed", names)} onClick={() => pick(c)}>
                         {t("add.pick")}
                       </Button>
                     )}

@@ -82,7 +82,7 @@ export const mal: InfoProvider = {
   },
 
   async details(key, _kind, externalId) {
-    const r = await get(key, `/anime/${externalId}`, { fields: `${LIST_FIELDS},genres` });
+    const r = await get(key, `/anime/${externalId}`, { fields: `${LIST_FIELDS},genres,status` });
     const title = text(r['title'], 300);
     if (!title) throw badAnswer(NAME);
     return {
@@ -94,6 +94,7 @@ export const mal: InfoProvider = {
       releaseDate: date(r['start_date']),
       seasons: null,
       episodes: isMovie(r) ? null : count(r['num_episodes']),
+      finalEpisodes: !isMovie(r) && r['status'] === 'finished_airing' ? count(r['num_episodes']) : null, // 번호 하나가 시즌 하나
       genres: records(r['genres']).flatMap((g) => text(g['name'], 60) ?? []),
       poster: poster(r['main_picture'], 'large') ?? poster(r['main_picture'], 'medium'),
     };

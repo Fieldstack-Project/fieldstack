@@ -161,6 +161,16 @@ export class InfoService {
     return { candidates: candidates.map((c) => ({ ...c, workId: workOf(c) })), problems, held: null };
   }
 
+  /**
+   * 작품 더하기에서 고른 후보의 전체 화수 — 방영이 끝난 것만 (방영 중·모름·극장판·시즌이 여럿이면 null).
+   * 저장하지 않는다: 편집 창에 미리 적어 두고, 사용자가 보고 저장하면 그때 사용자가 적은 값이 된다.
+   */
+  async finalEpisodes(target: InfoTarget): Promise<number | null> {
+    if (target.kind === 'movie' || target.provider === 'wikidata') return null;
+    const d = await this.call(target.provider, (key) => PROVIDERS[target.provider].details(key, target.kind, target.externalId, target.lang));
+    return d.finalEpisodes ?? null;
+  }
+
   /** 검색어가 내 작품의 별칭과 같은지 (제목으로도 쓰는 이름이면 아님) */
   private async isOwnAlias(userId: string, query: string): Promise<boolean> {
     const q = normalizeSearch(query);
@@ -225,7 +235,7 @@ export class InfoService {
       missing.slice(0, EXTRA_DETAILS).map(async ({ id, kind }): Promise<InfoCandidate[]> => {
         try {
           const d = await this.call('mal', (key) => mal.details(key, kind, id, lang));
-          const { releaseDate, genres: _genres, ...rest } = d;
+          const { releaseDate, genres: _genres, finalEpisodes: _final, ...rest } = d;
           return [{ ...rest, format: rest.format ?? null, provider: 'mal', kind, externalId: id, year: releaseDate ? Number(releaseDate.slice(0, 4)) : null, isAnimation: true }];
         } catch {
           return []; // Wikidata 의 번호가 낡았을 수 있음

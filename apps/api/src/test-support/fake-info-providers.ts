@@ -34,6 +34,8 @@ export interface FakeTitle {
   collection?: number;
   /** MAL 의 관련 작품: 번호와 관계 */
   related?: [mal: number, relation: string][];
+  /** 방영이 끝났는지 (없으면 상태를 주지 않음) */
+  airing?: 'ended' | 'ongoing' | 'canceled';
   /** MAL 의 media_type (없으면 kind) */
   malType?: string;
   /** Wikidata: 시리즈(P179), 앞 작품(P155), 원작(P144) */
@@ -174,6 +176,7 @@ function tmdb(titles: FakeTitle[], url: URL, headers: Headers): Response {
     ...listed(t),
     genres: [{ id: 1, name: t.anime ? (lang === 'ko-KR' ? '애니메이션' : 'Animation') : 'Drama' }],
     ...(t.kind === 'tv' ? {
+          ...(t.airing ? { status: { ended: 'Ended', ongoing: 'Returning Series', canceled: 'Canceled' }[t.airing] } : {}),
           number_of_seasons: t.seasons,
           number_of_episodes: t.episodes,
           seasons: (t.seasonList ?? []).map((x) => ({
@@ -187,7 +190,9 @@ function tmdb(titles: FakeTitle[], url: URL, headers: Headers): Response {
 
 function mal(titles: FakeTitle[], url: URL, headers: Headers): Response {
   if (headers.get('x-mal-client-id') !== FAKE_MAL_KEY) return json({ message: 'Invalid client id', error: 'bad_request' }, 400);
+  const wantsStatus = url.searchParams.get('fields')?.split(',').includes('status');
   const node = (t: FakeTitle) => ({
+    ...(wantsStatus && t.airing ? { status: t.airing === 'ongoing' ? 'currently_airing' : 'finished_airing' } : {}),
     id: t.mal,
     title: t.en,
     main_picture: t.poster ? { medium: `https://cdn.myanimelist.net/images/anime/1/${t.mal}.jpg`, large: `https://cdn.myanimelist.net/images/anime/1/${t.mal}l.jpg` } : undefined,
