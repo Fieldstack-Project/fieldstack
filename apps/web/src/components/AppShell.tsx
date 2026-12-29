@@ -1,9 +1,16 @@
-import { type ReactNode, useState, useEffect } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from 'react-i18next';
+
+import { useToast } from "@fieldstack/controls";
+
 import "../styles/shell.css";
 
 import { apiFetch } from "../lib/apiFetch";
+import { OrderSaver } from "../lib/dragReorder";
+import { sortByOrder } from "../lib/moduleOrder";
+import { savePrefs, type ServerPrefs } from "../lib/userPrefs";
 import type { ModuleSubRoute } from "../moduleRegistry";
+import { SidebarModuleList, type SidebarModule } from "./SidebarModuleList";
 
 // 코어 라우트 + 설치된 모듈 이름도 RouteKey에 포함 (가계부: "ledger" 등)
 export type CoreRouteKey = "login" | "forgot-password" | "invite" | "home" | "marketplace" | "admin" | "change-password" | "notifications";
@@ -17,6 +24,8 @@ interface AppShellProps {
   moduleSubNav?: Record<string, ModuleSubRoute[]>;
   /** 값이 바뀌면 모듈 목록을 다시 받는다 (모듈 순서를 저장한 뒤) */
   modulesRevision?: number;
+  /** 사이드바에서 끌어 바꾼 모듈 순서를 저장한 뒤 */
+  onModuleOrderSaved?: (next: ServerPrefs) => void;
   isAdmin: boolean;
   currentUser: { email: string } | null;
   /** 가입할 때 적은 이름 (없으면 이메일을 보여 줌) */
@@ -30,14 +39,6 @@ interface AppShellProps {
   onLogout: () => void;
   onOpenSettings: () => void;
   children: ReactNode;
-}
-
-interface SidebarModule {
-  name: string;
-  displayName: string;
-  basePath: string;
-  enabled: boolean;
-  icon?: string;
 }
 
 // nav list 내 ArrowUp/ArrowDown 키보드 탐색
@@ -60,6 +61,7 @@ export function AppShell({
   subRoute = "",
   moduleSubNav = {},
   modulesRevision = 0,
+  onModuleOrderSaved,
   isAdmin,
   currentUser,
   displayName = null,
@@ -72,6 +74,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const userInitial = (displayName ?? currentUser?.email)?.charAt(0).toUpperCase() ?? "?";
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [sidebarModules, setSidebarModules] = useState<SidebarModule[]>([]);
@@ -87,6 +90,24 @@ export function AppShell({
     });
   };
 
+  // 놓는 즉시 저장하고, 저장하지 못하면 마지막으로 저장된 순서로 되돌린다
+  const orderResult = {
+    onSaved: (next: ServerPrefs) => onModuleOrderSaved?.(next),
+    onFailed: (savedOrder: string[]) => {
+      setSidebarModules((prev) => sortByOrder(prev, savedOrder));
+      toast({ variant: "error", message: t("sidebar.orderSaveFailed") });
+    },
+  };
+  const latestOrderResult = useRef(orderResult);
+  latestOrderResult.current = orderResult;
+  const orderSaverRef = useRef<OrderSaver<ServerPrefs> | null>(null);
+  orderSaverRef.current ??= new OrderSaver<ServerPrefs>({
+    save: (moduleOrder) => savePrefs({ moduleOrder }),
+    onSaved: (next) => latestOrderResult.current.onSaved(next),
+    onFailed: (savedOrder) => latestOrderResult.current.onFailed(savedOrder),
+  });
+  const orderSaver = orderSaverRef.current;
+
   // 로그인 후(currentUser 존재) GET /core/modules/me 로 사용자 모듈 목록 조회
   useEffect(() => {
     if (!currentUser) {
@@ -94,16 +115,25 @@ export function AppShell({
       return;
     }
 
+    let cancelled = false;
     apiFetch("/core/modules/me")
       .then((r) => r.json())
       .then((json: { success: boolean; data?: { modules: SidebarModule[] } }) => {
-        if (json.success) {
+        if (json.success && !cancelled) {
           // 활성화(enabled: true)된 모듈만 사이드바에 표시
-          setSidebarModules((json.data?.modules ?? []).filter((m) => m.enabled));
+          const next = (json.data?.modules ?? []).filter((m) => m.enabled);
+          // 새 순서를 저장하는 중에 받은 목록은 예전 순서일 수 있다
+          if (orderSaver.busy) {
+            setSidebarModules((prev) => sortByOrder(next, prev.map((m) => m.name)));
+          } else {
+            orderSaver.setSaved(next.map((m) => m.name));
+            setSidebarModules(next);
+          }
         }
       })
       .catch(() => { /* 사이드바 모듈 로드 실패는 무음 처리 */ });
-  }, [currentUser, modulesRevision]);
+    return () => { cancelled = true; };
+  }, [currentUser, modulesRevision, orderSaver]);
 
   const closeMobileMenu = () => setIsMobileOpen(false);
   const navAndClose = (target: RouteKey) => { onNavigate(target); closeMobileMenu(); };
@@ -198,56 +228,18 @@ export function AppShell({
 
           {/* Modules */}
           <p className="shell-nav-label" aria-hidden="true">{t('nav.modules')}</p>
-          <ul className="shell-nav-list" aria-label={t('sidebar.moduleMenu')} onKeyDown={handleNavKeyDown}>
-            {sidebarModules.length > 0 ? (
-              sidebarModules.map((mod) => {
-                const isActive = route === mod.name;
-                const subItems = moduleSubNav[mod.name];
-                return (
-                  <li key={mod.name}>
-                    {/* 모듈 루트 버튼 */}
-                    <button
-                      type="button"
-                      className="shell-nav-item"
-                      data-label={t(mod.displayName, { defaultValue: mod.name })}
-                      aria-current={isActive && !subRoute ? "page" : undefined}
-                      onClick={() => { window.location.hash = mod.name; closeMobileMenu(); }}
-                    >
-                      <span className="shell-nav-icon" aria-hidden="true">{mod.icon ?? '📦'}</span>
-                      <span className="shell-nav-text">{t(mod.displayName, { defaultValue: mod.name })}</span>
-                    </button>
-
-                    {/* 서브 네비게이션 — 해당 모듈이 활성화됐을 때만 표시 */}
-                    {isActive && subItems && subItems.length > 0 && (
-                      <ul className="shell-subnav-list" aria-label={t('sidebar.subMenu', { name: t(mod.displayName, { defaultValue: mod.name }) })}>
-                        {subItems.map((sub) => {
-                          const hash = sub.key ? `${mod.name}/${sub.key}` : mod.name;
-                          const isSubActive = subRoute === sub.key;
-                          return (
-                            <li key={sub.key}>
-                              <button
-                                type="button"
-                                className="shell-subnav-item"
-                                aria-current={isSubActive ? "page" : undefined}
-                                onClick={() => { window.location.hash = hash; closeMobileMenu(); }}
-                              >
-                                {sub.icon && (
-                                  <span className="shell-subnav-icon" aria-hidden="true">{sub.icon}</span>
-                                )}
-                                <span className="shell-subnav-text">{sub.label}</span>
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })
-            ) : (
-              <li className="shell-nav-empty">{t('nav.noModules')}</li>
-            )}
-          </ul>
+          <SidebarModuleList
+            modules={sidebarModules}
+            route={route}
+            subRoute={subRoute}
+            moduleSubNav={moduleSubNav}
+            onOpen={(hash) => { window.location.hash = hash; closeMobileMenu(); }}
+            onReorder={(names) => {
+              setSidebarModules((prev) => sortByOrder(prev, names));
+              void orderSaver.push(names);
+            }}
+            onNavKeyDown={handleNavKeyDown}
+          />
         </nav>
 
         {/* Footer */}

@@ -68,7 +68,7 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 - 모든 라우트 상태 머신은 `apps/web/src/main.tsx`의 `App` 컴포넌트에서 관리 (`effectiveRoute` useMemo).
 - 인증 상태는 `authSession`을 거쳐 `fs_` 접두사 키로 저장 (`fs_auth`, `fs_admin` 등 — 아래 "로그인 저장").
 - **AppShell** (`src/components/AppShell.tsx`): 220px 고정 사이드바 레이아웃. login(TOTP 포함)/forgot-password/change-password는 shell 없이 전체 화면.
-- **모듈 순서**: 사람마다 `users.module_order`(마이그레이션 020, 모듈 이름 JSON, NULL=기본 순서), 개인 설정 API의 `moduleOrder`. 적용은 서버 한 곳(`user-prefs.ts`의 `orderModules`, `GET /core/modules/me`)이고 사이드바·홈·설정은 받은 순서를 그대로 씀 — 화면에서 따로 정렬하지 말 것. 순서에 없는 모듈은 맨 아래, 모듈을 끄면 순서에서 빠짐. 바꾸는 화면은 개인 설정 → 모듈(`components/ModuleOrderList.tsx`).
+- **모듈 순서**: 사람마다 `users.module_order`(마이그레이션 020, 모듈 이름 JSON, NULL=기본 순서), 개인 설정 API의 `moduleOrder`. 적용은 서버 한 곳(`user-prefs.ts`의 `orderModules`, `GET /core/modules/me`)이고 사이드바·홈·설정은 받은 순서를 그대로 씀 — 화면에서 따로 정렬하지 말 것. 순서에 없는 모듈은 맨 아래, 모듈을 끄면 순서에서 빠짐. 바꾸는 곳은 개인 설정 → 모듈(`components/ModuleOrderList.tsx`, 저장 단추로)과 사이드바(`components/SidebarModuleList.tsx`, 끌어 놓거나 Alt+↑/↓ — 놓는 즉시 저장, 실패하면 되돌림). 사이드바 끌기 판정(마우스 5px·터치 꾹 누르기 0.5초)과 저장 차례는 `lib/dragReorder.ts`.
 - **`@fieldstack/core` import 규칙**: 웹 앱(`apps/web`)에서는 반드시 `@fieldstack/core/browser`로 import. `@fieldstack/core` 직접 import는 Node.js 전용 패키지(jsonwebtoken 등)를 끌어들여 Vite 번들링 오류 발생.
 
 ### apps/api — 모듈 로더

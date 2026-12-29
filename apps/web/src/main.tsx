@@ -2,6 +2,8 @@ import { Suspense, type FormEvent, useEffect, useMemo, useRef, useState } from "
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 
+import { ToastProvider } from "@fieldstack/controls";
+
 import {
   apiFetch,
   authSession,
@@ -799,12 +801,16 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
   }
 
   return (
-    <>
+    <ToastProvider>
       <AppShell
         route={effectiveRoute}
         subRoute={subRoute}
         moduleSubNav={MODULE_SUB_NAV}
         modulesRevision={modulesRevision}
+        onModuleOrderSaved={(next) => {
+          setPrefs((prev) => prev && { ...prev, moduleOrder: next.moduleOrder });
+          setModulesRevision((n) => n + 1);
+        }}
         isAdmin={isAdmin}
         currentUser={currentUser}
         displayName={displayName}
@@ -852,6 +858,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
           <SettingsView
             prefs={prefs ?? { language: "ko", timezone: null, currency: null, theme, startupRoute, moduleOrder: null, saved: false }}
             initialTab={settingsTab}
+            modulesRevision={modulesRevision}
             onPreviewTheme={handleThemeChange}
             ssoNotice={ssoNotice}
             onClose={() => {
@@ -879,7 +886,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
           />
         </div>
       )}
-    </>
+    </ToastProvider>
   );
 }
 

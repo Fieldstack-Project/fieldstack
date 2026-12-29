@@ -35,6 +35,8 @@ export type SettingsTab = "general" | "notifications" | "modules";
 interface SettingsViewProps {
   prefs: ServerPrefs;
   initialTab?: SettingsTab;
+  /** 값이 바뀌면 모듈 목록을 다시 받는다 (사이드바에서 순서를 바꾼 뒤) */
+  modulesRevision?: number;
   /** 테마 미리보기 (저장 전) */
   onPreviewTheme: (theme: ThemeSetting) => void;
   onClose: () => void;
@@ -83,7 +85,7 @@ function draftFrom(p: ServerPrefs): Draft {
 
 const PREVIEW_AT = new Date("2026-12-23T05:07:00.000Z");
 
-export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, onClose, onSaved, onChangePassword, ssoNotice = null }: SettingsViewProps) {
+export function SettingsView({ prefs, initialTab = "general", modulesRevision = 0, onPreviewTheme, onClose, onSaved, onChangePassword, ssoNotice = null }: SettingsViewProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const initial = useMemo(() => draftFrom(prefs), [prefs]);
@@ -116,7 +118,7 @@ export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, on
       .catch(() => setNotifyPrefs([]));
   }, []);
 
-  useEffect(() => { fetchModules(); }, [fetchModules]);
+  useEffect(() => { fetchModules(); }, [fetchModules, modulesRevision]);
   useEffect(() => { fetchNotifyPrefs(); }, [fetchNotifyPrefs]);
 
   const handleToggleModule = async (name: string) => {

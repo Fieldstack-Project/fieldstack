@@ -19,6 +19,7 @@
     "mainMenu": "Main menu",
     "moduleMenu": "Installed modules",
     "subMenu": "{{name}} submenu",
+    "orderSaveFailed": "Could not save the module order, so it was put back.",
     "role": {
       "admin": "Administrator",
       "user": "User"

@@ -19,6 +19,7 @@
     "mainMenu": "주 메뉴",
     "moduleMenu": "설치된 모듈",
     "subMenu": "{{name}} 하위 메뉴",
+    "orderSaveFailed": "모듈 순서를 저장하지 못해 원래대로 되돌렸습니다.",
     "role": {
       "admin": "관리자",
       "user": "사용자"
