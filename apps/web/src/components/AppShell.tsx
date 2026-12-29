@@ -15,6 +15,8 @@ interface AppShellProps {
   subRoute?: string;
   /** 모듈명 → 서브 라우트 목록 매핑 */
   moduleSubNav?: Record<string, ModuleSubRoute[]>;
+  /** 값이 바뀌면 모듈 목록을 다시 받는다 (모듈 순서를 저장한 뒤) */
+  modulesRevision?: number;
   isAdmin: boolean;
   currentUser: { email: string } | null;
   /** 가입할 때 적은 이름 (없으면 이메일을 보여 줌) */
@@ -57,6 +59,7 @@ export function AppShell({
   route,
   subRoute = "",
   moduleSubNav = {},
+  modulesRevision = 0,
   isAdmin,
   currentUser,
   displayName = null,
@@ -100,7 +103,7 @@ export function AppShell({
         }
       })
       .catch(() => { /* 사이드바 모듈 로드 실패는 무음 처리 */ });
-  }, [currentUser]);
+  }, [currentUser, modulesRevision]);
 
   const closeMobileMenu = () => setIsMobileOpen(false);
   const navAndClose = (target: RouteKey) => { onNavigate(target); closeMobileMenu(); };

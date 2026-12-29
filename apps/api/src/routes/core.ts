@@ -11,8 +11,10 @@ import { ModuleRegistry, reloadModules } from '../module-registry';
 import { resolveModulesDir } from '../modules-dir';
 import {
   applyDetectedLanguage,
+  dropFromModuleOrder,
   LanguageDetect,
   migrateLocalPrefs,
+  orderModules,
   pickLanguage,
   PrefsMigrate,
   PrefsPatch,
@@ -92,15 +94,12 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
    *
    * user_modules 테이블에서 현재 유저의 레코드를 반환한다.
    * 레지스트리에 등록된 모듈 중 유저 레코드가 없는 항목은 기본 활성(enabled: true)으로 간주한다.
+   * 순서는 이 사람이 정한 순서(개인 설정 moduleOrder) — 사이드바·홈·설정이 이 순서를 그대로 쓴다.
    */
   router.get('/modules/me', auth, async (req, res) => {
-    // services에 db가 직접 노출되지 않으므로 core의 getDb() 싱글턴을 사용한다
     try {
-      const { getDb } = await import('@fieldstack/core');
-      const database = await getDb();
-
       type Row = { module_name: string; enabled: boolean };
-      const rows = await database.query<Row>(
+      const rows = await services.db.query<Row>(
         'SELECT module_name, enabled FROM user_modules WHERE user_id = $1',
         [req.auth!.userId],
       );
@@ -121,7 +120,8 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
         enabled: userMap.has(mod.name) ? userMap.get(mod.name) : true,
       }));
 
-      res.json({ success: true, data: { modules: result } });
+      const { moduleOrder } = await readPrefs(services.db, req.auth!.userId);
+      res.json({ success: true, data: { modules: orderModules(result, moduleOrder) } });
     } catch (err) {
       res.status(500).json({ success: false, error: (err as Error).message });
     }
@@ -131,12 +131,9 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
    * PATCH /core/modules/:name/toggle — 현재 유저의 모듈 활성화/비활성화 전환
    */
   router.patch('/modules/:name/toggle', auth, async (req, res) => {
-    const { name } = req.params;
+    const name = String(req.params['name']);
 
     try {
-      const { getDb } = await import('@fieldstack/core');
-      const database = await getDb();
-
       // 레지스트리에 등록된 모듈인지 확인
       const registry = ModuleRegistry.getInstance();
       const exists = registry.list().some((m) => m.name === name);
@@ -146,7 +143,7 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
       }
 
       type Row = { enabled: boolean };
-      const [current] = await database.query<Row>(
+      const [current] = await services.db.query<Row>(
         'SELECT enabled FROM user_modules WHERE user_id = $1 AND module_name = $2',
         [req.auth!.userId, name],
       );
@@ -154,12 +151,13 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
       // 레코드 없으면 기본 활성 → 비활성으로 삽입
       const newEnabled = current ? !current.enabled : false;
 
-      await database.query(
+      await services.db.query(
         `INSERT INTO user_modules (user_id, module_name, enabled)
          VALUES ($1, $2, $3)
          ON CONFLICT (user_id, module_name) DO UPDATE SET enabled = $3`,
         [req.auth!.userId, name, newEnabled],
       );
+      if (!newEnabled) await dropFromModuleOrder(services.db, req.auth!.userId, name);
 
       await services.audit.recordFor(req, { action: 'module.toggle', target: `module:${name}`, detail: newEnabled ? '켬' : '끔' });
       res.json({ success: true, data: { name, enabled: newEnabled } });
@@ -216,11 +214,11 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
     }
   });
 
-  // ── 유저 설정 API (개인 설정 — 언어·시간대·표시 통화·테마·첫 화면) ─────────
+  // ── 유저 설정 API (개인 설정 — 언어·시간대·표시 통화·테마·첫 화면·모듈 순서) ─────────
 
   /**
    * GET /core/users/me/settings — 현재 유저의 개인 설정
-   * { language, timezone(null=기기 시간대), currency(null=KRW), theme(null=system), startupRoute(null=home), saved }
+   * { language, timezone(null=기기 시간대), currency(null=KRW), theme(null=system), startupRoute(null=home), moduleOrder(null=기본 순서), saved }
    */
   router.get('/users/me/settings', auth, async (req, res) => {
     try {
@@ -232,7 +230,7 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
 
   /**
    * PATCH /core/users/me/settings — 바꿀 칸만 보냄
-   * Body: { language?, timezone?(IANA 또는 null), currency?(KRW·USD·EUR·JPY·GBP 또는 null), theme?, startupRoute? }
+   * Body: { language?, timezone?(IANA 또는 null), currency?(KRW·USD·EUR·JPY·GBP 또는 null), theme?, startupRoute?, moduleOrder?(모듈 이름 배열 또는 null) }
    */
   router.patch('/users/me/settings', auth, async (req, res) => {
     const parsed = PrefsPatch.safeParse(req.body ?? {});

@@ -4,7 +4,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 
 // ── 개인 설정 (단계 13) ──────────────────────────────────────────
 //
-// 언어·시간대·표시 통화·테마·첫 화면을 users 표 한 곳에 둔다 (예전에는 언어만 서버, 나머지는 브라우저 localStorage).
+// 언어·시간대·표시 통화·테마·첫 화면·모듈 순서를 users 표 한 곳에 둔다 (예전에는 언어만 서버, 나머지는 브라우저 localStorage).
 // NULL = 아직 정하지 않음 → 화면이 기본값을 쓴다 (시간대는 이 기기 시간대, 통화 KRW, 테마 system, 첫 화면 home).
 // 예전 값 옮기기: prefs_updated_at 이 NULL 인 사용자가 로그인하면 화면이 이 기기에 남은 값(테마·첫 화면)을
 // 한 번 보낸다(migrate). 서버에 이미 값이 있는 칸은 바꾸지 않고, 언어는 예전부터 서버 값이 이겼으므로 서버 값을 둔다.
@@ -26,6 +26,8 @@ export interface UserPrefs {
   currency: (typeof CURRENCIES)[number] | null;
   theme: (typeof THEMES)[number] | null;
   startupRoute: (typeof STARTUP_ROUTES)[number] | null;
+  /** 내가 정한 모듈 순서 (모듈 이름). null 이면 기본 순서 — 목록에 적용하는 것은 orderModules */
+  moduleOrder: string[] | null;
   /** 언어를 누가 정했는지 (null 이면 화면이 브라우저 언어로 한 번 맞춤 — detect-language) */
   languageSource: (typeof LANGUAGE_SOURCES)[number] | null;
   /** 개인 설정을 서버에 저장한 적이 있는지 (false 면 화면이 예전 값을 한 번 옮김) */
@@ -47,6 +49,12 @@ const Timezone = z
   .trim()
   .refine(isValidTimezone, { message: '시간대 이름이 올바르지 않습니다 (예: Asia/Seoul, UTC).' });
 
+/** 모듈 순서: 모듈 이름 목록. 지금 없는 모듈 이름도 받는다 (보여 줄 때 무시) */
+const ModuleOrder = z
+  .array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, { message: '모듈 이름이 올바르지 않습니다.' }))
+  .max(200)
+  .refine((names) => new Set(names).size === names.length, { message: '같은 모듈이 두 번 있습니다.' });
+
 export const PrefsPatch = z
   .object({
     language: z.enum(LANGUAGES).optional(),
@@ -54,6 +62,7 @@ export const PrefsPatch = z
     currency: z.enum(CURRENCIES).nullable().optional(),
     theme: z.enum(THEMES).nullable().optional(),
     startupRoute: z.enum(STARTUP_ROUTES).nullable().optional(),
+    moduleOrder: ModuleOrder.nullable().optional(),
   })
   .strict();
 export type PrefsPatchInput = z.infer<typeof PrefsPatch>;
@@ -110,12 +119,39 @@ type Row = {
   currency: string | null;
   theme: string | null;
   startup_route: string | null;
+  module_order: string | null;
   language_source: string | null;
   prefs_updated_at: string | null;
 };
 
 function pick<T extends readonly string[]>(list: T, v: string | null | undefined): T[number] | null {
   return v && (list as readonly string[]).includes(v) ? (v as T[number]) : null;
+}
+
+/** 저장된 순서 읽기. 못 읽는 값이면 정하지 않은 것으로 본다 */
+function parseModuleOrder(raw: string | null | undefined): string[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = ModuleOrder.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 모듈 목록을 이 순서로: 순서에 없는 모듈은 원래 순서대로 맨 아래, 지금 없는 모듈 이름은 무시 */
+export function orderModules<T extends { name: string }>(modules: readonly T[], order: readonly string[] | null): T[] {
+  if (!order) return [...modules];
+  const rank = new Map(order.map((name, i) => [name, i]));
+  const at = (m: T) => rank.get(m.name) ?? order.length;
+  return [...modules].sort((a, b) => at(a) - at(b));
+}
+
+/** 모듈을 끄면 순서에서 뺀다 — 다시 켜면 맨 아래에 붙는다. 순서를 정하지 않은 사람은 그대로 */
+export async function dropFromModuleOrder(db: DbProvider, userId: string, name: string): Promise<void> {
+  const { moduleOrder } = await readPrefs(db, userId);
+  if (!moduleOrder?.includes(name)) return;
+  await db.query('UPDATE users SET module_order = $1 WHERE id = $2', [JSON.stringify(moduleOrder.filter((n) => n !== name)), userId]);
 }
 
 function toPrefs(r: Row | undefined): UserPrefs {
@@ -125,6 +161,7 @@ function toPrefs(r: Row | undefined): UserPrefs {
     currency: pick(CURRENCIES, r?.currency),
     theme: pick(THEMES, r?.theme),
     startupRoute: pick(STARTUP_ROUTES, r?.startup_route),
+    moduleOrder: parseModuleOrder(r?.module_order),
     languageSource: pick(LANGUAGE_SOURCES, r?.language_source),
     saved: Boolean(r?.prefs_updated_at),
   };
@@ -132,7 +169,7 @@ function toPrefs(r: Row | undefined): UserPrefs {
 
 export async function readPrefs(db: DbProvider, userId: string): Promise<UserPrefs> {
   const [row] = await db.query<Row>(
-    'SELECT language, timezone, currency, theme, startup_route, language_source, prefs_updated_at FROM users WHERE id = $1',
+    'SELECT language, timezone, currency, theme, startup_route, module_order, language_source, prefs_updated_at FROM users WHERE id = $1',
     [userId],
   );
   return toPrefs(row);
@@ -144,14 +181,16 @@ const COLUMNS: Record<keyof PrefsPatchInput, string> = {
   currency: 'currency',
   theme: 'theme',
   startupRoute: 'startup_route',
+  moduleOrder: 'module_order',
 };
 
 export async function writePrefs(db: DbProvider, userId: string, patch: PrefsPatchInput, now = new Date()): Promise<UserPrefs> {
   const sets: string[] = [];
   const params: unknown[] = [];
   for (const key of Object.keys(COLUMNS) as (keyof PrefsPatchInput)[]) {
-    if (patch[key] === undefined) continue;
-    params.push(patch[key]);
+    const value = patch[key];
+    if (value === undefined) continue;
+    params.push(Array.isArray(value) ? JSON.stringify(value) : value);
     sets.push(`${COLUMNS[key]} = $${params.length}`);
   }
   // 본인이 언어를 고르면 그 뒤로는 저절로 바꾸지 않는다

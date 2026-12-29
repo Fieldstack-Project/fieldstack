@@ -144,6 +144,13 @@
       "enable": "Enable",
       "disable": "Disable"
     },
+    "moduleOrder": {
+      "label": "Module order",
+      "hint": "The order in the sidebar and on Home. Drag, or use ▲▼, then press Save. Newly enabled modules go to the bottom.",
+      "up": "Move {{name}} up",
+      "down": "Move {{name}} down",
+      "moved": "{{name}}: position {{position}} of {{total}}"
+    },
     "save": "Save",
     "cancel": "Cancel",
     "unsavedChanges": "You have unsaved changes. Close anyway?",

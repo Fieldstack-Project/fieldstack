@@ -144,6 +144,13 @@
       "enable": "활성화",
       "disable": "비활성화"
     },
+    "moduleOrder": {
+      "label": "모듈 순서",
+      "hint": "사이드바와 홈에 보이는 순서입니다. 끌어서 놓거나 ▲▼로 옮긴 뒤 저장을 누르세요. 새로 켠 모듈은 맨 아래에 붙습니다.",
+      "up": "{{name}} 위로",
+      "down": "{{name}} 아래로",
+      "moved": "{{name}}: {{total}}개 중 {{position}}번째"
+    },
     "save": "저장",
     "cancel": "취소",
     "unsavedChanges": "저장하지 않은 변경사항이 있습니다. 닫으시겠습니까?",

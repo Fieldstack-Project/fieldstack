@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Alert, Button, FormField, Modal, Select, Switch } from "@fieldstack/controls";
 
+import { ModuleOrderList } from "../components/ModuleOrderList";
 import { PasskeySection } from "../components/PasskeySection";
 import { SsoSection } from "../components/SsoSection";
 import { apiFetch } from "../lib/apiFetch";
@@ -13,6 +14,7 @@ import {
   type CurrencyCode,
   type Language,
 } from "../lib/displayPrefs";
+import { sameOrder, sortByOrder } from "../lib/moduleOrder";
 import type { SsoNotice } from "../lib/sso";
 import {
   savePrefs,
@@ -25,7 +27,7 @@ import {
 import "../styles/settings.css";
 
 // ── 개인 설정 (단계 13) ──────────────────────────────────────────
-// 언어·시간대·표시 통화·테마·첫 화면을 계정(서버)에 한 번에 저장한다. 예전에는 언어만 서버, 나머지는 이 브라우저에만 있었다.
+// 언어·시간대·표시 통화·테마·첫 화면·모듈 순서를 계정(서버)에 한 번에 저장한다. 예전에는 언어만 서버, 나머지는 이 브라우저에만 있었다.
 // 테마는 고르는 즉시 미리 보여 주고, 취소하면 되돌린다.
 
 export type SettingsTab = "general" | "notifications" | "modules";
@@ -90,6 +92,8 @@ export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, on
   const [error, setError] = useState<string | null>(null);
 
   const [modules, setModules] = useState<UserModule[]>([]);
+  /** 바꾼 모듈 순서 (저장 전). null 이면 바꾸지 않음 */
+  const [orderDraft, setOrderDraft] = useState<string[] | null>(null);
   const [togglingModule, setTogglingModule] = useState<string | null>(null);
   const [notifyPrefs, setNotifyPrefs] = useState<NotificationPref[] | null>(null);
   const [savingEvent, setSavingEvent] = useState<string | null>(null);
@@ -123,6 +127,9 @@ export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, on
       const json = (await res.json()) as { success: boolean; data?: { enabled: boolean } };
       if (json.success && json.data !== undefined) {
         setModules((prev) => prev.map((m) => (m.name === name ? { ...m, enabled: json.data!.enabled } : m)));
+        // 끈 모듈은 순서에서 빠지고 다시 켠 모듈은 맨 아래로 가므로 순서를 서버에서 다시 받는다
+        setOrderDraft((prev) => prev && prev.filter((n) => n !== name));
+        fetchModules();
       }
     } catch {
       /* 무음 처리 */
@@ -151,7 +158,13 @@ export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, on
     }
   };
 
+  // 순서는 켜 둔 모듈만 보여 주고 저장한다
+  const enabledModules = modules.filter((m) => m.enabled);
+  const orderedModules = sortByOrder(enabledModules, orderDraft);
+  const orderDirty = !sameOrder(orderedModules, enabledModules);
+
   const isDirty =
+    orderDirty ||
     draft.language !== initial.language ||
     draft.timezone !== initial.timezone ||
     draft.currency !== initial.currency ||
@@ -174,6 +187,7 @@ export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, on
         currency: draft.currency,
         theme: draft.theme,
         startupRoute: draft.startupRoute,
+        ...(orderDirty ? { moduleOrder: orderedModules.map((m) => m.name) } : {}),
       });
       onSaved(next);
       onClose();
@@ -358,6 +372,17 @@ export function SettingsView({ prefs, initialTab = "general", onPreviewTheme, on
               </ul>
             </div>
           ))}
+        </section>
+      )}
+
+      {tab === "modules" && orderedModules.length > 1 && (
+        <section className="settings-section" aria-labelledby="settings-module-order">
+          <p className="settings-section-label" id="settings-module-order">{t("settings.moduleOrder.label")}</p>
+          <p className="settings-hint">{t("settings.moduleOrder.hint")}</p>
+          <ModuleOrderList
+            items={orderedModules.map((m) => ({ name: m.name, label: t(m.displayName, { defaultValue: m.name }) }))}
+            onChange={setOrderDraft}
+          />
         </section>
       )}
 

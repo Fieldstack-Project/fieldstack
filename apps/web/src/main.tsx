@@ -140,6 +140,8 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
 
   // 서버의 개인 설정 (로그인 뒤 불러옴). null = 아직 못 불러옴
   const [prefs, setPrefs] = useState<ServerPrefs | null>(null);
+  // 모듈 순서를 저장하면 올려서 사이드바·홈이 목록을 다시 받게 한다
+  const [modulesRevision, setModulesRevision] = useState(0);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [unreadCount, setUnreadCount] = useState(0);
   const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null);
@@ -802,6 +804,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         route={effectiveRoute}
         subRoute={subRoute}
         moduleSubNav={MODULE_SUB_NAV}
+        modulesRevision={modulesRevision}
         isAdmin={isAdmin}
         currentUser={currentUser}
         displayName={displayName}
@@ -815,6 +818,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         {effectiveRoute === "home" && (
           <HomeView
             isAdmin={isAdmin}
+            modulesRevision={modulesRevision}
             unreadCount={unreadCount}
             isFirstVisit={isFirstVisit}
             onDismissFirstVisit={onDismissFirstVisit}
@@ -846,7 +850,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         )}
         {isSettingsOpen && (
           <SettingsView
-            prefs={prefs ?? { language: "ko", timezone: null, currency: null, theme, startupRoute, saved: false }}
+            prefs={prefs ?? { language: "ko", timezone: null, currency: null, theme, startupRoute, moduleOrder: null, saved: false }}
             initialTab={settingsTab}
             onPreviewTheme={handleThemeChange}
             ssoNotice={ssoNotice}
@@ -860,6 +864,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
             }}
             onSaved={(next) => {
               void applyServerPrefs(next);
+              setModulesRevision((n) => n + 1);
               setNotice(t("app.notice.settingsSaved"));
             }}
           />

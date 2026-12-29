@@ -235,7 +235,7 @@ describe.each(providers)('알림함 — $name', ({ open }) => {
 
   it('개인 설정: 한 곳에 저장·잘못된 값 무시·예전 값은 한 번만 옮김', async () => {
     const fresh = await readPrefs(db, ADMIN_B);
-    expect(fresh).toEqual({ language: 'en', timezone: null, currency: null, theme: null, startupRoute: null, languageSource: null, saved: false });
+    expect(fresh).toEqual({ language: 'en', timezone: null, currency: null, theme: null, startupRoute: null, moduleOrder: null, languageSource: null, saved: false });
 
     const moved = await migrateLocalPrefs(db, ADMIN_B, { theme: 'dark', startupRoute: 'marketplace' });
     expect(moved.migrated.sort()).toEqual(['startupRoute', 'theme']);

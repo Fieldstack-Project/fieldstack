@@ -458,8 +458,8 @@ and does not write the URL into the settings file.
   (subscription payment due in 3 days, CSV import results) and admin notices (backup failed, with what to do) are
   shown in separate tabs; users never see admin notices. Each event can be turned on/off in Settings → Notifications.
   Mark as read, clear one or clear all read.
-- **Personal settings** (⚙ Settings): language, time zone (default: this device), display currency, theme and the
-  first screen after sign-in are saved to your account, so they follow you to other devices. Times (created,
+- **Personal settings** (⚙ Settings): language, time zone (default: this device), display currency, theme, the
+  first screen after sign-in and the order of your modules (sidebar and Home) are saved to your account, so they follow you to other devices. Times (created,
   backups, notices) use the time zone; dates such as an entry date or a payment date are never shifted. Ledger
   entries keep their own currency; totals are converted to the display currency (see below).
 - **Add to home screen (PWA):** the app can be installed from the browser menu. The service worker caches only the

@@ -273,8 +273,8 @@ describe('모듈 API 관리자 확인', () => {
     // 관리자는 권한 검사를 통과한다 (시험 환경에서는 모듈 코드 import가 경로의 빈칸 때문에 실패할 수 있어 401/403이 아닌지만 본다)
     const reload = await sendJson(s.url, 'POST', '/core/modules/reload', {}, { token: adminToken });
     expect([401, 403]).not.toContain(reload.status);
-    // 일반 사용자의 자기 모듈 API는 로그인만으로 통과한다 (/core/modules/me·toggle은 core getDb() 싱글턴을 써서
-    // 시험 환경(PGlite)에서는 500이 날 수 있으므로 권한 오류(401/403)가 아닌지만 본다)
+    // 일반 사용자의 자기 모듈 API는 로그인만으로 통과한다 (시험 환경에는 모듈이 올라가 있지 않을 수 있어 toggle은
+    // 404가 날 수 있으므로 권한 오류(401/403)가 아닌지만 본다)
     for (const r of [
       await getJson(s.url, '/core/modules', userToken),
       await getJson(s.url, '/core/modules/me', userToken),

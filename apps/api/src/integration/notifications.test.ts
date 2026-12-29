@@ -151,7 +151,7 @@ describe('알림함 API', () => {
     const saved = await sendJson(s.url, 'PATCH', '/core/users/me/settings', { language: 'ko', timezone: 'Asia/Seoul', currency: 'USD', theme: 'light' }, { token: userToken });
     expect(saved.status).toBe(200);
     const after = await getJson(s.url, '/core/users/me/settings', userToken);
-    expect(after.body.data).toEqual({ language: 'ko', timezone: 'Asia/Seoul', currency: 'USD', theme: 'light', startupRoute: 'marketplace', languageSource: 'user', saved: true });
+    expect(after.body.data).toEqual({ language: 'ko', timezone: 'Asia/Seoul', currency: 'USD', theme: 'light', startupRoute: 'marketplace', moduleOrder: null, languageSource: 'user', saved: true });
     // 다른 사람 설정은 그대로
     expect((await getJson(s.url, '/core/users/me/settings', adminToken)).body.data).toMatchObject({ currency: null, saved: false });
   });

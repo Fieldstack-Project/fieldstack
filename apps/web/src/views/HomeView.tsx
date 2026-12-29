@@ -50,6 +50,8 @@ const HEALTH_LABEL_KEY: Record<HealthLevel, string> = {
 
 interface HomeViewProps {
   isAdmin: boolean;
+  /** 값이 바뀌면 모듈 목록을 다시 받는다 (모듈 순서를 저장한 뒤) */
+  modulesRevision?: number;
   /** 읽지 않은 알림 수 — main.tsx가 /core/notifications/unread-count로 받아 사이드바와 함께 쓰는 값 */
   unreadCount: number;
   isFirstVisit: boolean;
@@ -60,6 +62,7 @@ interface HomeViewProps {
 
 export function HomeView({
   isAdmin,
+  modulesRevision = 0,
   unreadCount,
   isFirstVisit,
   onDismissFirstVisit,
@@ -78,7 +81,7 @@ export function HomeView({
         }
       })
       .catch(() => { /* 모듈 로드 실패는 무음 처리 */ });
-  }, []);
+  }, [modulesRevision]);
 
   // ── 시스템 상태 (고정값이 아니라 실제 값) ─────────────────────
   const [health, setHealth] = useState<HealthLevel>("loading");

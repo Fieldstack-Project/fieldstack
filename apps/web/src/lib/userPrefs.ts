@@ -12,6 +12,8 @@ export interface ServerPrefs {
   currency: CurrencyCode | null;
   theme: ThemeSetting | null;
   startupRoute: StartupRoute | null;
+  /** 내가 정한 모듈 순서. null=기본 순서. 목록(/core/modules/me)은 서버가 이 순서로 준다 */
+  moduleOrder: string[] | null;
   /** 언어를 누가 정했는지: null=아직(첫 로그인 때 브라우저 언어로 맞춤), auto=맞춤, user=본인이 고름 */
   languageSource?: "auto" | "user" | null;
   saved: boolean;
