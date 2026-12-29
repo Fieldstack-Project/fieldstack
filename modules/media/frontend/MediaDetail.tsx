@@ -16,6 +16,8 @@ import {
   mainTitle,
   mediaApi,
   progressText,
+  runText,
+  skippedText,
   type MediaCategory,
   type MediaEntry,
   type MediaLink,
@@ -29,7 +31,7 @@ import {
 import { detailLayout, type SideSection } from "./detailLayout";
 import { t } from "./i18n";
 import { BookSection } from "./MediaBooks";
-import { EntryFormModal, LinkFormModal, OwnedFormModal, RunFormModal } from "./MediaForms";
+import { EntryFormModal, LinkFormModal, OwnedFormModal, RunFormModal, StartFormModal } from "./MediaForms";
 import { InfoSection } from "./MediaInfo";
 import { UndoBar, WorkFormModal, WorkPoster, type UndoState } from "./MediaParts";
 import { SeriesProgressLine, SeriesSection, useSeries } from "./MediaSeries";
@@ -74,6 +76,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
   const [editWork, setEditWork] = useState(false);
   const [entryEdit, setEntryEdit] = useState<MediaEntry | "new" | null>(null);
   const [runEdit, setRunEdit] = useState<RunEdit | null>(null);
+  const [startEdit, setStartEdit] = useState<MediaEntry | null>(null);
   const [ownedEdit, setOwnedEdit] = useState<OwnedItem | "new" | null>(null);
   const [linkEdit, setLinkEdit] = useState<MediaLink | "new" | null>(null);
   const [reviewEdit, setReviewEdit] = useState<MediaReview | "new" | null>(null);
@@ -222,6 +225,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
           const open = latest && (latest.status === "watching" || latest.status === "on_hold");
           const canNext = Boolean(open) || !latest;
           const movie = isMovieEntry(e);
+          const skipped = movie ? null : skippedText(latest);
           const ended = reachedEnd(e);
           const canRewatch = latest !== null && (latest.status === "completed" || latest.status === "stopped");
           return (
@@ -241,7 +245,10 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                 />
               </div>
               <div className="media-entry-progress">
-                <span>{progressText(e) || t("detail.notWatched")}</span>
+                <span>
+                  {progressText(e) || t("detail.notWatched")}
+                  {skipped && <> <span className="media-skipped">({skipped})</span></>}
+                </span>
                 {e.completedCount > 0 && <span className="media-done-count">{t("detail.completedTimes", { count: e.completedCount })}</span>}
                 {latest && latest.runNumber > 1 && <span className="media-run-count">{t("detail.currentRun", { n: latest.runNumber })}</span>}
               </div>
@@ -262,6 +269,11 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                 {!movie && canNext && (
                   <Button variant={ended ? "ghost" : "primary"} size="sm" className="media-next-btn" loading={busy === e.id} aria-label={t("nextEpisodeLabel", { name: entryName(e) })} onClick={() => void quick(e.id, () => mediaApi.next(e.id))}>
                     {t("nextEpisode")}
+                  </Button>
+                )}
+                {!movie && canNext && !latest?.lastEpisode && (
+                  <Button size="sm" variant="ghost" disabled={busy === e.id} onClick={() => setStartEdit(e)}>
+                    {t("detail.startFrom")}
                   </Button>
                 )}
                 {canRewatch && (
@@ -289,7 +301,10 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                       <li key={r.id} className="media-run">
                         <span className="media-run-n">{t("detail.runN", { n: r.runNumber })}</span>
                         <span className={`media-run-st rs-${r.status}`}>{RUN_STATUS_LABEL[r.status]}</span>
-                        <span>{r.lastEpisode != null ? t("progress.ep", { ep: r.lastEpisode }) : t("progress.unknown")}</span>
+                        <span>
+                          {runText(r)}
+                          {!movie && skippedText(r) && <> <span className="media-skipped">({skippedText(r)})</span></>}
+                        </span>
                         <span className="media-run-dates">{r.startedOn ?? "?"} ~ {r.finishedOn ?? (r.status === "completed" ? "?" : "")}</span>
                         <button type="button" className="media-link-btn" onClick={() => setRunEdit({ entry: e, run: r })}>{t("edit")}</button>
                       </li>
@@ -521,9 +536,19 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
             : undefined
         }
       />
+      <StartFormModal
+        open={startEdit !== null}
+        start={startEdit?.runs[startEdit.runs.length - 1]?.startEpisode ?? null}
+        onClose={() => setStartEdit(null)}
+        onSave={(n) => {
+          const run = startEdit!.runs[startEdit!.runs.length - 1];
+          return after(() => (run ? mediaApi.updateRun(run.id, { startEpisode: n }) : mediaApi.startFrom(startEdit!.id, n)), () => setStartEdit(null));
+        }}
+      />
       <RunFormModal
         open={runEdit !== null}
         run={runEdit?.run ?? null}
+        movie={runEdit !== null && isMovieEntry(runEdit.entry)}
         onClose={() => setRunEdit(null)}
         onSave={(body) =>
           after(() => (runEdit?.run ? mediaApi.updateRun(runEdit.run.id, body) : mediaApi.addRun(runEdit!.entry.id, body)), () => setRunEdit(null))

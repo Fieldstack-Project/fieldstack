@@ -47,6 +47,8 @@ export interface WatchRun {
   status: RunStatus;
   startedOn: string | null;
   finishedOn: string | null;
+  /** 시작 화수 — 앞부분을 건너뛰고 이 화부터 봄. null 이면 1화부터 */
+  startEpisode: number | null;
   lastEpisode: number | null;
   memo: string | null;
   createdAt: string;

@@ -370,6 +370,18 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     // 새 회차는 1회차부터
     expect((await s.call<{ entry: Entry }>('POST', `/entries/${eid}/next`, {})).json.data!.entry).toMatchObject({ status: 'watching', runs: [{ runNumber: 1, lastEpisode: 1 }] });
 
+    // 시작 화수: 5화부터 → 첫 +1화가 5화, 본 기록보다 뒤로는 거절(기록 그대로), 이상한 값은 400
+    await s.call('POST', `/entries/${eid}/undo`);
+    const from = (await s.call<{ entry: Entry }>('POST', `/entries/${eid}/status`, { status: 'watching', startEpisode: 5 })).json.data!.entry;
+    expect(from.runs).toMatchObject([{ startEpisode: 5, lastEpisode: 0 }]);
+    expect((await s.call<{ entry: Entry }>('POST', `/entries/${eid}/next`, {})).json.data!.entry.runs).toMatchObject([{ startEpisode: 5, lastEpisode: 5 }]);
+    const runUrl = `/runs/${from.runs[0]!.id}`;
+    expect((await s.call('PUT', runUrl, { startEpisode: 6 })).status).toBe(409);
+    expect((await s.call('PUT', runUrl, { startEpisode: -1 })).status).toBe(400);
+    expect((await s.call('PUT', runUrl, { startEpisode: 2 }, OTHER)).status).toBe(404);
+    expect((await s.call<Entry>('PUT', runUrl, { memo: '메모' })).json.data!.runs).toMatchObject([{ startEpisode: 5, lastEpisode: 5 }]);
+    expect((await s.call<Entry>('PUT', runUrl, { startEpisode: 1 })).json.data!.runs).toMatchObject([{ startEpisode: null, lastEpisode: 5 }]);
+
     // 작품을 지우면 포스터 파일도 저장소에서 지움
     expect((await s.call('DELETE', `/works/${work.id}`)).status).toBe(200);
     expect(await db.query('SELECT id FROM media_entries WHERE work_id = $1', [work.id])).toEqual([]);

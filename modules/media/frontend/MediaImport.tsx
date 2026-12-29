@@ -4,7 +4,7 @@ import { Alert, Button, Checkbox, Select, Spinner } from "@fieldstack/controls";
 
 import { formatDateTime } from "../../../apps/web/src/lib/displayPrefs";
 
-import { KIND_LABEL, LINK_TYPE_LABEL, OWNED_TYPE_LABEL, STATUS_LABEL, bookCount, bookRole, entryName, mainTitle, mediaApi, type WatchStatus } from "./api";
+import { KIND_LABEL, LINK_TYPE_LABEL, OWNED_TYPE_LABEL, STATUS_LABEL, bookCount, bookRole, entryName, mainTitle, mediaApi, runText, type WatchStatus } from "./api";
 import { t } from "./i18n";
 import { importApi } from "./importApi";
 
@@ -460,7 +460,7 @@ function ChangeRow({ change }: { change: ImportChange }) {
 }
 
 function ItemDetail({ item }: { item: ImportPreviewItem }) {
-  const runs = item.entries.filter((e) => e.memo || e.runs.some((r) => r.memo || r.finishedOn || r.startedOn || r.lastEpisode !== null));
+  const runs = item.entries.filter((e) => e.memo || e.runs.some((r) => r.memo || r.finishedOn || r.startedOn || r.lastEpisode !== null || r.startEpisode !== null));
   return (
     <div className="media-import-detail">
       <NoteList notes={item.notes} />
@@ -476,7 +476,7 @@ function ItemDetail({ item }: { item: ImportPreviewItem }) {
               ...e.runs.map((r, i) =>
                 [
                   t("detail.runN", { n: i + 1 }),
-                  r.lastEpisode !== null ? t("progress.ep", { ep: r.lastEpisode }) : t("progress.unknown"),
+                  runText(r),
                   r.startedOn || r.finishedOn ? `${r.startedOn ?? "?"} ~ ${r.finishedOn ?? "?"}` : t("import.dateUnknown"),
                   r.memo,
                 ]

@@ -45,7 +45,7 @@ export type {
 };
 export type { WatchRun } from "../types/index";
 
-import { isMovieEntry, isWatched, totalOf } from "../types/series";
+import { isMovieEntry, isWatched, skippedIn, totalOf } from "../types/series";
 
 const BASE = "/api/media";
 
@@ -103,7 +103,22 @@ export function entryName(e: { label: string | null; title: string | null; entry
   return e.title ? `${base} · ${e.title}` : base;
 }
 
-/** 진행 표시 (예: '3 / 12화', '3화', '12화 완료'). 전체 회차를 적지 않았으면 짝인 시리즈 구성의 것으로, 극장판은 봤음/안 봄 */
+/** '25~30' (한 화뿐이면 '25') */
+const rangeOf = (start: number, ep: number): string => (ep > start ? `${start}~${ep}` : String(ep));
+
+/** 회차 하나의 화수 (예: '12화', '25~30화', '25화부터') */
+export function runText(r: { startEpisode: number | null; lastEpisode: number | null }): string {
+  if (r.startEpisode !== null) return r.lastEpisode ? t("progress.ep", { ep: rangeOf(r.startEpisode, r.lastEpisode) }) : t("progress.from", { start: r.startEpisode });
+  return r.lastEpisode !== null ? t("progress.ep", { ep: r.lastEpisode }) : t("progress.unknown");
+}
+
+/** 건너뛴 앞부분 (예: '1~24화 건너뜀') — 진행 표시 옆에 흐리게. 없으면 null */
+export function skippedText(run: { startEpisode: number | null } | null | undefined): string | null {
+  const skipped = skippedIn(run ?? undefined);
+  return skipped === 0 ? null : t("progress.skipped", { range: rangeOf(1, skipped) });
+}
+
+/** 진행 표시 (예: '3 / 12화', '25~30 / 50화', '3화', '12화 완료'). 전체 회차를 적지 않았으면 짝인 시리즈 구성의 것으로, 극장판은 봤음/안 봄 */
 export function progressText(e: MediaEntry): string {
   const run = e.runs[e.runs.length - 1];
   if (isMovieEntry(e)) return isWatched(e) ? t("progress.seen") : run ? STATUS_LABEL[e.status] : t("progress.notSeen");
@@ -111,6 +126,11 @@ export function progressText(e: MediaEntry): string {
   if (!run) return total != null ? t("progress.total", { total }) : "";
   // 화수를 적지 않고 완료한 것도 전체 회차를 알면 다 본 것으로
   const ep = run.status === "completed" && e.series?.episodes != null ? (run.lastEpisode || total) : run.lastEpisode;
+  if (run.startEpisode !== null) {
+    if (!ep) return [t("progress.from", { start: run.startEpisode }), total != null ? t("progress.total", { total }) : null].filter(Boolean).join(" · ");
+    const range = rangeOf(run.startEpisode, ep);
+    return total != null ? t("progress.of", { ep: range, total }) : t("progress.ep", { ep: range });
+  }
   if (ep == null) return total != null ? t("progress.unknownOf", { total }) : t("progress.unknown");
   return total != null ? t("progress.of", { ep, total }) : t("progress.ep", { ep });
 }
@@ -123,6 +143,7 @@ export function recordText(e: MediaEntry): string {
   if (e.status === "planned") return t(isWatched(e) ? "status.completed" : "detail.notWatched");
   if (e.status === "waiting_sequel") return STATUS_LABEL.waiting_sequel;
   const total = totalOf(e);
+  if (run && run.startEpisode !== null) return [e.status === "watching" ? t("series.watching") : STATUS_LABEL[e.status], runText(run)].join(" ");
   const at = run?.lastEpisode != null ? (total != null ? `${run.lastEpisode}/${total}` : t("progress.ep", { ep: run.lastEpisode })) : null;
   return [e.status === "watching" ? t("series.watching") : STATUS_LABEL[e.status], at].filter(Boolean).join(" ");
 }
@@ -193,6 +214,8 @@ export const mediaApi = {
   deleteEntry: (id: string) => send<void>("DELETE", `/entries/${id}`),
 
   next: (entryId: string) => send<ProgressResult>("POST", `/entries/${entryId}/next`, {}),
+  /** 새 회차를 startEpisode 화부터 시작 */
+  startFrom: (entryId: string, startEpisode: number | null) => send<ProgressResult>("POST", `/entries/${entryId}/status`, { status: "watching", startEpisode }),
   setStatus: (entryId: string, status: WatchStatus, date?: string | null) =>
     send<ProgressResult>("POST", `/entries/${entryId}/status`, date === undefined ? { status } : { status, date }),
   rewatch: (entryId: string) => send<ProgressResult>("POST", `/entries/${entryId}/rewatch`, {}),

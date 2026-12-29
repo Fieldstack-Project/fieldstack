@@ -268,7 +268,8 @@ async function addMedia(db: DbProvider, storage: StorageService, userId: string,
     createWork(userId: string, input: unknown): Promise<{ id: string; entries: Entry[] }>;
     nextEpisode(userId: string, entryId: string): Promise<unknown>;
     startRewatch(userId: string, entryId: string): Promise<unknown>;
-    setStatus(userId: string, entryId: string, status: string): Promise<unknown>;
+    setStatus(userId: string, entryId: string, status: string): Promise<{ entry: { runs: { id: string }[] } }>;
+    updateRun(userId: string, runId: string, input: unknown): Promise<unknown>;
     addReview(userId: string, workId: string, input: unknown): Promise<unknown>;
     addOwned(userId: string, workId: string, input: unknown): Promise<unknown>;
     setPoster(userId: string, workId: string, data: Buffer, name: string): Promise<unknown>;
@@ -292,7 +293,8 @@ async function addMedia(db: DbProvider, storage: StorageService, userId: string,
   await svc.nextEpisode(userId, s1!.id); // 완료
   await svc.startRewatch(userId, s1!.id); // 2회차
   await svc.nextEpisode(userId, s1!.id);
-  await svc.setStatus(userId, s2!.id, 'completed');
+  const ended = await svc.setStatus(userId, s2!.id, 'completed');
+  await svc.updateRun(userId, ended.entry.runs[0]!.id, { startEpisode: 2 }); // 1화는 건너뜀
   await svc.setStatus(userId, s2!.id, 'waiting_sequel');
   await svc.addReview(userId, work.id, { body: '가짜 후기 — 복원 대조용', memo: '메모' });
   await svc.addOwned(userId, work.id, { itemType: 'paper_book', quantity: 7, owned: true });
@@ -374,8 +376,8 @@ async function snapshot(db: DbProvider) {
   const oidc = await db.query<{ email: string; issuer: string; subject: string; password_set: unknown }>(
     'SELECT u.email, o.issuer, o.subject, u.password_set FROM oidc_identities o JOIN users u ON u.id = o.user_id ORDER BY o.subject',
   );
-  const media = await db.query<{ title_ko: string; label: string; status: string; run_number: unknown; run_status: string | null; last_episode: unknown; finished_on: string | null }>(
-    `SELECT w.title_ko, e.label, e.status, r.run_number, r.status AS run_status, r.last_episode, r.finished_on
+  const media = await db.query<{ title_ko: string; label: string; status: string; run_number: unknown; run_status: string | null; last_episode: unknown; start_episode: unknown; finished_on: string | null }>(
+    `SELECT w.title_ko, e.label, e.status, r.run_number, r.status AS run_status, r.last_episode, r.start_episode, r.finished_on
        FROM media_works w JOIN media_entries e ON e.work_id = w.id LEFT JOIN media_watch_runs r ON r.entry_id = e.id
       ORDER BY e.label, r.run_number`,
   );
@@ -408,7 +410,7 @@ async function snapshot(db: DbProvider) {
     users: users.map((u) => u.email),
     passkeys: passkeys.map((p) => [p.email, p.name, p.rp_id, p.public_key, Number(p.counter)]),
     oidc: oidc.map((o) => [o.email, o.issuer, o.subject, Boolean(o.password_set)]),
-    media: media.map((r) => [r.title_ko, r.label, r.status, Number(r.run_number), r.run_status, Number(r.last_episode), r.finished_on]),
+    media: media.map((r) => [r.title_ko, r.label, r.status, Number(r.run_number), r.run_status, Number(r.last_episode), r.start_episode, r.finished_on]),
     reviews: reviews.map((r) => [r.body, r.memo]),
     books: books.map((b) => [b.title, b.title_ko, b.book_type, Boolean(b.is_original), b.ownership, Number(b.total_volumes), Number(b.owned_volumes), Number(b.owned_paper), b.cover_ref, b.original_title, b.author, b.artist, b.origin_id]),
     info: info.map((i) => [i.title_ko, i.provider, i.external_id, i.original_title, i.release_date, Number(i.episodes), i.genres, i.poster_ref, i.watch, day(i.watch_fetched_at), i.logo_ref]),
@@ -464,9 +466,9 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
     expect(m.db.migrations.some((x) => x.module === 'media')).toBe(true);
     // 미디어 기록이 원본에 실제로 들어 있음 (재시청 2회차·후속작 대기·후기·보유/미보유)
     expect(original.media).toEqual([
-      ['가짜 애니', '1기', 'watching', 1, 'completed', 2, '2026-12-20'],
-      ['가짜 애니', '1기', 'watching', 2, 'watching', 1, null],
-      ['가짜 애니', '2기', 'waiting_sequel', 1, 'completed', 2, '2026-12-20'],
+      ['가짜 애니', '1기', 'watching', 1, 'completed', 2, null, '2026-12-20'],
+      ['가짜 애니', '1기', 'watching', 2, 'watching', 1, null, null],
+      ['가짜 애니', '2기', 'waiting_sequel', 1, 'completed', 2, 2, '2026-12-20'],
     ]);
     expect(original.reviews).toEqual([['가짜 후기 — 복원 대조용', '메모']]);
     expect(original.owned).toEqual([['goods', 1, false], ['paper_book', 7, true]]);

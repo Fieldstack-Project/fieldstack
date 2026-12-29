@@ -174,7 +174,7 @@ export function createMediaRouter(service: MediaService, books: BookService, imp
     const body = parseBody(setStatusSchema, req, res);
     if (!body) return;
     if (!id) return notFound(res, '항목을 찾을 수 없습니다.');
-    res.json({ success: true, data: await service.setStatus(uid(req), id, body.status, body.date) });
+    res.json({ success: true, data: await service.setStatus(uid(req), id, body.status, body.date, body.startEpisode) });
   }));
   router.post('/entries/:id/rewatch', handle('기록', async (req, res) => {
     const id = idOf(req);

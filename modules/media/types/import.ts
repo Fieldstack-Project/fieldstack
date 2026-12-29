@@ -55,6 +55,8 @@ export interface ImportRun {
   status: RunStatus;
   startedOn: string | null;
   finishedOn: string | null;
+  /** '25~30화 시청'처럼 앞을 빼고 적은 때만 */
+  startEpisode: number | null;
   lastEpisode: number | null;
   memo: string | null;
 }

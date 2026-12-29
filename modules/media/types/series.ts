@@ -69,6 +69,20 @@ export const isWatched = (e: Pick<MediaEntry, 'status' | 'completedCount'>): boo
 
 const lastOf = (e: Pick<MediaEntry, 'runs'>): number => e.runs[e.runs.length - 1]?.lastEpisode ?? 0;
 
+/** 이 회차에서 건너뛴 앞부분의 화수 (시작 화수가 25면 24) */
+export const skippedIn = (run: { startEpisode: number | null } | undefined): number => Math.max(0, (run?.startEpisode ?? 1) - 1);
+
+/**
+ * 항목에서 본 화수와 건너뛴 화수 — 건너뛴 앞부분은 본 것으로 세지 않는다.
+ * 다 본 적이 있으면 끝낸 회차 가운데 가장 적게 건너뛴 것으로 (다시 볼 때 처음부터 다 봤으면 건너뜀 없음).
+ */
+export function episodesOf(e: MediaEntry): { watched: number; skipped: number } {
+  const seen = isWatched(e);
+  const ended = seen ? e.runs.filter((r) => r.status === 'completed') : [];
+  const skipped = isMovieEntry(e) ? 0 : ended.length > 0 ? Math.min(...ended.map(skippedIn)) : skippedIn(e.runs[e.runs.length - 1]);
+  return { watched: Math.max(0, (seen ? (totalOf(e) ?? lastOf(e)) : lastOf(e)) - skipped), skipped };
+}
+
 /** 받은 전체 회차까지 다 봤는데 아직 완료가 아님 — 완료로 바꿀지 물어본다 (저절로 바꾸지 않음) */
 export function reachedEnd(e: Pick<MediaEntry, 'entryType' | 'totalEpisodes' | 'series' | 'runs'>): boolean {
   const run = e.runs[e.runs.length - 1];
@@ -85,8 +99,8 @@ export function entryFor(item: Pick<SeriesItem, 'type' | 'seasonNumber' | 'title
 
 export interface SeriesProgress {
   seasons: { total: number; done: number };
-  /** total 이 null 이면 회차를 모르는 시즌이 있음 */
-  episodes: { total: number | null; watched: number };
+  /** total 이 null 이면 회차를 모르는 시즌이 있음. skipped: 시작 화수로 건너뛴 화수 (watched 에 들지 않음) */
+  episodes: { total: number | null; watched: number; skipped: number };
   movies: { total: number; done: number };
 }
 
@@ -105,14 +119,18 @@ export function seriesProgress(items: SeriesItem[], entries: MediaEntry[], thisY
     (i) => i.episodes !== null || mine(i).length > 0,
   );
   const movies = items.filter((i) => i.type === 'movie' && (i.year === null || i.year <= thisYear || mine(i).length > 0));
-  const watched = (item: SeriesItem): number => {
-    if (done(item) && item.episodes !== null) return item.episodes;
-    const sum = mine(item).reduce((n, e) => n + (isWatched(e) ? (totalOf(e) ?? lastOf(e)) : lastOf(e)), 0);
-    return item.episodes === null ? sum : Math.min(sum, item.episodes);
+  const count = (item: SeriesItem): { watched: number; skipped: number } => {
+    const each = mine(item).map(episodesOf);
+    const skipped = each.reduce((n, x) => n + x.skipped, 0);
+    const watched = each.reduce((n, x) => n + x.watched, 0);
+    if (item.episodes === null) return { watched, skipped };
+    const skip = Math.min(skipped, item.episodes);
+    return { watched: done(item) ? item.episodes - skip : Math.min(watched, item.episodes - skip), skipped: skip };
   };
+  const counts = main.map(count);
   return {
     seasons: { total: main.length, done: main.filter(done).length },
-    episodes: { total: main.every((i) => i.episodes !== null) ? main.reduce((n, i) => n + i.episodes!, 0) : null, watched: main.reduce((n, i) => n + watched(i), 0) },
+    episodes: { total: main.every((i) => i.episodes !== null) ? main.reduce((n, i) => n + i.episodes!, 0) : null, watched: counts.reduce((n, c) => n + c.watched, 0), skipped: counts.reduce((n, c) => n + c.skipped, 0) },
     movies: { total: movies.length, done: movies.filter(done).length },
   };
 }

@@ -33,6 +33,9 @@ const longText = (max: number) =>
 
 const intOrNull = (max: number) => z.number().int().min(0).max(max).nullable();
 
+/** 시작 화수 — 1화부터는 비운 것과 같다 */
+const startEpisode = intOrNull(100000).transform((n) => (n !== null && n > 1 ? n : null));
+
 const stringList = (maxItems: number, maxLen: number) =>
   z
     .array(z.string().max(maxLen))
@@ -109,6 +112,8 @@ export const setStatusSchema = z.object({
   status: z.enum(WATCH_STATUSES),
   /** 시작·완료 날짜 (안 주면 오늘, null 이면 미상) */
   date: dateOrNull.optional(),
+  /** 새 회차를 시작하며 정하는 시작 화수 (시청 중으로 바꿀 때만) */
+  startEpisode: startEpisode.optional(),
 });
 
 export const nextEpisodeSchema = z.object({
@@ -120,6 +125,7 @@ export const runFields = {
   status: z.enum(RUN_STATUSES),
   startedOn: dateOrNull.optional(),
   finishedOn: dateOrNull.optional(),
+  startEpisode: startEpisode.optional(),
   lastEpisode: intOrNull(100000).optional(),
   memo: longText(2000).optional(),
 };

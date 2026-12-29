@@ -16,6 +16,7 @@ import {
   mediaApi,
   originalLine,
   progressText,
+  skippedText,
   type MediaCategory,
   type MediaEntry,
   type MediaWorkSummary,
@@ -211,7 +212,12 @@ function MediaList() {
                       <span className="media-quick-work">{mainTitle(work)}</span>
                       <span className="media-quick-entry">{entryName(entry)}</span>
                     </a>
-                    <span className="media-quick-progress">{progressText(entry)}</span>
+                    <span className="media-quick-progress">
+                      {progressText(entry)}
+                      {!isMovieEntry(entry) && skippedText(entry.runs[entry.runs.length - 1]) && (
+                        <span className="media-skipped">{skippedText(entry.runs[entry.runs.length - 1])}</span>
+                      )}
+                    </span>
                     <Button
                       variant="primary"
                       size="sm"

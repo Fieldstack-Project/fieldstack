@@ -92,13 +92,13 @@ describe('진행', () => {
   it('시즌·회차·극장판을 센다', () => {
     const cards = [card('season', ['a']), card('season', ['b']), card('season', ['c']), card('special', []), card('tv', [], { relation: 'sequel' }), card('movie', ['m']), card('movie', []), card('movie', [], { year: 2030 })];
     const list = [e('a', { status: 'completed', completedCount: 1, run: 'completed' }), e('b', { status: 'watching', run: 'watching', ep: 5 }), e('c'), e('m', { entryType: 'movie', status: 'completed', completedCount: 1 })];
-    expect(seriesProgress(cards, list, 2026)).toEqual({ seasons: { total: 3, done: 1 }, episodes: { total: 39, watched: 18 }, movies: { total: 2, done: 1 } });
+    expect(seriesProgress(cards, list, 2026)).toEqual({ seasons: { total: 3, done: 1 }, episodes: { total: 39, watched: 18, skipped: 0 }, movies: { total: 2, done: 1 } });
   });
   it('이은 기록이 없으면 보이지 않고, 회차를 모르는 시즌이 있으면 본 화수만', () => {
     expect(seriesProgress([card('season', [])], [], 2026)).toBeNull();
     const cards = [card('season', ['a']), card('season', ['b'], { episodes: null }), card('season', [], { episodes: null })];
     const list = [e('a', { status: 'waiting_sequel', completedCount: 1, run: 'completed' }), e('b', { status: 'watching', run: 'watching', ep: 4, series: { episodes: null, byUser: true } })];
-    expect(seriesProgress(cards, list, 2026)).toEqual({ seasons: { total: 2, done: 1 }, episodes: { total: null, watched: 17 }, movies: { total: 0, done: 0 } });
+    expect(seriesProgress(cards, list, 2026)).toEqual({ seasons: { total: 2, done: 1 }, episodes: { total: null, watched: 17, skipped: 0 }, movies: { total: 0, done: 0 } });
   });
   it('한 시즌을 둘로 나눠 적었으면 둘 다 끝나야 완료, 화수는 더하되 전체를 넘지 않게', () => {
     const list = [e('a', { status: 'completed', completedCount: 1, run: 'completed', ep: 12, totalEpisodes: 12 }), e('b', { status: 'watching', run: 'watching', ep: 3 })];

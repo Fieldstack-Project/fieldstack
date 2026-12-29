@@ -46,7 +46,15 @@ describe('원문 읽기 규칙', () => {
   it('원문에 없는 날짜·화수는 미상(null)', () => {
     const [e] = watch('1기 시청 완료').raw;
     expect(e).toMatchObject({ totalEpisodes: null, uncertain: false });
-    expect(e!.runs).toEqual([{ status: 'completed', startedOn: null, finishedOn: null, lastEpisode: null, memo: null }]);
+    expect(e!.runs).toEqual([{ status: 'completed', startedOn: null, finishedOn: null, startEpisode: null, lastEpisode: null, memo: null }]);
+  });
+
+  it('앞을 빼고 "25~30화"라고 적은 것만 시작 화수로 — 한 화뿐이거나 중간이 비면 미상', () => {
+    const from = (text: string) => watch(text).raw[0]!.runs.map((r) => [r.startEpisode, r.lastEpisode]);
+    expect(from('1기 25~30화 시청 중')).toEqual([[25, 30]]);
+    expect(from('1기 1~3화 시청 중')).toEqual([[null, 3]]);
+    expect(from('1기 7화 시청 중')).toEqual([[null, 7]]);
+    expect(from('1기 2, 5~7화 시청 중')).toEqual([[null, 7]]);
   });
 
   it('"N회차"는 숫자로 바꾸지 않고 원문을 메모로, 숫자로 적힌 회차만 센다', () => {
@@ -184,7 +192,7 @@ describe('파일 읽기', () => {
     expect(second.entries).toMatchObject([{ key: 'season:2', totalEpisodes: 12, status: 'completed' }]);
     expect(second.entries[0]!.runs.map((r) => [r.startedOn, r.finishedOn])).toEqual([[null, null], ['2025-01-03', '2025-02-01']]);
     const third = row(ROW_IDS[1]!);
-    expect(third.entries[0]!.runs).toEqual([{ status: 'watching', startedOn: null, finishedOn: null, lastEpisode: 5, memo: 'N회차' }]);
+    expect(third.entries[0]!.runs).toEqual([{ status: 'watching', startedOn: null, finishedOn: null, startEpisode: null, lastEpisode: 5, memo: 'N회차' }]);
     expect(third.notes.map((n) => n.code).sort()).toEqual(['bad_date', 'repeat_unknown']);
   });
 

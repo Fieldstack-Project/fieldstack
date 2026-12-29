@@ -184,15 +184,62 @@ export function EntryFormModal({
 
 // ── 시청 회차 (재시청 기록 — 날짜·화수 고치기, 지난 기록 넣기) ───────────────
 
+/** 시작 화수만 정하는 작은 창 — 아직 한 화도 기록하지 않은 회차에 (기록이 있으면 회차 고치기에서) */
+export function StartFormModal({
+  open,
+  start,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  start: number | null;
+  onClose: () => void;
+  onSave: (startEpisode: number | null) => Promise<void>;
+}) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setText(start !== null ? String(start) : "");
+    setError(null);
+  }, [open, start]);
+
+  const save = async () => {
+    const n = parseCount(text);
+    if (n === "bad") {
+      setError(t("form.startInvalid"));
+      return;
+    }
+    setError(null);
+    try {
+      await onSave(n);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  return (
+    <FormModal open={open} title={t("form.startTitle")} onClose={onClose} onSave={save} error={error}>
+      <FormField label={t("form.startEpisode")} htmlFor="ms-start" helpText={t("form.startHelp")}>
+        <Input id="ms-start" inputMode="numeric" autoFocus value={text} onChange={(e) => setText(e.target.value)} />
+      </FormField>
+    </FormModal>
+  );
+}
+
 export function RunFormModal({
   open,
   run,
+  movie,
   onClose,
   onSave,
   onDelete,
 }: {
   open: boolean;
   run: WatchRun | null;
+  /** 봤음/안 봄으로 보이는 극장판 — 시작 화수 칸이 없음 */
+  movie: boolean;
   onClose: () => void;
   onSave: (body: Record<string, unknown>) => Promise<void>;
   onDelete?: () => Promise<void>;
@@ -200,6 +247,7 @@ export function RunFormModal({
   const [status, setStatus] = useState<RunStatus>("completed");
   const [startedOn, setStartedOn] = useState("");
   const [finishedOn, setFinishedOn] = useState("");
+  const [startEpisode, setStartEpisode] = useState("");
   const [lastEpisode, setLastEpisode] = useState("");
   const [memo, setMemo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -209,6 +257,7 @@ export function RunFormModal({
     setStatus(run?.status ?? "completed");
     setStartedOn(run?.startedOn ?? "");
     setFinishedOn(run?.finishedOn ?? "");
+    setStartEpisode(run?.startEpisode != null ? String(run.startEpisode) : "");
     setLastEpisode(run?.lastEpisode != null ? String(run.lastEpisode) : "");
     setMemo(run?.memo ?? "");
     setError(null);
@@ -216,13 +265,14 @@ export function RunFormModal({
 
   const save = async () => {
     const ep = parseCount(lastEpisode);
-    if (ep === "bad") {
-      setError(t("form.episodeInvalid"));
+    const start = movie ? null : parseCount(startEpisode);
+    if (ep === "bad" || start === "bad") {
+      setError(t(ep === "bad" ? "form.episodeInvalid" : "form.startInvalid"));
       return;
     }
     setError(null);
     try {
-      await onSave({ status, startedOn: startedOn || null, finishedOn: finishedOn || null, lastEpisode: ep, memo });
+      await onSave({ status, startedOn: startedOn || null, finishedOn: finishedOn || null, startEpisode: start, lastEpisode: ep, memo });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -246,9 +296,16 @@ export function RunFormModal({
           <Input id="mr-end" type="date" value={finishedOn} onChange={(e) => setFinishedOn(e.target.value)} />
         </FormField>
       </div>
-      <FormField label={t("form.lastEpisode")} htmlFor="mr-ep">
-        <Input id="mr-ep" inputMode="numeric" value={lastEpisode} onChange={(e) => setLastEpisode(e.target.value)} />
-      </FormField>
+      <div className={movie ? undefined : "media-row2"}>
+        {!movie && (
+          <FormField label={t("form.startEpisode")} htmlFor="mr-from">
+            <Input id="mr-from" inputMode="numeric" value={startEpisode} onChange={(e) => setStartEpisode(e.target.value)} />
+          </FormField>
+        )}
+        <FormField label={t("form.lastEpisode")} htmlFor="mr-ep">
+          <Input id="mr-ep" inputMode="numeric" value={lastEpisode} onChange={(e) => setLastEpisode(e.target.value)} />
+        </FormField>
+      </div>
       <FormField label={t("form.memo")} htmlFor="mr-memo">
         <Textarea id="mr-memo" rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} />
       </FormField>

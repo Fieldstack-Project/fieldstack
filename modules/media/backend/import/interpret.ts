@@ -504,7 +504,7 @@ export function interpretWatch(text: string, ctx: WatchContext): { entries: Impo
       if (ctx.fallback) d.status = ctx.fallback;
       else if (!EMPTY.test(plainText(text))) d.memo.push(plainText(text)); // 가져온 뒤에도 왜 미상인지 보이게
       if (ctx.fallback === 'completed' || ctx.fallback === 'watching') {
-        d.runs.push({ status: ctx.fallback, startedOn: null, finishedOn: null, lastEpisode: null, memo: null });
+        d.runs.push({ status: ctx.fallback, startedOn: null, finishedOn: null, startEpisode: null, lastEpisode: null, memo: null });
       }
     }
     if (list.length > 0 && !ctx.fallback) notes.push(unresolved('status_unknown', plainText(text) || '-'));
@@ -546,11 +546,15 @@ function applyStatement(d: Draft, st: Statement, total: number | null, date: str
   if (st.versions) memo.push(st.versions);
   else if (st.repeatUnknown || st.skipped || st.unknownEpisode || /\(/.test(st.raw) || st.verdict === 'partial') memo.push(st.raw);
   let last: number | null = null;
+  let start: number | null = null;
   let verdict = st.verdict;
 
   if (st.episodes && st.episodes.size > 0) {
     last = Math.max(...st.episodes);
     const contiguous = st.episodes.size === last;
+    // '25~30화 시청' → 25화부터. 한 화만 적었거나('7화 시청') 중간이 비면 어디부터 봤는지 모르므로 비워 둔다
+    const first = Math.min(...st.episodes);
+    if (first > 1 && st.episodes.size > 1 && st.episodes.size === last - first + 1) start = first;
     if (verdict === 'completed') {
       if (d.total != null && last >= d.total) {
         if (!contiguous) {
@@ -583,10 +587,11 @@ function applyStatement(d: Draft, st: Statement, total: number | null, date: str
     status,
     startedOn: null,
     finishedOn: status === 'completed' ? finishedOn : null,
+    startEpisode: start,
     lastEpisode: last,
     memo: withMemo && memo.length > 0 ? [...new Set(memo)].join('\n') : null,
   });
-  const finished = (n: number) => Array.from({ length: Math.max(0, n) }, (): ImportRun => ({ status: 'completed', startedOn: null, finishedOn: null, lastEpisode: d.total, memo: null }));
+  const finished = (n: number) => Array.from({ length: Math.max(0, n) }, (): ImportRun => ({ status: 'completed', startedOn: null, finishedOn: null, startEpisode: null, lastEpisode: d.total, memo: null }));
   // 숫자로 적힌 회차만 센다 ('2회차 시청' = 두 번). 'N회차'는 위에서 메모로만
   const times = Math.max(1, Math.min(st.repeat ?? 1, 50));
 

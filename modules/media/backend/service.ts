@@ -22,6 +22,7 @@ import type {
   WorkKind,
   WorkSort,
 } from '../types/index.js';
+import { isMovieEntry } from '../types/series.js';
 import { readBooks } from './book-rows.js';
 import { MediaError } from './errors.js';
 import { putImage, readImage, removeImage, type FileStore } from './file-store.js';
@@ -113,6 +114,7 @@ function toRun(r: Row): WatchRun {
     status: String(r['status']) as RunStatus,
     startedOn: str(r['started_on']),
     finishedOn: str(r['finished_on']),
+    startEpisode: int(r['start_episode']),
     lastEpisode: int(r['last_episode']),
     memo: str(r['memo']),
     createdAt: iso(r['created_at']),
@@ -219,6 +221,20 @@ function sameRun(a: RunSnap | null, b: RunSnap | null): boolean {
     a.finishedOn === b.finishedOn
   );
 }
+/** 시작 화수가 그 회차의 기록과 맞는지 — 본 기록을 지우지 않게 맞지 않으면 거절한다 */
+function checkStart(entry: Row, start: number | null, last: number | null): void {
+  if (start === null) return;
+  const total = int(entry['total_episodes']);
+  if (isMovieEntry({ entryType: String(entry['entry_type']) as EntryType, totalEpisodes: total })) {
+    throw new MediaError(400, 'NO_START_EPISODE', '극장판에는 시작 화수가 없습니다.');
+  }
+  if (last !== null && last > 0 && start > last) {
+    throw new MediaError(409, 'START_AFTER_RECORDED', `이미 ${last}화까지 본 기록이 있어 ${start}화부터로 할 수 없습니다. 본 화가 잘못 적혀 있으면 마지막으로 본 화도 함께 고쳐 주세요.`);
+  }
+  if (total !== null && start > total) {
+    throw new MediaError(400, 'START_AFTER_TOTAL', `시작 화수가 전체 화수(${total}화)보다 큽니다.`);
+  }
+}
 function sameState(a: ProgressState, b: ProgressState): boolean {
   return a.entryStatus === b.entryStatus && sameRun(a.run, b.run);
 }
@@ -283,6 +299,8 @@ export interface RunInput {
   status?: RunStatus;
   startedOn?: string | null;
   finishedOn?: string | null;
+  /** null·1 이면 1화부터 */
+  startEpisode?: number | null;
   lastEpisode?: number | null;
   memo?: string | null;
 }
@@ -736,9 +754,9 @@ export class MediaService {
       let n = 0;
       for (const r of e.runs) {
         await db.query(
-          `INSERT INTO media_watch_runs (id, user_id, entry_id, run_number, status, started_on, finished_on, last_episode, memo, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
-          [randomUUID(), userId, id, ++n, r.status ?? 'completed', r.startedOn ?? null, r.finishedOn ?? null, r.lastEpisode ?? null, r.memo ?? null, at],
+          `INSERT INTO media_watch_runs (id, user_id, entry_id, run_number, status, started_on, finished_on, start_episode, last_episode, memo, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
+          [randomUUID(), userId, id, ++n, r.status ?? 'completed', r.startedOn ?? null, r.finishedOn ?? null, r.startEpisode ?? null, r.lastEpisode ?? null, r.memo ?? null, at],
         );
       }
       return id;
@@ -829,6 +847,7 @@ export class MediaService {
     return (await db.query('SELECT * FROM media_watch_runs WHERE entry_id = $1 ORDER BY run_number', [entryId])).map(toRun);
   }
 
+  /** 빠른 기록이 바꾸는 칸만 쓴다 — 시작 화수는 빠른 기록·되돌리기로 바뀌지 않음 */
   private async writeRun(db: DbProvider, run: RunSnap): Promise<void> {
     await db.query(
       'UPDATE media_watch_runs SET status = $1, last_episode = $2, started_on = $3, finished_on = $4, updated_at = $5 WHERE id = $6',
@@ -836,13 +855,13 @@ export class MediaService {
     );
   }
 
-  private async createRun(db: DbProvider, userId: string, entryId: string, runNumber: number, snap: Omit<RunSnap, 'id'>): Promise<RunSnap> {
+  private async createRun(db: DbProvider, userId: string, entryId: string, runNumber: number, snap: Omit<RunSnap, 'id'>, startEpisode: number | null = null): Promise<RunSnap> {
     const id = randomUUID();
     const at = nowIso();
     await db.query(
-      `INSERT INTO media_watch_runs (id, user_id, entry_id, run_number, status, started_on, finished_on, last_episode, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
-      [id, userId, entryId, runNumber, snap.status, snap.startedOn, snap.finishedOn, snap.lastEpisode, at],
+      `INSERT INTO media_watch_runs (id, user_id, entry_id, run_number, status, started_on, finished_on, last_episode, start_episode, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
+      [id, userId, entryId, runNumber, snap.status, snap.startedOn, snap.finishedOn, snap.lastEpisode, startEpisode, at],
     );
     return { id, ...snap };
   }
@@ -889,7 +908,7 @@ export class MediaService {
     return { entry: (await this.getEntry(userId, entryId))!, message };
   }
 
-  /** 다음 화 한 번 — 마지막 화면 그 회차를 완료로 */
+  /** 다음 화 한 번 — 처음이면 시작 화수(없으면 1화), 마지막 화면 그 회차를 완료로 */
   async nextEpisode(userId: string, entryId: string, date?: string | null): Promise<ProgressResult> {
     return this.progress(userId, entryId, 'next_episode', async ({ tx, entry, latest, today }) => {
       const day = date === undefined ? today : date;
@@ -904,7 +923,9 @@ export class MediaService {
       } else {
         run = { ...snapOf(latest)!, status: 'watching' };
       }
-      const ep = (run.lastEpisode ?? 0) + 1;
+      const start = latest?.startEpisode ?? null;
+      const ep = Math.max((run.lastEpisode ?? 0) + 1, start ?? 1);
+      if (total !== null && start !== null) checkStart(entry, start, null); // 나중에 전체 화수를 줄인 경우
       if (total != null && ep > total) {
         throw new MediaError(409, 'ALREADY_LAST', `마지막 화(${total}화)까지 기록돼 있습니다.`);
       }
@@ -915,32 +936,39 @@ export class MediaService {
         if (createdRunId) await this.writeRun(tx, run);
         return { status: 'completed', run, createdRunId, summary: `${ep}화 기록 · 완료`, message: `${ep}화(마지막 화)까지 봤습니다 — 완료로 바꿨습니다.` };
       }
-      return { status: 'watching', run, createdRunId, summary: `${ep}화 기록`, message: `${ep}화까지 봤습니다.` };
+      return { status: 'watching', run, createdRunId, summary: `${ep}화 기록`, message: start === null ? `${ep}화까지 봤습니다.` : ep === start ? `${ep}화를 봤습니다.` : `${start}~${ep}화를 봤습니다.` };
     });
   }
 
   /**
    * 상태 바꾸기. date: 시작(시청 중)·완료 날짜 — 안 주면 오늘, null 이면 미상.
-   * - 시청 중: 진행 중 회차를 이어 감 / 끝난 회차뿐이면 새 회차(재시청) / 회차가 없으면 1회차
+   * - 시청 중: 진행 중 회차를 이어 감 / 끝난 회차뿐이면 새 회차(재시청) / 회차가 없으면 1회차.
+   *   startEpisode 는 새 회차에만 — 이미 있는 회차의 시작 화수는 updateRun 으로 고친다
    * - 완료: 진행 중 회차를 완료(마지막 화 = 전체 화수) / 회차가 없으면 완료한 1회차
    * - 보류: 진행 중 회차를 보류
    * - 예정·후속작 대기: 항목 상태만 (회차는 그대로 — 지난 완료 기록 보존)
    */
-  async setStatus(userId: string, entryId: string, status: WatchStatus, date?: string | null): Promise<ProgressResult> {
+  async setStatus(userId: string, entryId: string, status: WatchStatus, date?: string | null, startEpisode: number | null = null): Promise<ProgressResult> {
     return this.progress(userId, entryId, 'set_status', async ({ tx, entry, latest, today }) => {
       const day = date === undefined ? today : date;
       const total = int(entry['total_episodes']);
       const open = latest && (latest.status === 'watching' || latest.status === 'on_hold') ? snapOf(latest)! : null;
+      if (startEpisode !== null) {
+        if (status !== 'watching') throw new MediaError(400, 'NO_START_EPISODE', '시작 화수는 시청을 시작할 때만 정할 수 있습니다.');
+        if (open) throw new MediaError(409, 'ALREADY_WATCHING', `${latest!.runNumber}회차를 보는 중입니다. 시작 화수는 회차 고치기에서 바꿔 주세요.`);
+        checkStart(entry, startEpisode, null);
+      }
       if (status === 'watching') {
         if (open) return { status, run: { ...open, status: 'watching' }, summary: `${STATUS_TO[status]} 바꿈`, message: `${STATUS_TO[status]} 바꿨습니다.` };
         const n = latest ? latest.runNumber + 1 : 1;
-        const run = await this.createRun(tx, userId, entryId, n, { status: 'watching', lastEpisode: 0, startedOn: day, finishedOn: null });
+        const run = await this.createRun(tx, userId, entryId, n, { status: 'watching', lastEpisode: 0, startedOn: day, finishedOn: null }, startEpisode);
+        const from = startEpisode === null ? '' : ` (${startEpisode}화부터)`;
         return {
           status,
           run,
           createdRunId: run.id,
-          summary: n > 1 ? `${n}회차 시작` : '시청 시작',
-          message: n > 1 ? `${n}회차(재시청)를 시작했습니다. 지난 회차 기록은 그대로입니다.` : '시청을 시작했습니다.',
+          summary: `${n > 1 ? `${n}회차 시작` : '시청 시작'}${from}`,
+          message: n > 1 ? `${n}회차(재시청)를 시작했습니다${from}. 지난 회차 기록은 그대로입니다.` : `시청을 시작했습니다${from}.`,
         };
       }
       if (status === 'completed') {
@@ -1003,7 +1031,13 @@ export class MediaService {
         throw new MediaError(409, 'UNDO_STALE', '그 뒤에 기록을 직접 고쳐서 되돌릴 수 없습니다. 회차 기록에서 고쳐 주세요.');
       }
       if (log.createdRunId) await tx.query('DELETE FROM media_watch_runs WHERE id = $1 AND entry_id = $2', [log.createdRunId, entryId]);
-      if (log.before.run && log.before.run.id !== log.createdRunId) await this.writeRun(tx, log.before.run);
+      const back = log.before.run;
+      if (back && back.id !== log.createdRunId) {
+        // 그 사이 시작 화수를 정했으면 그 아래로 내려가지 않고 "아직 안 봄"으로
+        const start = runs.find((r) => r.id === back.id)?.startEpisode ?? null;
+        const below = start !== null && back.lastEpisode !== null && back.lastEpisode < start;
+        await this.writeRun(tx, below ? { ...back, lastEpisode: 0 } : back);
+      }
       const at = nowIso();
       // 되돌아갈 회차를 그 사이 직접 지워 하나도 안 남았으면 예전 상태(완료 등)가 아니라 "예정"
       const lost = log.before.run !== null && (await this.runsOf(tx, entryId)).length === 0;
@@ -1027,13 +1061,14 @@ export class MediaService {
     const ok = await this.db.transaction(async (tx) => {
       const entry = await this.entryRow(tx, userId, entryId);
       if (!entry) return false;
+      checkStart(entry, input.startEpisode ?? null, input.lastEpisode ?? null);
       const runs = await this.runsOf(tx, entryId);
       const run = await this.createRun(tx, userId, entryId, (runs[runs.length - 1]?.runNumber ?? 0) + 1, {
         status: input.status,
         lastEpisode: input.lastEpisode ?? null,
         startedOn: input.startedOn ?? null,
         finishedOn: input.finishedOn ?? null,
-      });
+      }, input.startEpisode ?? null);
       if (input.memo) await tx.query('UPDATE media_watch_runs SET memo = $1 WHERE id = $2', [input.memo, run.id]);
       // 아직 "예정"이던 항목에 본 기록을 넣으면 항목 상태도 그 회차를 따른다 (다른 상태는 사용자가 정한 대로 둠)
       if (String(entry['status']) === 'planned' && input.status !== 'stopped') {
@@ -1051,13 +1086,19 @@ export class MediaService {
       const row = await this.runRow(tx, userId, runId);
       if (!row) return null;
       const cur = toRun(row);
+      const startEpisode = input.startEpisode === undefined ? cur.startEpisode : input.startEpisode;
+      const lastEpisode = input.lastEpisode === undefined ? cur.lastEpisode : input.lastEpisode;
+      if (startEpisode !== cur.startEpisode || lastEpisode !== cur.lastEpisode) {
+        checkStart((await this.entryRow(tx, userId, cur.entryId))!, startEpisode, lastEpisode);
+      }
       await tx.query(
-        'UPDATE media_watch_runs SET status = $1, started_on = $2, finished_on = $3, last_episode = $4, memo = $5, updated_at = $6 WHERE id = $7',
+        'UPDATE media_watch_runs SET status = $1, started_on = $2, finished_on = $3, start_episode = $4, last_episode = $5, memo = $6, updated_at = $7 WHERE id = $8',
         [
           input.status ?? cur.status,
           input.startedOn === undefined ? cur.startedOn : input.startedOn,
           input.finishedOn === undefined ? cur.finishedOn : input.finishedOn,
-          input.lastEpisode === undefined ? cur.lastEpisode : input.lastEpisode,
+          startEpisode,
+          lastEpisode,
           input.memo === undefined ? cur.memo : input.memo,
           nowIso(),
           runId,

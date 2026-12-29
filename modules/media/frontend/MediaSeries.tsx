@@ -101,12 +101,23 @@ export function useSeries(work: MediaWorkDetail | null, reload: () => Promise<vo
 export function SeriesProgressLine({ work, series }: { work: MediaWorkDetail; series: WorkSeries | null }) {
   const p = series && seriesProgress(series.items, work.entries, new Date().getFullYear());
   if (!p) return null;
+  const episodes = p.seasons.total === 0 ? null : p.episodes.total !== null ? t("series.progress.episodes", p.episodes) : t("series.progress.watched", { watched: p.episodes.watched });
   const parts = [
     p.seasons.total > 0 ? t("series.progress.seasons", p.seasons) : null,
-    p.seasons.total === 0 ? null : p.episodes.total !== null ? t("series.progress.episodes", p.episodes) : t("series.progress.watched", { watched: p.episodes.watched }),
+    episodes,
     p.movies.total > 0 ? t("series.progress.movies", p.movies) : null,
   ].filter((x) => x !== null);
-  return parts.length > 0 ? <p className="media-series-progress">{parts.map((x) => <span key={x}>{x}</span>)}</p> : null;
+  const skipped = p.episodes.skipped > 0 ? t("series.progress.skipped", { count: p.episodes.skipped }) : null;
+  return parts.length > 0 ? (
+    <p className="media-series-progress">
+      {parts.map((x) => (
+        <span key={x}>
+          {x}
+          {x === episodes && skipped && <> <span className="media-skipped">({skipped})</span></>}
+        </span>
+      ))}
+    </p>
+  ) : null;
 }
 
 export function SeriesSection({ work, state }: { work: MediaWorkDetail; state: SeriesState }) {

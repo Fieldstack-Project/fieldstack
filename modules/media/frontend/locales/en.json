@@ -123,6 +123,8 @@
     "unknown": "Episodes unknown",
     "of": "{{ep}} / {{total}} ep",
     "ep": "Ep {{ep}}",
+    "from": "From ep {{start}}",
+    "skipped": "ep {{range}} skipped",
     "seen": "Watched",
     "notSeen": "Not watched"
   },
@@ -236,6 +238,10 @@
     "addPastRun": "Add a past watch",
     "startedOn": "Started on (empty if unknown)",
     "finishedOn": "Finished on (empty if unknown)",
+    "startEpisode": "First episode (empty for ep 1)",
+    "startTitle": "Which episode do you start from?",
+    "startHelp": "Earlier episodes stay marked as skipped and are not counted as watched. Example: 25",
+    "startInvalid": "Enter the first episode as a whole number (leave empty to start from ep 1).",
     "lastEpisode": "Last episode watched (empty if unknown)",
     "quantityInvalid": "Enter the quantity as a whole number of 0 or more (leave empty if unknown).",
     "editOwned": "Edit owned item",
@@ -271,6 +277,7 @@
     "completedTimes_other": "Completed {{count}} times",
     "currentRun": "Now watch #{{n}}",
     "rewatch": "Rewatch",
+    "startFrom": "Start episode",
     "undoAction": "Undo ({{summary}})",
     "runs_one": "{{count}} watch",
     "runs_other": "{{count}} watches",
@@ -640,6 +647,8 @@
       "seasons": "{{done}} of {{total}} seasons completed",
       "episodes": "{{watched}} of {{total}} episodes",
       "watched": "{{watched}} episodes watched",
+      "skipped_one": "{{count}} episode skipped",
+      "skipped_other": "{{count}} episodes skipped",
       "movies": "{{done}} of {{total}} movies watched"
     }
   },

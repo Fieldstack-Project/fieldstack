@@ -638,7 +638,7 @@ function fromRow(db: NotionDatabase, row: NotionRow, refs: Refs): { record: Pars
     if (again && run) {
       const n = count(again);
       if (n !== null && n >= 1 && n <= 50) {
-        while (only.runs.length < n) only.runs.unshift({ status: 'completed', startedOn: null, finishedOn: null, lastEpisode: only.totalEpisodes, memo: null });
+        while (only.runs.length < n) only.runs.unshift({ status: 'completed', startedOn: null, finishedOn: null, startEpisode: null, lastEpisode: only.totalEpisodes, memo: null });
       } else {
         // 'N회차'는 숫자로 바꾸지 않는다
         run.memo = [run.memo, again].filter(Boolean).join('\n');

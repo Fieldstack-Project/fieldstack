@@ -123,6 +123,8 @@
     "unknown": "화수 미상",
     "of": "{{ep}} / {{total}}화",
     "ep": "{{ep}}화",
+    "from": "{{start}}화부터",
+    "skipped": "{{range}}화 건너뜀",
     "seen": "봤음",
     "notSeen": "안 봄"
   },
@@ -236,6 +238,10 @@
     "addPastRun": "지난 시청 기록 넣기",
     "startedOn": "시작한 날 (모르면 비움)",
     "finishedOn": "끝낸 날 (모르면 비움)",
+    "startEpisode": "시작 화수 (비우면 1화부터)",
+    "startTitle": "몇 화부터 볼까요?",
+    "startHelp": "앞 화는 건너뛴 것으로 남고, 본 화수에는 세지 않습니다. 예: 25",
+    "startInvalid": "시작 화수는 0 이상의 정수로 적어 주세요 (1화부터면 비워 두기).",
     "lastEpisode": "마지막으로 본 화 (모르면 비움)",
     "quantityInvalid": "수량은 0 이상의 정수로 적어 주세요 (모르면 비워 두기).",
     "editOwned": "소장 고치기",
@@ -271,6 +277,7 @@
     "completedTimes_other": "완료 {{count}}번",
     "currentRun": "지금 {{n}}회차",
     "rewatch": "다시 보기",
+    "startFrom": "시작 화수",
     "undoAction": "되돌리기 ({{summary}})",
     "runs_one": "회차 {{count}}",
     "runs_other": "회차 {{count}}",
@@ -640,6 +647,8 @@
       "seasons": "시즌 {{total}}개 중 {{done}}개 완료",
       "episodes": "전체 {{total}}화 중 {{watched}}화",
       "watched": "{{watched}}화 봄",
+      "skipped_one": "{{count}}화 건너뜀",
+      "skipped_other": "{{count}}화 건너뜀",
       "movies": "극장판 {{total}}편 중 {{done}}편 봄"
     }
   },
