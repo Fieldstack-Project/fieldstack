@@ -103,6 +103,7 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 - **미디어 시작 화수**: 앞부분을 건너뛰고 N화부터 보는 것은 회차마다 `media_watch_runs.start_episode`(마이그레이션 `media/011_start_episode.sql`, NULL = 1화부터, 극장판은 없음). 확인은 `service.ts`의 `checkStart` 한 곳 — 본 기록이나 전체 화수보다 크면 거절하고 기록은 건드리지 않음. +1화·되돌리기는 이 값을 바꾸지 않고 그 아래로 내려가지 않음(되돌리면 "아직 안 봄"). 본 화수에는 건너뛴 화를 세지 말 것(`types/series.ts`의 `episodesOf`, 시리즈 진행의 `skipped`).
 - **미디어 작품 상세 배치**: 어느 구역을 어느 칸에 둘지는 `frontend/detailLayout.ts`(순수 함수, 시험 `backend/detail-layout.test.ts`)가 정함 — 구역을 더하면 여기에 높이 어림도 넣을 것. 시리즈 구성은 늘 전체 폭.
 - **미디어 정렬·원작 찾기**: 작품·도서 목록 정렬은 서버 `backend/sort.ts`(SQLite·PostgreSQL 결과가 같아야 함), 고른 값은 브라우저가 기억. 도서의 원제·글·그림(`media/009_book_origin.sql`)은 Wikidata "원작" 후보(`GET /works/:id/origins`)에서 사용자가 고르면 빈 칸만 채움. 미디어 화면 폭은 `media.css`에서만 넓힘(AppShell 공통 틀은 그대로).
+- **버전**: 원본은 루트 `package.json` 하나, 바꿀 때는 `pnpm version:set <버전>`(`scripts/version.js` — apps·packages에 똑같이, 다르면 시험 실패). 기본 모듈은 `module.json`에 각자 버전. 앱 버전 읽기·비교·범위 확인은 `apps/api/src/version.ts`(`semver`)만 쓸 것 — 글자로 비교하지 말 것. 채널 표기 규칙은 README "버전과 채널".
 - **SQLite**: `SqliteProvider`가 `$n` 파라미터·boolean 변환·BOOLEAN 열 true/false·트랜잭션 차례를 맡고, 마이그레이션 러너가 SQLite에서 `ADD COLUMN IF NOT EXISTS`를 흉내 냄. 새 SQL은 PostgreSQL·SQLite 둘 다 되게 쓰고 `sqlite-compat.test.ts`(모듈)처럼 두 DB 결과를 비교할 것.
 
 ### packages/core

@@ -9,6 +9,7 @@ import { log } from './middleware/logger';
 import { defaultRuntimeDeps, ServerRuntime } from './runtime';
 import { getInstallState, getLegacyData } from './setup/mode';
 import type { SetupCode } from './setup/setup-code';
+import { readAppVersion } from './version';
 
 // ── 설정 읽기: 환경변수 > 설정 파일(<데이터 루트>/fieldstack.config.json) > 기본값 ─
 // (config/settings.ts가 유일하게 설정 파일을 읽고 process.env에 반영하는 곳)
@@ -28,7 +29,7 @@ const env = validateEnv(process.env);
 
 for (const notice of settings.notices) log.warn('config', notice);
 
-log.info('api', `bootstrap initialized — env: ${env.NODE_ENV}`);
+log.info('api', `Fieldstack ${readAppVersion()} — bootstrap initialized, env: ${env.NODE_ENV}`);
 
 // ── 설정 출처 표시 (웹에서 못 바꾸는 값) ──────────────────────
 const SOURCE_LABEL = { env: '환경변수', file: '설정 파일', default: '기본값' } as const;

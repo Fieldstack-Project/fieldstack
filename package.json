@@ -1,7 +1,7 @@
 {
   "name": "fieldstack",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "packageManager": "pnpm@11.24.0",
   "engines": {
     "node": ">=22"
@@ -27,6 +27,8 @@
     "build:api": "pnpm --filter api build",
     "copy:frontend": "node scripts/copy-frontend.js",
     "start": "cd apps/api && node dist/index.js",
+    "version:set": "node scripts/version.js set",
+    "version:check": "node scripts/version.js check",
     "fieldstack": "pnpm --filter @fieldstack/api fieldstack",
     "test": "pnpm --recursive test",
     "lint": "pnpm --recursive lint",

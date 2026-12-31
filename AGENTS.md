@@ -37,6 +37,7 @@ This file provides high-signal, repo-specific guidance for AI agents working in 
 
 ### Backend (`apps/api`)
 - **Dynamic Module Loading**: Backend modules are dynamically scanned and loaded via `apps/api/src/loader/index.ts`.
+- **Versions**: The root `package.json` is the source. Change it with `pnpm version:set <version>` (copies to apps and packages; a test fails if they differ). Built-in modules have their own version in `module.json`. Read and compare versions only through `apps/api/src/version.ts` (`semver`). Channel naming: README "Versions and channels".
 - **Module Requirements**: A backend module will only be loaded if it has a valid `module.json` manifest with `"enabled": true`.
 - **Auth Routes**: `POST /auth/login`, `/auth/totp/verify`, `/auth/pin/verify`, `/auth/password/change`, `/auth/password/recovery/issue`, `/auth/password/recovery/confirm`, `/auth/refresh`, `/auth/logout`, `/auth/totp/enroll`, `/auth/totp/confirm`. Passwords and the admin PIN are hashed with `bcryptjs` (not Argon2).
 - **Shared Link Routes**: `POST|GET /core/share`, `DELETE /core/share/:token`, `GET|PATCH /core/share/settings`, `GET /s/:token` (public).

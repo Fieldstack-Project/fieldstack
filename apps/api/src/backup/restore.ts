@@ -10,7 +10,8 @@ import { parseJwtKeyFile } from '../config/jwt-secrets';
 import { SecretBox } from '../integrations/secret-box';
 import { StorageNotFoundError, StorageUnavailableError, type StorageDriver } from '../storage/drivers';
 import { buildDriver, type BackendRowLike } from '../storage/service';
-import { diskOf, readAppVersion } from '../system-status';
+import { diskOf } from '../system-status';
+import { compareVersions, readAppVersion } from '../version';
 import {
   countRows,
   decodePgTable,
@@ -48,6 +49,14 @@ import { readTarGz, sha256, TarFormatError } from './tar';
 //    → 설정·설치 표시. DB를 바꾸기 전에 실패하면 이번에 쓴 첨부만 지우고 기존 데이터는 그대로다.
 // 저장소: 백업 안 NAS 경로·S3 주소가 새 환경에서 닿으면 원래 저장소로, 닿지 않으면(또는 고르면) 로컬로 되살린다.
 //   로컬로 되살린 파일은 DB 기록(storage_files)·규칙을 'local'로 바꾼다 (저장소 설정은 남겨 두어 나중에 고칠 수 있음).
+
+/** 미리보기의 버전 줄에 붙이는 설명. 알려 주기만 한다 — 복원할 수 있는지는 마이그레이션으로 정한다. */
+export function versionNote(backup: string, program: string): string {
+  const order = compareVersions(backup, program);
+  if (order === null) return ' (버전을 비교하지 못했습니다)';
+  if (order === 0) return ' (같은 버전)';
+  return order < 0 ? ' (백업이 더 예전 버전)' : ' (백업이 더 새 버전)';
+}
 
 export type AttachmentMode = 'auto' | 'original' | 'local';
 
@@ -324,7 +333,7 @@ export async function planRestore(file: string, target: RestoreTarget, options: 
 
     // 버전
     const appVersion = readAppVersion();
-    info('버전', `백업: 앱 ${manifest.app.version} (${manifest.createdAt}) · 이 프로그램: ${appVersion}`);
+    info('버전', `백업: 앱 ${manifest.app.version} (${manifest.createdAt}) · 이 프로그램: ${appVersion}${versionNote(manifest.app.version, appVersion)}`);
     let pendingMigrations = 0;
     const backupSet = new Set(manifest.db.migrations.map((m) => `${m.module}/${m.filename}`));
     for (const m of manifest.db.migrations) {

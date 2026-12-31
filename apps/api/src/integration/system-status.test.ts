@@ -20,6 +20,7 @@ import {
   type Harness,
   type Server,
 } from '../test-support/runtime-harness';
+import { readAppVersion } from '../version';
 
 // ── 관리 상태 화면 (단계 10) ────────────────────────────────────
 // 관리자만 보고, 비밀값은 응답·로그 어디에도 없고, 모듈 실패 이유·DB·데이터 폴더·외부 API 상태가 보인다.
@@ -184,7 +185,8 @@ describe('관리 상태 화면', () => {
       tunnel: { hasToken: boolean };
       settings: { key: string; value: string }[];
     };
-    expect(d.app.version).toBe('0.0.0');
+    expect(d.app.version).toBe(readAppVersion());
+    expect((await getJson(s.url, '/health')).body).toMatchObject({ version: readAppVersion() });
     expect(d.app.mode).toBe('ready');
     expect(d.runtime.listen).toMatchObject({ address: '127.0.0.1', port: Number(new URL(s.url).port) });
     expect(d.runtime.user.name).toBeTruthy();

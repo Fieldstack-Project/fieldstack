@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 
 import { getSettings } from '../config/settings';
 import type { SecretCheck } from '../setup/secret-check';
+import { readAppVersion } from '../version';
 
 // ── 상태 확인 API (모든 모드에서 같은 곳이 답함) ────────────────
 //
@@ -59,17 +60,13 @@ export interface StatusSource {
   dbHealth(): Promise<DbHealth>;
 }
 
-function version(): string {
-  return process.env['npm_package_version'] ?? '0.0.0';
-}
-
 async function healthBody(source: StatusSource) {
   const s = source.status();
   const db = s.state === 'ready' ? await source.dbHealth() : ({ status: 'not_connected' } as DbHealth);
   const problem = s.state === 'error' || s.state === 'recovery_needed' || db.status === 'error';
   return {
     status: problem ? ('degraded' as const) : ('ok' as const),
-    version: version(),
+    version: readAppVersion(),
     timestamp: new Date().toISOString(),
     mode: s.state,
     installed: s.installed,

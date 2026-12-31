@@ -15,6 +15,7 @@ import {
   type MigrationOptions,
   type MigrationPlan,
 } from '../migrate/legacy-data';
+import { readAppVersion } from '../version';
 import { runBackupCommand, runRestoreCommand, runVerifyCommand } from './backup-commands';
 import { runResetAdminCommand } from './reset-admin-command';
 
@@ -26,6 +27,7 @@ import { runResetAdminCommand } from './reset-admin-command';
 //   pnpm fieldstack verify <파일>              백업 묶음의 SHA-256 확인
 //   pnpm fieldstack restore <파일> --dry-run   복원 미리보기 / --yes로 실제 복원 (서버를 멈춘 뒤)
 //   pnpm fieldstack reset-admin [--clear-pin]   서버 셸에서 관리자 재설정 (비밀번호·PIN을 잊었을 때, Mode 1)
+//   pnpm fieldstack --version                  프로그램 버전
 //   빌드본·Docker:  node dist/cli/fieldstack.js migrate-data ...
 //
 // 종료 코드: 0 성공(또는 옮길 것 없음), 1 오류, 2 충돌·막힘·서버 실행 중이라 멈춤
@@ -61,7 +63,8 @@ tunnel.config.json, data/ledger/receipts, data/database.db)를 데이터 폴더(
   --from <폴더>          예전 설치의 프로그램 폴더 (installed.lock이 있던 곳). 기본: 이 프로그램 폴더
   --from-workdir <폴더>  예전 서버의 실행 폴더 (영수증 data/가 있던 곳). 기본: --from/apps/api, 없으면 지금 폴더
   --force                서버가 응답해도 진행 (서버가 이 데이터를 쓰지 않는 것이 확실할 때만)
-  -h, --help             이 도움말`;
+  -h, --help             이 도움말
+  -v, --version          프로그램 버전`;
 
 interface Args {
   command: string | null;
@@ -78,10 +81,11 @@ interface Args {
   clearPasskeys: boolean;
   force: boolean;
   help: boolean;
+  version: boolean;
 }
 
 export function parseArgs(argv: string[]): Args {
-  const args: Args = { command: null, dryRun: false, yes: false, list: false, preBackup: true, attachments: 'auto', clearPin: false, clearPasskeys: false, force: false, help: false };
+  const args: Args = { command: null, dryRun: false, yes: false, list: false, preBackup: true, attachments: 'auto', clearPin: false, clearPasskeys: false, force: false, help: false, version: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') continue;
@@ -103,6 +107,7 @@ export function parseArgs(argv: string[]): Args {
       args.attachments = v;
     }
     else if (a === '-h' || a === '--help') args.help = true;
+    else if (a === '-v' || a === '--version') args.version = true;
     else if (a === '--from' || a === '--from-workdir') {
       const v = argv[++i];
       if (!v || v.startsWith('--')) throw new Error(`${a} 뒤에 폴더를 적어 주세요`);
@@ -234,6 +239,10 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     console.error((err as Error).message);
     console.error(USAGE);
     return 1;
+  }
+  if (args.version) {
+    console.log(`Fieldstack ${readAppVersion()}`);
+    return 0;
   }
   if (args.help || !args.command) {
     console.log(USAGE);

@@ -18,8 +18,9 @@ import { MARKER_FILE } from '../storage/drivers';
 import { StorageService } from '../storage/service';
 import { listenLocal } from '../test-support/listen';
 import { createTestPg, pgliteProvider } from '../test-support/pglite-db';
+import { readAppVersion } from '../version';
 import { BackupManager } from './manager';
-import { applyRestore, inspectArchive, planRestore, RestoreError, type AttachmentMode, type RestoreTarget } from './restore';
+import { applyRestore, inspectArchive, planRestore, RestoreError, versionNote, type AttachmentMode, type RestoreTarget } from './restore';
 import { BackupError, createBackup, listBackups, readHistory, writeBackupSettings, defaultBackupSettings, type BackupContext } from './service';
 
 // ── 백업·복원 (단계 12) ──────────────────────────────────────────
@@ -438,6 +439,16 @@ async function backendOf(db: DbProvider, ref: string): Promise<string> {
 
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 
+describe('미리보기의 버전 설명', () => {
+  it('백업과 프로그램의 버전 차이를 알려 준다', () => {
+    expect(versionNote('0.3.0', '0.3.0')).toContain('같은 버전');
+    expect(versionNote('0.0.0', '0.1.0')).toContain('더 예전 버전');
+    expect(versionNote('0.3.0-beta.2', '0.3.0')).toContain('더 예전 버전');
+    expect(versionNote('0.3.0', '0.3.0-rc.1')).toContain('더 새 버전');
+    expect(versionNote('?', '0.3.0')).toContain('비교하지 못했습니다');
+  });
+});
+
 describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider) => {
   let src: Source;
   let original: Awaited<ReturnType<typeof snapshot>>;
@@ -461,7 +472,7 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
     expect(inspected.problems).toEqual([]);
     const m = inspected.manifest!;
     expect(m.db.provider).toBe(provider);
-    expect(m.app.version).toBeTruthy();
+    expect(m.app.version).toBe(readAppVersion());
     expect(m.modules.map((x) => x.name)).toEqual(expect.arrayContaining(['ledger', 'subscription', 'media']));
     expect(m.db.migrations.some((x) => x.module === 'media')).toBe(true);
     // 미디어 기록이 원본에 실제로 들어 있음 (재시청 2회차·후속작 대기·후기·보유/미보유)
@@ -510,6 +521,7 @@ describe.each(['sqlite', 'postgres'] as const)('백업·복원 (%s)', (provider)
     try {
       const plan = await planRestore(backupFile, dst.target(), { attachments: 'auto' });
       expect(plan.checks.filter((c) => c.level === 'block')).toEqual([]);
+      expect(plan.checks.find((c) => c.title === '버전')).toMatchObject({ level: 'info', detail: expect.stringContaining(`이 프로그램: ${readAppVersion()} (같은 버전)`) });
       expect(plan.backends.filter((b) => b.id !== 'local').map((b) => [b.kind, b.reachable, b.restoreTo]).sort()).toEqual([
         ['nas', false, 'local'],
         ['s3', false, 'local'],

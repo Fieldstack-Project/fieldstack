@@ -233,6 +233,22 @@ pnpm test
 
 There are no built-in dev accounts. Create the first admin account in the install wizard.
 
+### Versions and channels
+
+Fieldstack follows [SemVer](https://semver.org) (`MAJOR.MINOR.PATCH`), starting at `0.1.0`. `1.0.0` is the first official public release.
+
+| Channel | Looks like | Docker tag (planned, no images are published yet) |
+| --- | --- | --- |
+| Stable | `0.3.0` | `0.3.0`, `stable` (= `latest`) |
+| Beta | `0.3.0-beta.1` | `0.3.0-beta.1`, `beta` |
+| Alpha | `0.3.0-alpha.1` | `0.3.0-alpha.1`, `alpha` |
+
+- Order: `alpha` < `beta` < `rc` < no suffix. When a beta is done, only the suffix is dropped. `0.3.0-rc.1` is an optional last check before a release.
+- The version lives in the root `package.json`. Change it with `pnpm version:set 0.2.0`, which copies it to every package (never edit them by hand; `pnpm test` fails if they differ).
+- Built-in modules have their own version in `module.json`, raised only when that module changes.
+- See the running version in Admin → **Status**, the first server log line, `GET /health`, or `pnpm fieldstack --version`. Backups record it too.
+- Module authors: a range such as `>=0.3.0` does not include betas. To support them write `>=0.3.0-beta.1`, which covers betas of `0.3.0` only — add `|| >=0.4.0-beta.1` for the next ones. (Fieldstack does not read `engines.fieldstack` yet.)
+
 ### Installing (first run)
 
 - On startup the console (log) shows a **setup code** in the install banner. Enter it on the first wizard step;

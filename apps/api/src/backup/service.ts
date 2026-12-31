@@ -10,7 +10,8 @@ import { readJwtKeyFile } from '../config/jwt-secrets';
 import type { SecretBox } from '../integrations/secret-box';
 import { StorageNotFoundError, StorageUnavailableError } from '../storage/drivers';
 import type { StorageService } from '../storage/service';
-import { diskOf, readAppVersion, readRelease } from '../system-status';
+import { diskOf, readRelease } from '../system-status';
+import { readAppVersion } from '../version';
 import {
   appliedMigrations,
   countRows,

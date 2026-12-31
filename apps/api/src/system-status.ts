@@ -19,6 +19,7 @@ import type { DbHealth, StatusSource } from './routes/health';
 import { getLegacyData } from './setup/mode';
 import type { BackendInfo } from './storage/service';
 import { tunnelManager } from './tunnel/cloudflare-tunnel';
+import { readAppVersion } from './version';
 
 // ── 관리 상태 화면 (GET /admin/system/status) ──────────────────
 //
@@ -137,16 +138,7 @@ export interface SystemStatusReport {
 
 const SOURCE_LABEL: Record<string, string> = { env: '환경변수', file: '설정 파일', default: '기본값' };
 
-// ── 버전 ───────────────────────────────────────────────────────
-
-export function readAppVersion(): string {
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf-8')) as { version?: string };
-    return pkg.version ?? '0.0.0';
-  } catch {
-    return process.env['npm_package_version'] ?? '0.0.0';
-  }
-}
+// ── 릴리스 ───────────────────────────────────────────────────────
 
 /** 리눅스 배포 묶음(deploy/linux/build-release.sh)의 RELEASE 파일 */
 export function readRelease(): Record<string, string> | null {
