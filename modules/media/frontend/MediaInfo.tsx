@@ -49,6 +49,9 @@ export function InfoCredits({ providers, justWatch = false }: { providers: InfoP
   );
 }
 
+/** 이 정보에 함께 밝힐 출처 — 한국어 제목을 다른 곳에서 보탰으면 그곳도 */
+export const sourcesOf = (c: { provider: InfoProviderId; titleLocalFrom: InfoProviderId | null }): InfoProviderId[] => [c.provider, ...(c.titleLocalFrom ? [c.titleLocalFrom] : [])];
+
 /** 공급자마다 쓸 수 있는지, 꺼져 있으면 어떻게 켜는지 */
 function ProviderStates({ states }: { states: InfoStates }) {
   const ready = INFO_PROVIDERS.filter((p) => states[p] === "ready");
@@ -285,7 +288,7 @@ export function CandidateFinder({
                 );
               })}
             </ul>
-            <InfoCredits providers={result.candidates.map((c) => c.provider)} />
+            <InfoCredits providers={result.candidates.flatMap(sourcesOf)} />
           </>
         )}
       </div>
@@ -360,7 +363,7 @@ export function InfoSection({ work, title, onChanged }: { work: MediaWorkDetail;
               {t("info.unlink")}
             </Button>
           </div>
-          <InfoCredits providers={info.titleLocal ? [info.provider, "wikidata"] : [info.provider]} />
+          <InfoCredits providers={sourcesOf(info)} />
         </div>
       )}
       <InfoFinder
@@ -518,7 +521,7 @@ export function MediaInfoBulk({ onBack }: { onBack: () => void }) {
               );
             })}
           </ul>
-          <InfoCredits providers={Object.values(found).flatMap((s) => (s.candidate ? [s.candidate.provider] : []))} />
+          <InfoCredits providers={Object.values(found).flatMap((s) => (s.candidate ? sourcesOf(s.candidate) : []))} />
           {chosen.length > 0 && (
             <div className="media-import-bar">
               <span>{t("info.chosen", { count: chosen.length })}</span>

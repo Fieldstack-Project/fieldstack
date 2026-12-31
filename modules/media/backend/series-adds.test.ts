@@ -6,7 +6,7 @@ import type { InfoCandidate } from '../types/info';
 // 시리즈 구성에 여러 작품을 차례로 더하기 (화면 없이)
 
 const cand = (externalId: string, provider: 'tmdb' | 'mal' = 'tmdb'): InfoCandidate => ({
-  provider, kind: 'movie', format: 'movie', externalId, title: `작품 ${externalId}`, titleLocal: null, originalTitle: null, year: null,
+  provider, kind: 'movie', format: 'movie', externalId, title: `작품 ${externalId}`, titleLocal: null, titleLocalFrom: null, originalTitle: null, year: null,
   overview: null, isAnimation: true, poster: null, seasons: null, episodes: null,
 });
 

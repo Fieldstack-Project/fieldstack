@@ -19,8 +19,10 @@ export interface InfoCandidate {
   format: SeriesType | null;
   externalId: string;
   title: string;
-  /** Wikidata 에서 보탠 한국어 제목 (MyAnimeList 후보) */
+  /** 다른 곳(TMDB·Wikidata)에서 보탠 한국어 제목 (MyAnimeList 후보) */
   titleLocal: string | null;
+  /** 보탠 곳 — 출처 표시에 씀 */
+  titleLocalFrom: InfoProviderId | null;
   originalTitle: string | null;
   year: number | null;
   overview: string | null;
@@ -99,6 +101,7 @@ export interface WorkInfo {
   url: string;
   title: string | null;
   titleLocal: string | null;
+  titleLocalFrom: InfoProviderId | null;
   originalTitle: string | null;
   overview: string | null;
   /** 'YYYY-MM-DD' · 'YYYY-MM' · 'YYYY' */

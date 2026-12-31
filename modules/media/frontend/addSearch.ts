@@ -165,23 +165,28 @@ export function prefillOf(c: Pick<InfoCandidate, "kind" | "format" | "title" | "
   return out;
 }
 
-/** 전체 화수 칸. source: 미리 채운 곳의 이름 — 사용자가 고치면 사라진다 */
-export interface TotalField {
+/** 창이 열린 뒤에 채울 수 있는 칸(전체 화수·한국어 제목). source: 미리 채운 곳의 이름 — 사용자가 고치면 사라진다 */
+export interface FilledField {
   text: string;
   source: string | null;
   /** 사용자가 손댄 칸은 늦게 온 값으로 채우지 않는다 */
   touched: boolean;
 }
 
-export const EMPTY_TOTAL: TotalField = { text: "", source: null, touched: false };
+export const EMPTY_FIELD: FilledField = { text: "", source: null, touched: false };
 
-export const editTotal = (text: string): TotalField => ({ text, source: null, touched: true });
+export const editField = (text: string): FilledField => ({ text, source: null, touched: true });
 
-export function fillTotal(field: TotalField, episodes: number, source: string, type: EntryType): TotalField {
+export function fillTotal(field: FilledField, episodes: number, source: string, type: EntryType): FilledField {
   return field.touched || type === "movie" ? field : { text: String(episodes), source, touched: false };
 }
 
+/** 늦게 찾은 한국어 제목 — 비어 있고 손대지 않은 칸에만 */
+export function fillTitle(field: FilledField, title: string, source: string): FilledField {
+  return field.touched || field.text !== "" ? field : { text: title, source, touched: false };
+}
+
 /** 첫 항목을 극장판으로 바꾸면 미리 채운 화수는 뺀다 (사용자가 적은 값은 그대로) */
-export function totalForType(field: TotalField, type: EntryType): TotalField {
-  return type === "movie" && field.source !== null ? EMPTY_TOTAL : field;
+export function totalForType(field: FilledField, type: EntryType): FilledField {
+  return type === "movie" && field.source !== null ? EMPTY_FIELD : field;
 }

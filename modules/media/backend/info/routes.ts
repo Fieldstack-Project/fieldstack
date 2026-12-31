@@ -51,6 +51,12 @@ export function createInfoRouter(info: InfoService): Router {
     if (!body) return;
     res.json({ success: true, data: { episodes: await info.finalEpisodes(body) } });
   }));
+  // 고른 MyAnimeList 후보의 한국어 제목
+  router.post('/info/korean-title', handle('작품 찾기', async (req, res) => {
+    const body = parseBody(linkSchema, req, res);
+    if (!body) return;
+    res.json({ success: true, data: await info.koreanTitleOf(body) });
+  }));
   router.post('/info/suggest', handle('정보 찾기', async (req, res) => {
     const body = parseBody(suggestSchema, req, res);
     if (!body) return;

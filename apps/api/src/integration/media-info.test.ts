@@ -286,7 +286,10 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     seaTitle.watch = { ...oldWatch, flatrate: [902] };
     fake.requests.length = 0;
     expect(await at(40).maintain()).toEqual({ refreshed: 1, watched: 1, expired: 0 });
-    expect(fake.requests.filter((r) => r.startsWith('api.themoviedb.org'))).toEqual([expect.stringContaining('/movie/2001/watch/providers')]);
+    expect(fake.requests.filter((r) => r.startsWith('api.themoviedb.org'))).toEqual([
+      expect.stringContaining('/search/tv ニセ星の歌 第1期'), // MAL 작품을 다시 받으며 한국어 제목을 찾음
+      expect.stringContaining('/movie/2001/watch/providers'),
+    ]);
     const month = (await work(sea.id)).info!;
     expect(places(seaInfo)).toBe(' / Fake Play,Fake Store / Fake Store');
     expect(places(month)).toBe('Fakeving / Fake Play,Fake Store / Fake Store');

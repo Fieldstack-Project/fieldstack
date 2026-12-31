@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AddSearch, EMPTY_TOTAL, MINE_WAIT_MS, OUTSIDE_WAIT_MS, editTotal, fillTotal, prefillOf, totalForType, worthSearching, type AddSearchState } from '../frontend/addSearch';
+import { AddSearch, EMPTY_FIELD, MINE_WAIT_MS, OUTSIDE_WAIT_MS, editField, fillTitle, fillTotal, prefillOf, totalForType, worthSearching, type AddSearchState } from '../frontend/addSearch';
 import type { MediaWorkSummary } from '../types/index';
 import type { AddSearchResult } from '../types/info';
 
@@ -150,19 +150,28 @@ describe('고른 후보로 채우기', () => {
   });
 });
 
+describe('늦게 찾은 한국어 제목', () => {
+  it('비어 있고 손대지 않은 칸에만 채우고, 고치면 출처 표시가 사라짐', () => {
+    expect(fillTitle(EMPTY_FIELD, '노을 합주부', 'TMDB')).toMatchObject({ text: '노을 합주부', source: 'TMDB' });
+    expect(fillTitle(editField('내 제목'), '노을 합주부', 'TMDB').text).toBe('내 제목');
+    expect(fillTitle(editField(''), '노을 합주부', 'TMDB').text).toBe('');
+    expect(fillTitle({ ...EMPTY_FIELD, text: '미리 채운 제목' }, '노을 합주부', 'TMDB').text).toBe('미리 채운 제목');
+  });
+});
+
 describe('전체 화수 미리 채우기', () => {
   it('채우면 어디서 왔는지 보이고, 고치거나 지우면 표시가 사라짐', () => {
-    const filled = fillTotal(EMPTY_TOTAL, 12, 'TMDB', 'season');
+    const filled = fillTotal(EMPTY_FIELD, 12, 'TMDB', 'season');
     expect(filled).toMatchObject({ text: '12', source: 'TMDB' });
-    expect([editTotal('13'), editTotal('')].map((f) => [f.text, f.source])).toEqual([['13', null], ['', null]]);
+    expect([editField('13'), editField('')].map((f) => [f.text, f.source])).toEqual([['13', null], ['', null]]);
   });
   it('값이 늦게 와도 사용자가 손댄 칸은 그대로 (지운 것도)', () => {
-    expect(fillTotal(editTotal('5'), 12, 'TMDB', 'season').text).toBe('5');
-    expect(fillTotal(editTotal(''), 12, 'TMDB', 'season').text).toBe('');
+    expect(fillTotal(editField('5'), 12, 'TMDB', 'season').text).toBe('5');
+    expect(fillTotal(editField(''), 12, 'TMDB', 'season').text).toBe('');
   });
   it('극장판은 채우지 않고, 극장판으로 바꾸면 채운 것만 뺌', () => {
-    expect(fillTotal(EMPTY_TOTAL, 12, 'TMDB', 'movie')).toEqual(EMPTY_TOTAL);
-    const filled = fillTotal(EMPTY_TOTAL, 12, 'TMDB', 'season');
-    expect([totalForType(filled, 'movie').text, totalForType(filled, 'ova').text, totalForType(editTotal('3'), 'movie').text]).toEqual(['', '12', '3']);
+    expect(fillTotal(EMPTY_FIELD, 12, 'TMDB', 'movie')).toEqual(EMPTY_FIELD);
+    const filled = fillTotal(EMPTY_FIELD, 12, 'TMDB', 'season');
+    expect([totalForType(filled, 'movie').text, totalForType(filled, 'ova').text, totalForType(editField('3'), 'movie').text]).toEqual(['', '12', '3']);
   });
 });

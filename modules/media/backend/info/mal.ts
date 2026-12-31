@@ -8,7 +8,7 @@ import type { FoundItem } from './series.js';
 // 약관(https://myanimelist.net/static/apiagreement.html)에서 지키는 것:
 //   - 비상업용, 설치한 사람이 자기 클라이언트 ID를 씀(남과 나누지 않음)
 //   - 사용자가 쓴 글은 서버에 두지 않음(3(c)) → 줄거리(synopsis)는 받지 않는다 (MAL 사용자가 쓴 글)
-//   - 받은 내용을 고치거나 번역하지 않음(3(a)(xii)) → 받은 그대로, 한국어 제목은 Wikidata 것을 따로 보여 줌
+//   - 받은 내용을 고치거나 번역하지 않음(3(a)(xii)) → 받은 그대로, 한국어 제목은 TMDB·Wikidata 것을 따로 보여 줌 (korean-title.ts)
 //   - MAL 에서 지워지거나 바뀌면 따라감(3(e)) → 30일마다 다시 받고, 없어졌으면 바로 지움
 //   - 출처로 이름만 적음, 로고는 쓰지 않음(17)
 // 한국어 제목으로는 찾지 못한다 — 부르는 쪽이 원제(일본어)나 MAL 번호로 찾는다.
@@ -70,6 +70,7 @@ export const mal: InfoProvider = {
         externalId: String(id),
         title,
         titleLocal: null,
+        titleLocalFrom: null,
         originalTitle: text(record(r['alternative_titles'])['ja'], 300),
         year: yearOf(date(r['start_date'])),
         overview: null,
@@ -88,7 +89,6 @@ export const mal: InfoProvider = {
     return {
       title,
       format: formatOf(r),
-      titleLocal: null,
       originalTitle: text(record(r['alternative_titles'])['ja'], 300),
       overview: null,
       releaseDate: date(r['start_date']),

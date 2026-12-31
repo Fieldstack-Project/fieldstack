@@ -23,8 +23,6 @@ export interface InfoDetails {
   title: string;
   /** 작품 종류를 자세히 알려 주는 공급자만 */
   format?: InfoCandidate['format'];
-  /** 다른 곳(Wikidata)에서 보탠 한국어 제목 */
-  titleLocal: string | null;
   originalTitle: string | null;
   overview: string | null;
   releaseDate: string | null;

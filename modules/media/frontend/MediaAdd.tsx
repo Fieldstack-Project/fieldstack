@@ -6,8 +6,8 @@ import { AddSearch, prefillOf, type AddSearchState, type WorkPrefill } from "./a
 import { KIND_LABEL, mainTitle, mediaApi, originalLine, type MediaCategory, type MediaWorkDetail, type MediaWorkSummary } from "./api";
 import { t } from "./i18n";
 import { infoApi, infoErrorText } from "./infoApi";
-import { CandidateBody, InfoCredits, PROVIDER_NAME, useInfoLang, useInfoStates } from "./MediaInfo";
-import { WorkFormModal, WorkPoster, type FilledTotal } from "./MediaParts";
+import { CandidateBody, InfoCredits, PROVIDER_NAME, sourcesOf, useInfoLang, useInfoStates } from "./MediaInfo";
+import { WorkFormModal, WorkPoster, type FilledTotal, type FoundTitle } from "./MediaParts";
 
 import { INFO_PROVIDERS, type AddCandidate } from "../types/info";
 
@@ -30,7 +30,7 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<AddSearchState | null>(null);
   /** 편집 창: 고른 후보, 또는 직접 입력(candidate 없음) */
-  const [form, setForm] = useState<{ candidate: AddCandidate | null; prefill: WorkPrefill | null; total?: FilledTotal } | null>(null);
+  const [form, setForm] = useState<{ candidate: AddCandidate | null; prefill: WorkPrefill | null; total?: FilledTotal; title?: FoundTitle } | null>(null);
 
   // 창 하나에 하나 — 언어를 바꾸려면 이 창을 닫아야 하므로 처음 언어를 그대로 쓴다
   const searchRef = useRef<AddSearch | null>(null);
@@ -56,6 +56,17 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
   const pick = (candidate: AddCandidate) => {
     const prefill = prefillOf(candidate);
     setForm({ candidate, prefill });
+    // MyAnimeList 에는 한국어 제목이 없다. 찾을 때 함께 받지 못했으면 이제 찾아 빈 칸에 채운다
+    if (candidate.provider === "mal" && prefill.titleKo === "" && lang === "ko") {
+      infoApi
+        .koreanTitle(candidate, lang)
+        .then(({ titleLocal, titleLocalFrom }) => {
+          if (titleLocal === null || titleLocalFrom === null) return;
+          const title = { title: titleLocal, source: PROVIDER_NAME[titleLocalFrom] };
+          setForm((f) => (f?.prefill === prefill ? { ...f, candidate: { ...candidate, titleLocal, titleLocalFrom }, title } : f));
+        })
+        .catch(() => undefined);
+    }
     if (prefill.firstType === "movie") return;
     // 창은 바로 열고, 끝난 작품이면 화수를 뒤이어 채운다. 못 받으면 빈칸 그대로 (연결할 때 다시 알려 준다)
     infoApi
@@ -76,6 +87,7 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
         categories={categories}
         prefill={form.prefill}
         total={form.total}
+        foundTitle={form.title}
         intro={
           candidate && (
             <div className="media-add-picked">
@@ -83,7 +95,7 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
                 <CandidateBody c={candidate} />
               </div>
               <p className="media-hint">{t("add.pickedHelp")}</p>
-              <InfoCredits providers={[candidate.provider]} />
+              <InfoCredits providers={sourcesOf(candidate)} />
             </div>
           )
         }
@@ -196,7 +208,7 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
             </ul>
           </section>
         )}
-        <InfoCredits providers={[...(outside?.candidates ?? []).map((c) => c.provider), ...shownMine.flatMap((w) => (w.infoBrief ? [w.infoBrief.provider] : []))]} />
+        <InfoCredits providers={[...(outside?.candidates ?? []).flatMap(sourcesOf), ...shownMine.flatMap((w) => (w.infoBrief ? [w.infoBrief.provider] : []))]} />
       </div>
     </Modal>
   );

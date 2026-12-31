@@ -20,14 +20,15 @@ import type { BookOriginCandidate } from '../../types/index.js';
 import { MediaError } from '../errors.js';
 import { detectImageType, type FileStore } from '../file-store.js';
 import { normalizeSearch } from '../search.js';
+import { hasHangul, koreanFromTmdb, koreanFromWikidata, type LabeledItem, type MalWork } from './korean-title.js';
 import { mal } from './mal.js';
-import { download, type InfoDetails, type InfoProvider, type IntegrationDef } from './provider.js';
+import { download, yearOf, type InfoDetails, type InfoProvider, type IntegrationDef } from './provider.js';
 import { infoRow, toInfo, type InfoRow } from './rows.js';
 import { keyOfTarget } from './series-records.js';
 import { dropSeries, purgeSeries, SeriesService } from './series.js';
 import { serviceLogoUrl, tmdb, watchIn } from './tmdb.js';
 import { missesRegion, packWatch, saveWatchRegions, servicesOf, WATCH_REFRESH_DAYS, WatchLogos, watchRegions, type FoundWatch } from './watch.js';
-import { findItems, itemsOf, koreanTitleOfMal, originsOf, wikidata, type WikidataHit } from './wikidata.js';
+import { findItems, itemsOf, namesOfMal, originsOf, wikidata, type WikidataHit } from './wikidata.js';
 
 // ── 작품 정보 찾기·연결 ──────────────────────────────────────────────────
 //
@@ -86,7 +87,15 @@ export interface InfoTarget {
   lang: InfoLang;
 }
 
-const hasHangul = (s: string): boolean => /[가-힣]/.test(s);
+/** 보탠 한국어 제목과 그 출처 */
+export interface LocalTitle {
+  titleLocal: string | null;
+  titleLocalFrom: 'tmdb' | 'wikidata' | null;
+}
+const localTitle = (tmdbTitle: string | null, wikidataTitle: string | null): LocalTitle =>
+  tmdbTitle !== null
+    ? { titleLocal: tmdbTitle, titleLocalFrom: 'tmdb' }
+    : { titleLocal: wikidataTitle, titleLocalFrom: wikidataTitle !== null ? 'wikidata' : null };
 
 export class InfoService {
   private readonly thumbs = new Map<string, Buffer>();
@@ -132,7 +141,7 @@ export class InfoService {
 
   /**
    * 켜진 공급자 모두에서 후보를 찾는다. 하나가 실패해도 나머지는 보여 준다(problems).
-   * MyAnimeList 는 한국어를 모르므로, 한국어 검색어면 다른 공급자가 준 원제와 Wikidata 의 MAL 번호로 찾는다.
+   * MyAnimeList 는 한국어를 모르므로, 한국어 검색어면 다른 공급자가 준 원제와 Wikidata 의 MAL 번호로 찾고, 한국어 제목은 따로 보탠다(addKorean).
    */
   async search(query: string, kinds: InfoKind[], lang: InfoLang): Promise<InfoSearchResult> {
     const { candidates, problems } = await this.find(query, kinds, lang, true);
@@ -171,6 +180,15 @@ export class InfoService {
     return d.finalEpisodes ?? null;
   }
 
+  /**
+   * 작품 더하기에서 고른 MyAnimeList 후보의 한국어 제목 — 찾을 때 함께 받은 것에 없었던 것만 묻는다.
+   * 적는 동안 후보마다 찾으면 느리고 Wikidata 가 요청을 막아서, 고른 뒤에 찾는다. 저장하지 않는다(finalEpisodes 와 같음).
+   */
+  async koreanTitleOf(target: InfoTarget): Promise<LocalTitle> {
+    if (target.provider !== 'mal') return localTitle(null, null);
+    return this.koreanTitle(target, await this.call('mal', (key) => mal.details(key, target.kind, target.externalId, target.lang)));
+  }
+
   /** 검색어가 내 작품의 별칭과 같은지 (제목으로도 쓰는 이름이면 아님) */
   private async isOwnAlias(userId: string, query: string): Promise<boolean> {
     const q = normalizeSearch(query);
@@ -179,7 +197,7 @@ export class InfoService {
     return !isTitle && rows.some((r) => (JSON.parse(String(r['aliases'] ?? '[]')) as string[]).some((x) => normalizeSearch(x) === q));
   }
 
-  /** details: 앞쪽 TMDB 시리즈의 화수까지 (후보마다 요청 하나) */
+  /** details: 앞쪽 TMDB 시리즈의 화수(후보마다 요청 하나)와, 남은 MyAnimeList 후보의 한국어 제목(요청 둘)까지 — 적는 동안에는 하지 않는다 */
   private async find(query: string, kinds: InfoKind[], lang: InfoLang, details: boolean): Promise<InfoSearchResult & { hits: WikidataHit[] }> {
     const states = await this.states();
     const problems: InfoProblem[] = [];
@@ -198,7 +216,9 @@ export class InfoService {
       attempt('wikidata', () => this.call('wikidata', () => findItems(query, kinds, lang))),
     ]);
     const native = hasHangul(query) ? [...fromWikidata, ...fromTmdb.filter((c) => c.isAnimation)].find((c) => c.originalTitle && !hasHangul(c.originalTitle))?.originalTitle : query;
-    const fromMal = await attempt('mal', () => this.searchMal(native ?? null, fromWikidata, kinds, lang));
+    const plainMal = await attempt('mal', () => this.searchMal(native ?? null, fromWikidata, kinds, lang));
+    const askWikidata = details && lang === 'ko' && states.wikidata === 'ready' && !problems.some((p) => p.provider === 'wikidata');
+    const fromMal = await this.addKorean(plainMal, fromTmdb, fromWikidata, askWikidata);
 
     // 같은 작품이 TMDB·MAL 후보에 있으면 Wikidata 쪽은 뺀다
     const seen = new Set([...fromTmdb, ...fromMal].map((c) => `${c.provider}:${c.externalId}`));
@@ -236,16 +256,39 @@ export class InfoService {
         try {
           const d = await this.call('mal', (key) => mal.details(key, kind, id, lang));
           const { releaseDate, genres: _genres, finalEpisodes: _final, ...rest } = d;
-          return [{ ...rest, format: rest.format ?? null, provider: 'mal', kind, externalId: id, year: releaseDate ? Number(releaseDate.slice(0, 4)) : null, isAnimation: true }];
+          return [{ ...rest, titleLocal: null, titleLocalFrom: null, format: rest.format ?? null, provider: 'mal', kind, externalId: id, year: releaseDate ? Number(releaseDate.slice(0, 4)) : null, isAnimation: true }];
         } catch {
           return []; // Wikidata 의 번호가 낡았을 수 있음
         }
       }),
     );
-    // Wikidata 가 아는 작품이 먼저 (한국어 제목으로 찾은 것), 한국어 제목을 보탠다
-    const korean = new Map(hits.flatMap((h) => h.malIds.map((id) => [id, hasHangul(h.title) ? h.title : null] as const)));
-    const all = [...extra.flat(), ...found].map((c) => ({ ...c, titleLocal: korean.get(c.externalId) ?? null }));
-    return [...all.filter((c) => korean.has(c.externalId)), ...all.filter((c) => !korean.has(c.externalId))].slice(0, MAX_PER_PROVIDER);
+    // Wikidata 가 아는 작품이 먼저 (한국어 제목으로 찾은 것)
+    const hit = new Set(hits.flatMap((h) => h.malIds));
+    const all = [...extra.flat(), ...found];
+    return [...all.filter((c) => hit.has(c.externalId)), ...all.filter((c) => !hit.has(c.externalId))].slice(0, MAX_PER_PROVIDER);
+  }
+
+  /**
+   * MyAnimeList 후보에 한국어 제목을 보탠다: 함께 찾은 TMDB 후보 → 함께 찾은 Wikidata 항목 → 남은 것만 번호로 Wikidata 에 한꺼번에(요청 둘).
+   * 못 찾거나 Wikidata 가 답하지 않으면 받은 제목 그대로 둔다.
+   */
+  private async addKorean(list: InfoCandidate[], fromTmdb: InfoCandidate[], hits: WikidataHit[], askWikidata: boolean): Promise<InfoCandidate[]> {
+    const named = hits.map((h): LabeledItem => ({ ko: h.title, ja: h.originalTitle, malIds: h.malIds }));
+    const fill = (c: InfoCandidate, items: LabeledItem[]): InfoCandidate => {
+      const work = malWork(c);
+      // 영화는 Wikidata 항목 하나에 두 번호가 함께 있으면 같은 작품
+      const pair = hits.find((h) => h.kind === 'movie' && h.malIds.length === 1 && h.malIds[0] === c.externalId);
+      const twin = pair && fromTmdb.find((x) => x.kind === 'movie' && x.externalId === pair.tmdbId && hasHangul(x.title));
+      return { ...c, ...localTitle(twin?.title ?? koreanFromTmdb(work, fromTmdb), koreanFromWikidata(work, items)) };
+    };
+    const first = list.map((c) => fill(c, named));
+    const missing = first.filter((c) => c.titleLocal === null).map((c) => c.externalId);
+    if (!askWikidata || missing.length === 0) return first;
+    const more = await this.call('wikidata', () => namesOfMal(missing)).catch((err: unknown) => {
+      if (!isExpected(err)) throw err;
+      return [];
+    });
+    return first.map((c) => (c.titleLocal === null ? fill(c, more) : c));
   }
 
   /** 후보의 작은 포스터 (메모리에만 잠깐 둠) */
@@ -352,11 +395,27 @@ export class InfoService {
     if (typeof ref === 'string' && this.files?.isManagedRef(ref)) await this.files.remove(ref).catch(() => undefined);
   }
 
-  private async fetchDetails(target: InfoTarget): Promise<InfoDetails> {
+  private async fetchDetails(target: InfoTarget): Promise<InfoDetails & LocalTitle> {
     const d = await this.call(target.provider, (key) => PROVIDERS[target.provider].details(key, target.kind, target.externalId, target.lang));
-    if (target.provider !== 'mal' || (await this.states()).wikidata !== 'ready') return d;
-    // MyAnimeList 에는 한국어 제목이 없어 Wikidata 것을 따로 보탠다 (없어도 됨)
-    return { ...d, titleLocal: await this.call('wikidata', () => koreanTitleOfMal(target.externalId)).catch(() => null) };
+    return { ...d, ...(target.provider === 'mal' ? await this.koreanTitle(target, d) : localTitle(null, null)) };
+  }
+
+  /** 연결할 MyAnimeList 작품의 한국어 제목: TMDB(원제로 찾음) → Wikidata(번호로 찾음). 없어도 되므로 답하지 않으면 다음으로 넘어간다 */
+  private async koreanTitle(target: InfoTarget, d: InfoDetails): Promise<LocalTitle> {
+    const states = await this.states();
+    const work: MalWork = { malId: target.externalId, kind: target.kind, originalTitle: d.originalTitle, year: yearOf(d.releaseDate) };
+    const skip = (err: unknown): null => {
+      if (!isExpected(err)) throw err;
+      return null;
+    };
+    const { originalTitle } = work;
+    if (states.tmdb === 'ready' && originalTitle !== null) {
+      const found = await this.call('tmdb', (key) => tmdb.search(key, originalTitle, target.kind, 'ko')).catch(skip);
+      const title = found && koreanFromTmdb(work, found);
+      if (title) return localTitle(title, null);
+    }
+    const items = states.wikidata === 'ready' ? await this.call('wikidata', () => namesOfMal([target.externalId])).catch(skip) : null;
+    return localTitle(null, items && koreanFromWikidata(work, items));
   }
 
   /** 포스터를 받아 저장소에 넣고 ref 를 준다 */
@@ -402,11 +461,11 @@ export class InfoService {
         if (work.length === 0 || (again && !(old && sameTarget(targetOf(old), target)))) return false;
         if (old) await tx.query('DELETE FROM media_work_info WHERE id = $1', [String(old['id'])]);
         await tx.query(
-          `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, title_local, original_title, overview,
+          `INSERT INTO media_work_info (id, user_id, work_id, provider, external_kind, external_id, lang, title, title_local, title_local_from, original_title, overview,
              release_date, seasons, episodes, genres, poster_ref, watch, watch_fetched_at, fetched_at, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $19)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20)`,
           [
-            randomUUID(), userId, workId, target.provider, target.kind, target.externalId, target.lang, d.title, d.titleLocal, d.originalTitle, d.overview,
+            randomUUID(), userId, workId, target.provider, target.kind, target.externalId, target.lang, d.title, d.titleLocal, d.titleLocalFrom, d.originalTitle, d.overview,
             d.releaseDate, d.seasons, d.episodes, JSON.stringify(d.genres), posterRef, watch && packWatch(watch), watch && at, at,
           ],
         );
@@ -462,6 +521,10 @@ export class InfoService {
         expired += old.length;
       }
     }
+    // 다른 공급자에 연결한 작품에 보탠 TMDB 제목도 TMDB 의 기한을 지킨다 (그 공급자를 오래 다시 받지 못한 때)
+    await this.db.query("UPDATE media_work_info SET title_local = NULL, title_local_from = NULL WHERE title_local_from = 'tmdb' AND fetched_at < $1", [
+      before(tmdb.keepDays ?? 0),
+    ]);
     const watched = await this.refreshWatch();
     await this.logos.maintain();
     await this.series.maintain();
@@ -515,7 +578,7 @@ export class InfoService {
 
   private async clear(row: InfoRow): Promise<void> {
     await this.db.query(
-      `UPDATE media_work_info SET title = NULL, title_local = NULL, original_title = NULL, overview = NULL, release_date = NULL, seasons = NULL,
+      `UPDATE media_work_info SET title = NULL, title_local = NULL, title_local_from = NULL, original_title = NULL, overview = NULL, release_date = NULL, seasons = NULL,
          episodes = NULL, genres = '[]', poster_ref = NULL, watch = NULL, watch_fetched_at = NULL WHERE id = $1`,
       [String(row['id'])],
     );
@@ -539,10 +602,12 @@ function targetOf(row: InfoRow): InfoTarget {
   };
 }
 
+const malWork = (c: InfoCandidate): MalWork => ({ malId: c.externalId, kind: c.kind, originalTitle: c.originalTitle, year: c.year });
+
 const sameTarget = (a: InfoTarget, b: InfoTarget): boolean => a.provider === b.provider && a.kind === b.kind && a.externalId === b.externalId;
 
 /** Wikidata 후보에만 있는 칸을 뺀 모양 */
 function plain(c: InfoCandidate): InfoCandidate {
-  const { provider, kind, format, externalId, title, titleLocal, originalTitle, year, overview, isAnimation, poster, seasons, episodes } = c;
-  return { provider, kind, format, externalId, title, titleLocal, originalTitle, year, overview, isAnimation, poster, seasons, episodes };
+  const { provider, kind, format, externalId, title, titleLocal, titleLocalFrom, originalTitle, year, overview, isAnimation, poster, seasons, episodes } = c;
+  return { provider, kind, format, externalId, title, titleLocal, titleLocalFrom, originalTitle, year, overview, isAnimation, poster, seasons, episodes };
 }

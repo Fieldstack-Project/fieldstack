@@ -35,6 +35,9 @@ export const infoApi = {
   /** 고른 후보의 전체 화수 — 방영이 끝난 것만, 아니면 null */
   finalEpisodes: async (c: InfoPick, lang: InfoLang): Promise<number | null> =>
     (await send<{ episodes: number | null }>("POST", "/info/final-episodes", { provider: c.provider, kind: c.kind, externalId: c.externalId, lang })).episodes,
+  /** 고른 MyAnimeList 후보의 한국어 제목 (TMDB → Wikidata), 없으면 null */
+  koreanTitle: (c: InfoPick, lang: InfoLang) =>
+    send<Pick<InfoCandidate, "titleLocal" | "titleLocalFrom">>("POST", "/info/korean-title", { provider: c.provider, kind: c.kind, externalId: c.externalId, lang }),
   suggest: (workIds: string[], lang: InfoLang) => send<InfoSuggestion[]>("POST", "/info/suggest", { workIds, lang }),
   link: (workId: string, c: InfoPick, lang: InfoLang) =>
     send<WorkInfo>("PUT", `/works/${workId}/info`, { provider: c.provider, kind: c.kind, externalId: c.externalId, lang }),

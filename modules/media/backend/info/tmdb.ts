@@ -42,7 +42,7 @@ export const tmdb: InfoProvider = {
     id: 'tmdb',
     name: 'TMDB 작품 정보',
     description:
-      '미디어 기록의 포스터·한국어 제목·기본 정보와 볼 수 있는 곳(자료 제공 JustWatch). TMDB 계정의 무료 API 키(또는 읽기 액세스 토큰)를 넣으면 켜집니다. 비상업용만 무료이고, "정보 찾기"를 누를 때 작품 제목이, 작품을 추가할 때 검색어가 TMDB로 전송됩니다.',
+      '미디어 기록의 포스터·한국어 제목·기본 정보와 볼 수 있는 곳(자료 제공 JustWatch). TMDB 계정의 무료 API 키(또는 읽기 액세스 토큰)를 넣으면 켜집니다. 비상업용만 무료이고, "정보 찾기"를 누를 때 작품 제목이, 작품을 추가할 때 검색어가, MyAnimeList 작품을 연결하거나 다시 받을 때 한국어 제목을 찾으려고 그 원제가 TMDB로 전송됩니다.',
     usedBy: '미디어 기록 — 정보 찾기, 받은 정보 갱신(5개월마다)',
     homepage: 'https://www.themoviedb.org/settings/api',
     keyMode: 'required',
@@ -65,6 +65,7 @@ export const tmdb: InfoProvider = {
         externalId: String(id),
         title,
         titleLocal: null,
+        titleLocalFrom: null,
         originalTitle,
         year: yearOf(releaseDate),
         overview: text(r['overview'], 300),
@@ -82,7 +83,6 @@ export const tmdb: InfoProvider = {
     if (!title) throw badAnswer(NAME);
     return {
       title,
-      titleLocal: null,
       originalTitle,
       overview: text(r['overview'], 5000),
       releaseDate,

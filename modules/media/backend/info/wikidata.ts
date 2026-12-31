@@ -1,5 +1,6 @@
 import type { InfoCandidate, InfoKind, InfoLang, InfoProviderId } from '../../types/info.js';
 import type { BookOriginCandidate, BookType } from '../../types/index.js';
+import type { LabeledItem } from './korean-title.js';
 import { badAnswer, record, records, requestJson, text, yearOf, type InfoDetails, type InfoProvider, type Json } from './provider.js';
 import type { FoundItem } from './series.js';
 
@@ -61,7 +62,6 @@ function parse(entity: Json, lang: InfoLang): { kind: InfoKind; format: 'movie' 
     details: title
       ? {
           title,
-          titleLocal: null,
           originalTitle: label(entity, 'ja'),
           overview: null,
           releaseDate: releaseDate(entity),
@@ -97,6 +97,7 @@ export async function findItems(query: string, kinds: InfoKind[], lang: InfoLang
       externalId: String(e['id']),
       title,
       titleLocal: null,
+      titleLocalFrom: null,
       originalTitle,
       year: yearOf(p.details.releaseDate),
       overview: null,
@@ -118,10 +119,10 @@ async function itemsWith(statements: string[], limit: number, and: string[] = []
   return entities(records(record(body['query'])['search']).map((x) => String(x['title'])).filter((id) => ITEM.test(id)));
 }
 
-/** MyAnimeList 번호로 한국어 제목 찾기 */
-export async function koreanTitleOfMal(malId: string): Promise<string | null> {
-  const [entity] = await itemsWith([`P4086=${malId}`], 1);
-  return entity ? label(entity, 'ko') : null;
+/** MyAnimeList 번호를 가진 항목들의 이름 — 번호가 몇 개든 요청 둘 (한국어 제목을 고르는 것은 korean-title.ts) */
+export async function namesOfMal(malIds: string[]): Promise<LabeledItem[]> {
+  const items = await itemsWith(malIds.map((id) => `P4086=${id}`), 50);
+  return items.map((e) => ({ ko: label(e, 'ko'), ja: label(e, 'ja'), malIds: ids(e, 'P4086') }));
 }
 
 /** 연결한 작품의 Wikidata 항목 (시리즈와 시즌이 나뉘어 있으면 여럿) */
