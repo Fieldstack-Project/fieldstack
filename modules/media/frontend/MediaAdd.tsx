@@ -60,10 +60,10 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
     if (candidate.provider === "mal" && prefill.titleKo === "" && lang === "ko") {
       infoApi
         .koreanTitle(candidate, lang)
-        .then(({ titleLocal, titleLocalFrom }) => {
-          if (titleLocal === null || titleLocalFrom === null) return;
-          const title = { title: titleLocal, source: PROVIDER_NAME[titleLocalFrom] };
-          setForm((f) => (f?.prefill === prefill ? { ...f, candidate: { ...candidate, titleLocal, titleLocalFrom }, title } : f));
+        .then(({ titleLocal }) => {
+          if (titleLocal === null) return;
+          const title = { title: titleLocal, source: PROVIDER_NAME.wikidata };
+          setForm((f) => (f?.prefill === prefill ? { ...f, candidate: { ...candidate, titleLocal }, title } : f));
         })
         .catch(() => undefined);
     }
@@ -141,7 +141,7 @@ export function MediaAdd({ categories, onClose, onSaved }: MediaAddProps) {
             {t("add.manual")}
           </Button>
         </form>
-        {stateError ? <Alert variant="error">{stateError}</Alert> : states && <p className="media-hint">{outsideOn ? t("add.privacy", { names: ready.map((p) => PROVIDER_NAME[p]).join(", ") }) : t("add.off")}</p>}
+        {stateError ? <Alert variant="error">{stateError}</Alert> : states && <p className="media-hint">{outsideOn ? t("add.privacy", { names: ready.map((p) => PROVIDER_NAME[p]).join(", ") }) : t("add.off")}{states.malKorean && <> {t("info.malKorean")}</>}</p>}
 
         {shownMine.length > 0 && (
           <section aria-labelledby="media-add-mine">

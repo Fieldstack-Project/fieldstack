@@ -91,7 +91,7 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     const star = await create({ titleKo: '가짜 별의 노래', memo: '내가 적은 메모' });
 
     // ── 키가 없으면 그 공급자는 꺼진 채로, 요청도 보내지 않음. Wikidata 만으로도 찾음 ──
-    expect((await call('GET', '/info/status')).data).toEqual({ tmdb: 'no_key', mal: 'no_key', wikidata: 'ready' });
+    expect((await call('GET', '/info/status')).data).toEqual({ tmdb: 'no_key', mal: 'no_key', wikidata: 'ready', malKorean: false });
     const free = (await search('가짜 별의 노래')).data;
     expect(free.problems).toEqual([]);
     expect(free.candidates.map((c) => [c.provider, c.externalId, c.title, c.originalTitle, c.year, c.episodes])).toEqual([
@@ -267,7 +267,7 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     await integrations.update('tmdb', { paused: true });
     await integrations.update('mal', { paused: true });
     await integrations.update('wikidata', { paused: true });
-    expect((await call('GET', '/info/status')).data).toEqual({ tmdb: 'blocked', mal: 'blocked', wikidata: 'blocked' });
+    expect((await call('GET', '/info/status')).data).toEqual({ tmdb: 'blocked', mal: 'blocked', wikidata: 'blocked', malKorean: false });
     const before = fake.requests.length;
     expect((await search('가짜')).data).toEqual({ candidates: [], problems: [] });
     expect((await call('POST', '/info/suggest', { workIds: [none.id] })).status).toBe(503);
@@ -286,10 +286,7 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     seaTitle.watch = { ...oldWatch, flatrate: [902] };
     fake.requests.length = 0;
     expect(await at(40).maintain()).toEqual({ refreshed: 1, watched: 1, expired: 0 });
-    expect(fake.requests.filter((r) => r.startsWith('api.themoviedb.org'))).toEqual([
-      expect.stringContaining('/search/tv ニセ星の歌 第1期'), // MAL 작품을 다시 받으며 한국어 제목을 찾음
-      expect.stringContaining('/movie/2001/watch/providers'),
-    ]);
+    expect(fake.requests.filter((r) => r.startsWith('api.themoviedb.org'))).toEqual([expect.stringContaining('/movie/2001/watch/providers')]);
     const month = (await work(sea.id)).info!;
     expect(places(seaInfo)).toBe(' / Fake Play,Fake Store / Fake Store');
     expect(places(month)).toBe('Fakeving / Fake Play,Fake Store / Fake Store');

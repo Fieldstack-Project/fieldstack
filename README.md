@@ -516,7 +516,7 @@ and does not write the URL into the settings file.
   reviews you edited in the app are not overwritten. Dates and counts missing from the source stay empty.
 - **Work information** (optional): the server asks TMDB, MyAnimeList or Wikidata only when you press "find" or type in the
   search box for adding a title (aliases you wrote are never sent), and you choose what to link. TMDB and MyAnimeList need your own API key (Admin → Integrations); without keys the module works as a plain log.
-  What you typed is never overwritten. For a MyAnimeList title the Korean title is filled in from TMDB, then from Wikidata, when one is found.
+  What you typed is never overwritten. For a MyAnimeList title the Korean title is looked up on Wikidata by the title's MyAnimeList number (on by default; pause "MyAnimeList 한국어 제목 (Wikidata)" in Admin → Status to stop it).
 
 ### Network access (default: this computer only)
 

@@ -97,7 +97,6 @@ export async function findItems(query: string, kinds: InfoKind[], lang: InfoLang
       externalId: String(e['id']),
       title,
       titleLocal: null,
-      titleLocalFrom: null,
       originalTitle,
       year: yearOf(p.details.releaseDate),
       overview: null,

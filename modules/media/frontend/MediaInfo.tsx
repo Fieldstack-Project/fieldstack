@@ -49,8 +49,8 @@ export function InfoCredits({ providers, justWatch = false }: { providers: InfoP
   );
 }
 
-/** 이 정보에 함께 밝힐 출처 — 한국어 제목을 다른 곳에서 보탰으면 그곳도 */
-export const sourcesOf = (c: { provider: InfoProviderId; titleLocalFrom: InfoProviderId | null }): InfoProviderId[] => [c.provider, ...(c.titleLocalFrom ? [c.titleLocalFrom] : [])];
+/** 이 정보에 함께 밝힐 출처 — 한국어 제목을 보탰으면 Wikidata 도 */
+export const sourcesOf = (c: { provider: InfoProviderId; titleLocal: string | null }): InfoProviderId[] => [c.provider, ...(c.titleLocal !== null ? (["wikidata"] as const) : [])];
 
 /** 공급자마다 쓸 수 있는지, 꺼져 있으면 어떻게 켜는지 */
 function ProviderStates({ states }: { states: InfoStates }) {
@@ -65,7 +65,7 @@ function ProviderStates({ states }: { states: InfoStates }) {
         ))}
       </ul>
       {INFO_PROVIDERS.some((p) => states[p] === "no_key") && <p className="media-hint">{t("info.keyHelp")}</p>}
-      {ready.length > 0 && <p className="media-hint">{t("info.privacy", { names: ready.map((p) => PROVIDER_NAME[p]).join(", ") })}</p>}
+      {ready.length > 0 && <p className="media-hint">{t("info.privacy", { names: ready.map((p) => PROVIDER_NAME[p]).join(", ") })}{states.malKorean && <> {t("info.malKorean")}</>}</p>}
     </div>
   );
 }

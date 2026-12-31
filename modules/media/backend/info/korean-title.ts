@@ -1,10 +1,9 @@
-import type { InfoCandidate, InfoKind } from '../../types/info.js';
 import { normalizeSearch } from '../search.js';
 
 // ── MyAnimeList 작품의 한국어 제목 고르기 (순수 함수) ─────────────────────────
 //
-// MyAnimeList 에는 한국어 제목이 없다. 같은 작품인 TMDB 것이 먼저, 없으면 Wikidata 것 — 확실할 때만 쓰고 아니면 받은 제목 그대로 둔다.
-// 부르는 순서와 요청은 service.ts, Wikidata 읽기는 wikidata.ts.
+// MyAnimeList 에는 한국어 제목이 없어 Wikidata 에서 번호로 찾는다 — 확실할 때만 쓰고 아니면 받은 제목 그대로 둔다.
+// TMDB 는 거치지 않는다 (셋을 함께 켜 쓰는 일이 적음, 오너 2027-01-01). 요청은 service.ts, Wikidata 읽기는 wikidata.ts.
 
 export const hasHangul = (s: string | null): s is string => s !== null && /[가-힣]/.test(s);
 
@@ -13,9 +12,7 @@ const same = (a: string | null, b: string | null): boolean => a !== null && b !=
 /** 한국어 제목을 찾을 MyAnimeList 작품 */
 export interface MalWork {
   malId: string;
-  kind: InfoKind;
   originalTitle: string | null;
-  year: number | null;
 }
 
 /** Wikidata 항목에서 쓰는 것 */
@@ -23,15 +20,6 @@ export interface LabeledItem {
   ko: string | null;
   ja: string | null;
   malIds: string[];
-}
-
-/**
- * 같은 작품인 TMDB 후보의 한국어 제목 — 애니메이션이고 원제와 연도가 똑같은 것이 하나뿐일 때.
- * TMDB 는 시즌을 한 시리즈로 묶으므로, 원제가 다른 2기 등에는 시리즈 이름을 붙이지 않는다.
- */
-export function koreanFromTmdb(work: MalWork, found: InfoCandidate[]): string | null {
-  const match = found.filter((c) => c.isAnimation && c.kind === work.kind && c.year !== null && c.year === work.year && same(c.originalTitle, work.originalTitle));
-  return match.length === 1 && hasHangul(match[0]!.title) ? match[0]!.title : null;
 }
 
 /**

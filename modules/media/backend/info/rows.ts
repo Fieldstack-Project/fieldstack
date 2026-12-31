@@ -32,7 +32,6 @@ export async function toInfo(db: DbProvider, r: InfoRow): Promise<WorkInfo> {
     url: PAGE[provider](kind, externalId),
     title: text(r['title']),
     titleLocal: text(r['title_local']),
-    titleLocalFrom: text(r['title_local_from']) as InfoProviderId | null,
     originalTitle: text(r['original_title']),
     overview: text(r['overview']),
     releaseDate: text(r['release_date']),

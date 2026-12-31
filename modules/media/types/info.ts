@@ -19,10 +19,8 @@ export interface InfoCandidate {
   format: SeriesType | null;
   externalId: string;
   title: string;
-  /** 다른 곳(TMDB·Wikidata)에서 보탠 한국어 제목 (MyAnimeList 후보) */
+  /** Wikidata 에서 보탠 한국어 제목 (MyAnimeList 후보) */
   titleLocal: string | null;
-  /** 보탠 곳 — 출처 표시에 씀 */
-  titleLocalFrom: InfoProviderId | null;
   originalTitle: string | null;
   year: number | null;
   overview: string | null;
@@ -101,7 +99,6 @@ export interface WorkInfo {
   url: string;
   title: string | null;
   titleLocal: string | null;
-  titleLocalFrom: InfoProviderId | null;
   originalTitle: string | null;
   overview: string | null;
   /** 'YYYY-MM-DD' · 'YYYY-MM' · 'YYYY' */
@@ -128,7 +125,8 @@ export interface WorkInfoBrief {
 
 /** ready: 쓸 수 있음 · no_key: 관리자가 키를 넣어야 함 · blocked: 멈춤·한도·키를 못 읽음 · unavailable: 이 서버에 기능이 없음 */
 export type InfoState = 'ready' | 'no_key' | 'blocked' | 'unavailable';
-export type InfoStates = Record<InfoProviderId, InfoState>;
+/** malKorean: MyAnimeList 작품의 한국어 제목을 Wikidata 에서 찾는지 (작품 번호가 나가므로 화면에 알림) */
+export type InfoStates = Record<InfoProviderId, InfoState> & { malKorean: boolean };
 
 /** 한꺼번에 찾기의 작품 하나 결과. certain: 제목이 똑같은 애니가 하나뿐 */
 export interface InfoSuggestion {

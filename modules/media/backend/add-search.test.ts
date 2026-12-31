@@ -152,10 +152,10 @@ describe('고른 후보로 채우기', () => {
 
 describe('늦게 찾은 한국어 제목', () => {
   it('비어 있고 손대지 않은 칸에만 채우고, 고치면 출처 표시가 사라짐', () => {
-    expect(fillTitle(EMPTY_FIELD, '노을 합주부', 'TMDB')).toMatchObject({ text: '노을 합주부', source: 'TMDB' });
-    expect(fillTitle(editField('내 제목'), '노을 합주부', 'TMDB').text).toBe('내 제목');
-    expect(fillTitle(editField(''), '노을 합주부', 'TMDB').text).toBe('');
-    expect(fillTitle({ ...EMPTY_FIELD, text: '미리 채운 제목' }, '노을 합주부', 'TMDB').text).toBe('미리 채운 제목');
+    expect(fillTitle(EMPTY_FIELD, '노을 합주부', 'Wikidata')).toMatchObject({ text: '노을 합주부', source: 'Wikidata' });
+    expect(fillTitle(editField('내 제목'), '노을 합주부', 'Wikidata').text).toBe('내 제목');
+    expect(fillTitle(editField(''), '노을 합주부', 'Wikidata').text).toBe('');
+    expect(fillTitle({ ...EMPTY_FIELD, text: '미리 채운 제목' }, '노을 합주부', 'Wikidata').text).toBe('미리 채운 제목');
   });
 });
 
