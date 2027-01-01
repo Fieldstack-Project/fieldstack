@@ -85,6 +85,7 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 - **설정·데이터 위치**: 설정은 `src/config/settings.ts` 한 곳에서 읽음(환경변수 > `<데이터 루트>/fieldstack.config.json` > 기본값, 값마다 출처 기록). 영구 데이터는 모두 데이터 루트(`FIELDSTACK_DATA_DIR`, 기본 `~/.fieldstack`, `src/config/data-paths.ts`) 아래에만 씀 — `process.cwd()`나 저장소 폴더에 새로 쓰지 말 것. 모듈은 `services.dataPaths`로 위치를 받음. 예전 위치 파일은 읽기만 함 — 옮기는 것은 이전 도구 `pnpm fieldstack migrate-data`(`src/migrate/legacy-data.ts`, `src/cli/fieldstack.ts`)이고, 옮긴 뒤(데이터 루트에 `legacy-migration.json`)에는 예전 위치를 읽지 않음(`paths.legacyRetired`).
 - **`.env` 목록**: 켜기 전 기본값만 두고 목록은 `.env.example`. 이름이 바뀐 변수는 `src/config/env-names.ts`에서 예전 이름도 읽음(새 이름이 먼저, 시작 로그에 안내 — 비밀값 없이). 이 값들을 다른 곳에서 `process.env`로 직접 읽지 말 것. JWT 비밀값은 환경변수가 없으면 `<데이터 루트>/jwt.key`에 자동 생성(`src/config/jwt-secrets.ts`, 백업 규칙은 `secret.key`와 같음).
 - **로그인 저장**: 웹은 `authSession`(`packages/core/src/browser-session.ts`)만 거침 — 보통은 sessionStorage, "로그인 상태 유지"면 localStorage. 기간은 `sessions.remember`와 `SESSION_DURATION*`.
+- **서버에 닿지 못할 때**: `apiFetch`·`apiCall`이 `NetworkError`를 던지고 그 `message`가 지금 언어의 문구(`app.serverError`, 등록은 `i18n/index.ts`)라 화면은 `error.message`를 그대로 보여 주면 됨. 로그인 전이라 `fetch`를 직접 쓰면서 오류 문장을 보여 주는 곳(설치 마법사)은 core의 `reachServer(() => fetch(…))`로 감쌀 것 — 브라우저의 "Failed to fetch"를 보이지 말 것.
 - **기본 주소**: API·web 개발 서버 모두 `127.0.0.1`(`FIELDSTACK_HOST`로 변경).
 - **서버 모드**: HTTP 서버는 하나이고 `src/runtime.ts`가 설치·시작 중·앱·오류 모드를 같은 프로세스에서 바꿔 끼움(설치·완전 초기화 뒤 `process.exit` 재시작 없음). 앱 시작(마이그레이션·모듈·스케줄러)은 한 번만, 종료 때 정리. 설치 API는 설치 코드(`x-setup-code`, 콘솔 표시 또는 `FIELDSTACK_SETUP_CODE`) 필요. 설치를 마친 `/setup/complete` 응답의 마지막 이벤트에만 첫 관리자 세션을 줌(바로 메인 화면). 관리자 API는 `requireAdmin`.
 - **Docker**: 루트 `Dockerfile`(다단계 — `pnpm deploy`로 api 운영 의존성만, 비루트 `node`, 데이터는 `/data` 볼륨, healthcheck `/health/ready`). 운영 예제 `compose.sqlite.yml`·`compose.postgres.yml`(127.0.0.1 게시, DB 포트 비공개), `docker-compose.yml`은 개발용 DB만. 이미지는 `FIELDSTACK_DB_AUTO_SETUP=off`(설치 마법사가 DB를 띄우지 않음)·`FIELDSTACK_RUNTIME=container`. 프록시 뒤 실제 IP는 `TRUST_PROXY`(기본 off).
@@ -123,7 +124,7 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 TypeScript 계약(`ControlDescriptor`, `CONTROL_DESCRIPTORS`)과 P0/P0.5 React 컴포넌트(`packages/controls/src/components/`)가 있음. 다크 모드 CSS 토큰 시스템 기반. Control 목록·계획은 볼트의 `Fieldstack Project\v2_FINANCIAL-LEDGER\ui\03-control-backlog.md`(원래 계획, 제자리에서 고쳐 쓰는 중)에 있음.
 
 - **아이콘**: `<Icon name="..." />`만 쓸 것. 이름 → 그림 표는 `packages/controls/src/icons.ts` 한 곳(지금 그림은 Lucide, ISC 전문은 `apps/web/public/licenses/`) — 새 아이콘도, 나중에 직접 만든 그림으로 바꾸는 것도 이 파일에서만. 크기(`sm` 14·`md` 16·`lg` 18·`xl` 28)와 선 굵기는 `global.css`의 `--icon-*`. 아이콘만으로 뜻을 전하면 `label`(또는 단추의 `aria-label`)을 줄 것. 화면 코드·문구에 이모지나 ✓ ✕ → 같은 기호를 아이콘처럼 쓰거나 `lucide-react`를 직접 부르면 `apps/web/test/icons.test.ts`가 막음.
-- **떠 있는 것**: Menu·Tooltip은 브라우저의 맨 위 층(Popover)에 띄우고 자리는 `floating.ts`. Esc 차례는 Modal·Drawer·Menu가 `modal-stack.ts`를 함께 씀. 단추의 `+`·`←`도 문구(JSON)가 아니라 아이콘으로.
+- **떠 있는 것**: Menu·Tooltip은 브라우저의 맨 위 층(Popover)에 띄우고 자리는 `floating.ts`. Esc 차례는 Modal·Drawer·Menu가 `modal-stack.ts`를 함께 씀. 창의 초점(열면 안으로, Tab은 안에서만, 닫으면 연 자리로)은 Modal·Drawer가 함께 쓰는 `use-dialog.ts` 한 곳. 사용자가 닫을 수 없는 창은 `onClose`를 비우지 말고 `dismissible={false}`(닫기 단추가 없어짐). `ToastProvider`는 `main.tsx` 맨 바깥에 하나. 단추의 `+`·`←`도 문구(JSON)가 아니라 아이콘으로.
 
 ### 스타일
 

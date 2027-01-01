@@ -2,6 +2,7 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
 import { setControlLabels } from '@fieldstack/controls';
+import { setNetworkErrorText } from '@fieldstack/core/browser';
 
 import ko from './locales/ko.json';
 import en from './locales/en.json';
@@ -71,6 +72,9 @@ function applyLanguage(): void {
 applyLanguage();
 i18n.on('initialized', applyLanguage);
 i18n.on('languageChanged', applyLanguage);
+
+// 오프라인·서버 꺼짐 때의 문장 (모듈 화면도 이 문장을 그대로 보여 준다)
+setNetworkErrorText(() => i18n.t('app.serverError'));
 
 export default i18n;
 

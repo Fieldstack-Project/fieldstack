@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  apiCall,
   apiFetch,
   clearAdminPinGrant,
   getAdminPinGrant,
+  NetworkError,
   setAdminPinPromptHandler,
   setMfaSetupRequiredHandler,
+  setNetworkErrorText,
 } from './browser-fetch.js';
 
 // 브라우저 apiFetch의 관리자 PIN 흐름 (5부 F5 ④):
@@ -138,5 +141,58 @@ describe('apiFetch — 관리자 PIN 확인', () => {
     const res = await apiFetch('/core/notifications/unread-count');
     expect(res.status).toBe(403);
     expect(called).toBe(1);
+  });
+});
+
+describe('서버에 닿지 못했을 때', () => {
+  let reply: () => Promise<Response>;
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', () => reply());
+    setNetworkErrorText(() => '서버 연결에 실패했습니다.');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('브라우저의 영어 문장 대신 등록한 문구를 던진다', async () => {
+    reply = () => Promise.reject(new TypeError('Failed to fetch'));
+    for (const call of [() => apiFetch('/api/x'), () => apiCall('/api/x')]) {
+      const err = await call().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(NetworkError);
+      expect((err as Error).message).toBe('서버 연결에 실패했습니다.');
+    }
+  });
+
+  it('문구는 부를 때마다 읽는다 (언어를 바꾼 뒤에도 맞게)', async () => {
+    reply = () => Promise.reject(new TypeError('Failed to fetch'));
+    setNetworkErrorText(() => 'Could not reach the server.');
+    await expect(apiCall('/api/x')).rejects.toThrow('Could not reach the server.');
+  });
+
+  it('답을 받다가 끊겨도 같은 문구', async () => {
+    reply = async () =>
+      new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }), { status: 200 });
+    await expect(apiCall('/api/x')).rejects.toThrow('서버 연결에 실패했습니다.');
+  });
+
+  it('앱이 꺼져 앞단 프록시가 HTML 로 답한 것도 같은 문구', async () => {
+    for (const status of [502, 503, 504, 530]) {
+      reply = async () => new Response('<html>Bad gateway</html>', { status, headers: { 'content-type': 'text/html' } });
+      await expect(apiCall('/api/x')).rejects.toBeInstanceOf(NetworkError);
+    }
+  });
+
+  it('앱이 JSON 으로 답한 503 과 일부러 멈춘 요청은 그대로 둔다', async () => {
+    reply = async () =>
+      new Response(JSON.stringify({ success: false, error: '저장소에 연결할 수 없습니다.' }), {
+        status: 503,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      });
+    expect((await apiFetch('/api/x')).status).toBe(503);
+    await expect(apiCall('/api/x')).rejects.toThrow('저장소에 연결할 수 없습니다.');
+    reply = () => Promise.reject(new DOMException('aborted', 'AbortError'));
+    await expect(apiFetch('/api/x')).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

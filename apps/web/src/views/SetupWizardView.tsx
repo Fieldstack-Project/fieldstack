@@ -8,6 +8,7 @@ import {
   checkNewAdminPin,
   isEasyAdminPin,
   PASSWORD_POLICY,
+  reachServer,
   validatePassword,
 } from "@fieldstack/core/browser";
 
@@ -151,11 +152,11 @@ function describeSetupError(body: SetupErrorBody, fallback: string): string {
 }
 
 async function verifySetupCode(t: TFunction, code: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/setup/verify-code`, {
+  const res = await reachServer(() => fetch(`${API_BASE}/setup/verify-code`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-setup-code": code },
     body: "{}",
-  });
+  }));
   if (!res.ok) {
     const body = await res.json().catch(() => ({})) as SetupErrorBody;
     throw new Error(describeSetupError(body, t("setup.welcome.codeCheckFailed")));
@@ -170,14 +171,14 @@ interface DbOptions {
 }
 
 async function fetchDbOptions(t: TFunction): Promise<DbOptions> {
-  const res = await fetch(`${API_BASE}/setup/db/options`, { headers: setupHeaders() });
+  const res = await reachServer(() => fetch(`${API_BASE}/setup/db/options`, { headers: setupHeaders() }));
   if (!res.ok) throw new Error(t("setup.db.optionsFailed"));
   const json = await res.json() as { success: boolean; data: DbOptions };
   return json.data;
 }
 
 async function detectRuntimes(t: TFunction): Promise<{ runtimes: RuntimeOption[] }> {
-  const res = await fetch(`${API_BASE}/setup/db/detect`, { headers: setupHeaders() });
+  const res = await reachServer(() => fetch(`${API_BASE}/setup/db/detect`, { headers: setupHeaders() }));
   if (!res.ok) throw new Error(t("setup.db.detectFailed"));
   const json = await res.json() as { success: boolean; data: { runtimes: RuntimeOption[] } };
   return json.data;
@@ -189,11 +190,11 @@ async function testDbConnection(
   url?: string,
   sqlitePath?: string,
 ): Promise<void> {
-  const res = await fetch(`${API_BASE}/setup/db/test`, {
+  const res = await reachServer(() => fetch(`${API_BASE}/setup/db/test`, {
     method: "POST",
     headers: setupHeaders(true),
     body: JSON.stringify({ provider, url, sqlitePath }),
-  });
+  }));
   if (!res.ok) {
     const err = await res.json().catch(() => ({})) as SetupErrorBody;
     const guide = err.guide && err.guide.length > 0 ? `\n${err.guide.map((g) => `• ${g}`).join("\n")}` : "";
@@ -439,12 +440,12 @@ function DatabaseStep({ form, set, dbState, setDbState, onNext, onBack }: Databa
     provisionRef.current = ctrl;
 
     try {
-      const res = await fetch(`${API_BASE}/setup/db/provision`, {
+      const res = await reachServer(() => fetch(`${API_BASE}/setup/db/provision`, {
         method: "POST",
         headers: setupHeaders(true),
         body: JSON.stringify({ runtime: form.selectedRuntime }),
         signal: ctrl.signal,
-      });
+      }));
       if (!res.ok) {
         const body = await res.json().catch(() => ({})) as SetupErrorBody;
         throw new Error(describeSetupError(body, t("setup.db.provisionFailed")));
@@ -456,7 +457,7 @@ function DatabaseStep({ form, set, dbState, setDbState, onNext, onBack }: Databa
       let buffer = "";
 
       while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await reachServer(() => reader.read());
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
@@ -1103,11 +1104,11 @@ export function SetupWizardView({ onInstalled }: { onInstalled: (session: FirstS
     };
 
     try {
-      const res = await fetch(`${API_BASE}/setup/complete`, {
+      const res = await reachServer(() => fetch(`${API_BASE}/setup/complete`, {
         method: "POST",
         headers: setupHeaders(true),
         body: JSON.stringify(body),
-      });
+      }));
 
       // 시작 전에 막힌 경우(설치 코드·이미 설치됨·진행 중·기존 데이터·필수 설정)는 JSON 오류
       if (!(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
@@ -1131,7 +1132,7 @@ export function SetupWizardView({ onInstalled }: { onInstalled: (session: FirstS
       let buffer = "";
 
       while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await reachServer(() => reader.read());
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");

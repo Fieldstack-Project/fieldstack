@@ -781,7 +781,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
   }
 
   return (
-    <ToastProvider>
+    <>
       <AppShell
         route={effectiveRoute}
         subRoute={subRoute}
@@ -866,7 +866,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
           />
         </div>
       )}
-    </ToastProvider>
+    </>
   );
 }
 
@@ -957,4 +957,9 @@ if (appRootElement === null) {
   throw new Error("App root element '#app' was not found.");
 }
 
-createRoot(appRootElement).render(<AppRoot />);
+createRoot(appRootElement).render(
+  // 알림(Toast)은 로그인·설치 화면에서도 띄울 수 있게 맨 바깥에 한 번만 둔다
+  <ToastProvider>
+    <AppRoot />
+  </ToastProvider>,
+);

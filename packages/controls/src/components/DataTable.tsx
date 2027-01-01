@@ -16,7 +16,7 @@ export interface TableColumn<T extends Record<string, unknown> = Record<string, 
   width?: string;
   /** 셀 텍스트 정렬. 기본 left */
   align?: 'left' | 'center' | 'right';
-  /** false로 설정하면 정렬 비활성. 기본 true */
+  /** false로 설정하면 정렬 비활성. 기본 true. 이름(label)이 빈 열(단추만 있는 열)은 늘 정렬하지 않는다 */
   sortable?: boolean;
   /** 셀 커스텀 렌더링. value = row[key], row = 전체 행 */
   render?: (value: unknown, row: T) => ReactNode;
@@ -179,7 +179,7 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
             <tr>
               {columns.map((col) => {
                 const isSorted   = sortKey === col.key;
-                const canSort    = col.sortable !== false;
+                const canSort    = col.sortable !== false && col.label.trim() !== '';
                 const dir: SortDir = isSorted ? sortDir : null;
                 return (
                   <th

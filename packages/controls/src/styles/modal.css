@@ -24,6 +24,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  outline: none;
   animation: fs-modal-in var(--duration) var(--ease);
 }
 @keyframes fs-modal-in {

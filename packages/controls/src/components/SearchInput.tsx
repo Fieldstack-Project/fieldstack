@@ -18,6 +18,7 @@ export function SearchInput({
   className = '',
   ...props
 }: SearchInputProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -32,6 +33,8 @@ export function SearchInput({
   const handleClear = () => {
     onClear?.();
     onSearch?.('');
+    // 단추가 사라지므로 이어서 적을 수 있게 칸으로 돌아간다
+    inputRef.current?.focus();
   };
 
   return (
@@ -39,6 +42,7 @@ export function SearchInput({
       <Icon name="search" className="fs-search-icon" />
       <input
         {...props}
+        ref={inputRef}
         type="search"
         value={value}
         onChange={onChange}

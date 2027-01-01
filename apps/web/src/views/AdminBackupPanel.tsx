@@ -136,7 +136,7 @@ function RestoreModal({ name, onClose }: { name: string; onClose: () => void }) 
 
   if (started) {
     return (
-      <Modal open onClose={() => undefined} title={t("adminBackup.restoringTitle")} size="md">
+      <Modal open dismissible={false} onClose={onClose} title={t("adminBackup.restoringTitle")} size="md">
         <p role="status">{t("adminBackup.restoringBody")}</p>
       </Modal>
     );

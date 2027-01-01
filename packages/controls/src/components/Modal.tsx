@@ -1,7 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 import { controlLabels } from '../labels.js';
-import { closeModalLayer, isTopModalLayer, openModalLayer } from '../modal-stack.js';
+import { useDialog } from '../use-dialog.js';
 import { Icon } from './Icon.js';
 
 export type ModalSize = 'sm' | 'md' | 'lg';
@@ -14,6 +14,8 @@ export interface ModalProps {
   footer?: ReactNode;
   size?: ModalSize;
   className?: string;
+  /** false 면 사용자가 닫을 수 없다 — 닫기 단추가 없고 Esc·바깥 누르기도 듣지 않는다 (끝날 때까지 기다리는 창). 기본 true */
+  dismissible?: boolean;
 }
 
 const SIZE_CLASS: Record<ModalSize, string> = {
@@ -30,51 +32,43 @@ export function Modal({
   footer,
   size = 'md',
   className = '',
+  dismissible = true,
 }: ModalProps) {
-  // onClose가 렌더마다 새 함수여도 창 순서가 바뀌지 않게 ref로 둔다
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!open) return;
-    // 여러 창이 겹쳐 있으면 Esc는 맨 위(가장 나중에 연) 창만 닫는다
-    const layer = openModalLayer();
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isTopModalLayer(layer)) onCloseRef.current();
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('keydown', handleKey);
-      closeModalLayer(layer);
-    };
-  }, [open]);
+  const titleId = useId();
+  const panel = useDialog(open, dismissible ? onClose : undefined);
 
   if (!open) return null;
 
   return (
     <div
       className="fs-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={title ? 'fs-modal-title' : undefined}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (dismissible && e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`fs-modal ${SIZE_CLASS[size]} ${className}`}>
+      <div
+        ref={panel}
+        className={`fs-modal ${SIZE_CLASS[size]} ${className}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        tabIndex={-1}
+      >
         {title && (
           <div className="fs-modal-header">
-            <h2 className="fs-modal-title" id="fs-modal-title">
+            <h2 className="fs-modal-title" id={titleId}>
               {title}
             </h2>
-            <button
-              type="button"
-              className="fs-modal-close"
-              onClick={onClose}
-              aria-label={controlLabels().close}
-            >
-              <Icon name="x" />
-            </button>
+            {dismissible && (
+              <button
+                type="button"
+                className="fs-modal-close"
+                onClick={onClose}
+                aria-label={controlLabels().close}
+              >
+                <Icon name="x" />
+              </button>
+            )}
           </div>
         )}
         <div className="fs-modal-body">{children}</div>

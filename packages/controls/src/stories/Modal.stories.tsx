@@ -34,3 +34,12 @@ function ModalDemo({ size }: { size?: 'sm' | 'md' | 'lg' }) {
 export const Small: StoryObj = { render: () => <ModalDemo size="sm" /> };
 export const Medium: StoryObj = { render: () => <ModalDemo size="md" /> };
 export const Large: StoryObj = { render: () => <ModalDemo size="lg" /> };
+
+/** 끝날 때까지 기다리는 창 — 닫기 단추가 없고 Esc·바깥 누르기도 듣지 않는다 */
+export const NotDismissible: StoryObj = {
+  render: () => (
+    <Modal open dismissible={false} onClose={() => undefined} title="복원하는 중">
+      <p role="status">앱을 다시 시작할 때까지 기다려 주세요.</p>
+    </Modal>
+  ),
+};

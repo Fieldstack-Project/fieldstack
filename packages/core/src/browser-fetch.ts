@@ -9,6 +9,44 @@
  */
 import { authSession, FS_REFRESH, FS_TOKEN } from './browser-session.js';
 
+// ── 서버에 닿지 못했을 때 ───────────────────────────────────────────
+// 인터넷이 끊겼거나 서버가 꺼져 있으면 브라우저는 "Failed to fetch" 같은 영어 문장을 준다. 화면들이 오류 문장을
+// 그대로 보여 주므로, 여기서 앱이 등록한 문구(언어 파일)로 바꿔 던진다.
+
+/** 서버에 닿지 못함 (오프라인, 서버 꺼짐, 앞단 프록시만 답함). message 는 사용자에게 보여 줄 문장 */
+export class NetworkError extends Error {
+  override readonly name = 'NetworkError';
+}
+
+let networkErrorText = (): string => '서버에 연결하지 못했습니다.';
+
+/** 서버에 닿지 못했을 때 보여 줄 문장 등록 (앱이 켜질 때 한 번 — 언어가 바뀌어도 부를 때마다 읽는다) */
+export function setNetworkErrorText(text: () => string): void {
+  networkErrorText = text;
+}
+
+/** 서버와 주고받는 일 하나를 하고, 실패하면 NetworkError 로 바꾼다. 일부러 멈춘 것(AbortError)은 그대로 */
+export async function reachServer<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err;
+    throw new NetworkError(networkErrorText(), { cause: err });
+  }
+}
+
+/** 앱이 꺼져 있어 앞단 프록시(Cloudflare 등)가 대신 답한 것. 앱의 502·503 은 JSON 이다 */
+function fromProxyOnly(res: Response): boolean {
+  const gateway = (res.status >= 502 && res.status <= 504) || (res.status >= 520 && res.status <= 530);
+  return gateway && !(res.headers.get('content-type') ?? '').includes('json');
+}
+
+async function send(input: string, init: RequestInit): Promise<Response> {
+  const res = await reachServer(() => fetch(input, init));
+  if (fromProxyOnly(res)) throw new NetworkError(networkErrorText());
+  return res;
+}
+
 type SessionExpiredHandler = () => void;
 let sessionExpiredHandler: SessionExpiredHandler | null = null;
 
@@ -161,7 +199,7 @@ function buildInit(init: RequestInit, token: string): RequestInit {
 
 async function sendOnce(input: string, init: RequestInit): Promise<Response> {
   const token = authSession.get(FS_TOKEN) ?? '';
-  const res = await fetch(input, buildInit(init, token));
+  const res = await send(input, buildInit(init, token));
 
   if (res.status !== 401) return res;
 
@@ -173,7 +211,7 @@ async function sendOnce(input: string, init: RequestInit): Promise<Response> {
     return res;
   }
 
-  return fetch(input, buildInit(init, refreshed.token));
+  return send(input, buildInit(init, refreshed.token));
 }
 
 /**
@@ -185,6 +223,7 @@ async function sendOnce(input: string, init: RequestInit): Promise<Response> {
  * - 관리자 PIN이 필요하다는 403이면 PIN 창을 띄우고, 맞히면 한 번 다시 보낸다.
  *   취소하면 403 Response를 그대로 반환한다.
  * - 2단계 인증 등록이 먼저 필요하다는 403이면 등록된 함수를 부른다.
+ * - 서버에 닿지 못하면 NetworkError(사용자에게 보여 줄 문장)를 던진다.
  */
 export async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const res = await sendOnce(input, init);
@@ -223,7 +262,7 @@ export async function apiCall<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers ?? undefined);
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const res = await apiFetch(path, { ...init, headers });
-  const text = await res.text();
+  const text = await reachServer(() => res.text());
   if (!text) return undefined as T;
   const json = JSON.parse(text) as { success: boolean; data?: T; error?: unknown };
   if (!json.success) throw new Error(String(json.error ?? 'API error'));

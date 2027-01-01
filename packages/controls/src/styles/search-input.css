@@ -13,6 +13,11 @@
   padding-left: 32px;
   padding-right: 30px;
 }
+/* 브라우저가 그리는 X 는 숨긴다 — 우리 지우기 단추가 있다 */
+.fs-search-wrap .fs-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
 .fs-search-clear {
   position: absolute;
   right: 8px;

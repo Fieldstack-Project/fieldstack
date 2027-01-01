@@ -1,8 +1,7 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
-import { trapTab } from '../focus-trap.js';
 import { controlLabels } from '../labels.js';
-import { closeModalLayer, isTopModalLayer, openModalLayer } from '../modal-stack.js';
+import { useDialog } from '../use-dialog.js';
 import { Icon } from './Icon.js';
 
 export type DrawerSide = 'left' | 'right' | 'bottom';
@@ -20,32 +19,7 @@ export interface DrawerProps {
 /** 화면 가장자리에서 나오는 창. 열면 초점이 안으로 들어가 머물고, 닫으면 열기 전 자리로 돌아간다 */
 export function Drawer({ open, onClose, title, side = 'right', children, footer, className = '' }: DrawerProps) {
   const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  // 열기 전에 초점이 있던 곳. 안쪽의 autoFocus 가 초점을 가져가기 전(그리는 동안)에 적어 둔다
-  const opener = useRef<Element | null>(null);
-  if (!open) opener.current = null;
-  else if (!opener.current && typeof document !== 'undefined') opener.current = document.activeElement;
-
-  useEffect(() => {
-    if (!open) return;
-    const before = opener.current;
-    const layer = openModalLayer();
-    // 안쪽의 autoFocus 가 잡은 초점은 그대로 둔다
-    if (!panel.current?.contains(document.activeElement)) panel.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (!isTopModalLayer(layer)) return;
-      if (e.key === 'Escape') onCloseRef.current();
-      else if (e.key === 'Tab' && panel.current) trapTab(e, panel.current);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      closeModalLayer(layer);
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
-    };
-  }, [open]);
+  const panel = useDialog(open, onClose);
 
   if (!open) return null;
 
