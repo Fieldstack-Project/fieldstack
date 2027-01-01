@@ -6,21 +6,21 @@
 .fs-otp-digit {
   width: 44px;
   height: 52px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
   color: var(--text);
   font-size: 22px;
-  font-weight: 700;
+  font-weight: var(--font-weight-semibold);
   text-align: center;
   font-family: inherit;
-  transition: border-color 110ms ease, box-shadow 110ms ease;
+  transition: border-color var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease);
   caret-color: var(--accent);
 }
 .fs-otp-digit:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--focus-ring);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring);
 }
 .fs-otp-digit:disabled {
   opacity: 0.45;
@@ -28,5 +28,5 @@
 }
 .fs-otp-digit-error {
   border-color: var(--err);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--err) 20%, transparent);
+  box-shadow: 0 0 0 1px var(--err);
 }

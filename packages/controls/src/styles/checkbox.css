@@ -9,22 +9,22 @@
   appearance: none;
   width: 16px;
   height: 16px;
-  border: 1.5px solid var(--border);
+  border: 1.5px solid var(--border-strong);
   border-radius: 4px;
-  background: var(--bg-elevated);
-  transition: border-color 120ms ease, background 120ms ease;
+  background: var(--bg-surface);
+  transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
   flex-shrink: 0;
   cursor: pointer;
   position: relative;
 }
 .fs-checkbox-wrap input:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 .fs-checkbox-wrap input:checked,
 .fs-checkbox-wrap input:indeterminate {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
 }
 .fs-checkbox-wrap input:checked::after {
   content: "";
@@ -33,7 +33,7 @@
   top: 1px;
   width: 5px;
   height: 9px;
-  border: 2px solid #fff;
+  border: 2px solid var(--on-accent);
   border-top: none;
   border-left: none;
   transform: rotate(45deg);
@@ -45,7 +45,7 @@
   top: 6px;
   width: 8px;
   height: 2px;
-  background: #fff;
+  background: var(--on-accent);
   border-radius: 1px;
 }
 .fs-checkbox-wrap input:disabled {
@@ -53,7 +53,7 @@
   cursor: not-allowed;
 }
 .fs-checkbox-label {
-  font-size: 14px;
+  font-size: var(--font-size-body);
   color: var(--text);
 }
 .fs-checkbox-group {

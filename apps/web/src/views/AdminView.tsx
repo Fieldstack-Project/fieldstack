@@ -1176,7 +1176,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 )}
 
                 {resetPhase === "f-done" && (
-                  <div className="admin-reset-done" style={{ borderColor: "rgba(239,68,68,0.25)", background: "rgba(239,68,68,0.06)" }}>
+                  <div className="admin-reset-done" style={{ borderColor: "var(--err-border)", background: "var(--err-subtle)" }}>
                     <p className="admin-reset-done-icon" aria-hidden="true">⚠</p>
                     <p className="admin-reset-done-title" style={{ color: "var(--err)" }}>{t("admin.reset.fullDone")}</p>
                     <p className="admin-reset-done-desc">{t("admin.reset.fullDoneDesc")}</p>

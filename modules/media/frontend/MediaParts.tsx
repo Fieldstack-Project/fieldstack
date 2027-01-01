@@ -417,7 +417,7 @@ export function CategoryModal({
         {error && <Alert variant="error">{error}</Alert>}
         {categories.map((c, i) => (
           <div key={c.id} className="media-cat-row">
-            <span className="media-cat-dot" style={{ background: c.color ?? "var(--text-faint)" }} aria-hidden="true" />
+            <span className="media-cat-dot" style={{ background: c.color ?? "var(--border-strong)" }} aria-hidden="true" />
             <Input
               aria-label={t("categories.nameLabel", { n: i + 1 })}
               value={names[c.id] ?? c.name}

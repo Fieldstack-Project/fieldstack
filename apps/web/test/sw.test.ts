@@ -142,6 +142,8 @@ beforeAll(() => {
     "assets/index-abc123.css": "body{}",
     "assets/LedgerView-def456.js": "export {}",
     "assets/index-abc123.js.map": "{}",
+    "assets/PretendardVariable.subset.0-abc.woff2": "font",
+    "licenses/Pretendard-OFL.txt": "OFL",
     "manifest.webmanifest": "{}",
     "icons/icon-192.png": "png",
     "icons/icon.svg": "<svg/>",
@@ -159,7 +161,7 @@ afterAll(() => {
 });
 
 describe("서비스 워커 — 앱 껍데기만 캐시", () => {
-  it("미리 캐시 목록은 빌드 정적 파일뿐 (sw.js·.map·숨김 파일 제외)", () => {
+  it("미리 캐시 목록은 빌드 정적 파일뿐 (sw.js·.map·글꼴·라이선스·숨김 파일 제외)", () => {
     expect(built.files).toEqual([
       "/assets/LedgerView-def456.js",
       "/assets/index-abc123.css",

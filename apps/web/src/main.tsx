@@ -17,6 +17,7 @@ import { setIdentityGrant } from "./lib/identityGrant";
 import type { PasskeySession } from "./lib/passkeys";
 import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
 import { finishSso, takeSsoReturn, type SsoLogin, type SsoNotice } from "./lib/sso";
+import { applyLook, loadLook, type Look } from "./lib/theme";
 import { detectLanguage, fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
 
 // i18n 초기화 — 다른 import보다 먼저 로드되어야 함
@@ -56,19 +57,6 @@ import {
   getSubRouteFromHash,
 } from "./routeConfig";
 
-// ─── Theme ────────────────────────────────────────────────────
-type ThemeSetting = "light" | "dark" | "system";
-
-function applyTheme(setting: ThemeSetting) {
-  const root = document.documentElement;
-  if (setting === "system") {
-    root.removeAttribute("data-theme");
-  } else {
-    root.setAttribute("data-theme", setting);
-  }
-  try { localStorage.setItem("fs_theme", setting); } catch { /* ignore */ }
-}
-
 function runWhenBrowserIdle(task: () => void): () => void {
   // requestIdleCallback 지원 브라우저에서는 유휴 시간에 실행하고,
   // 미지원 브라우저에서는 짧은 setTimeout으로 동작을 에뮬레이션한다.
@@ -86,16 +74,8 @@ function runWhenBrowserIdle(task: () => void): () => void {
   return () => window.clearTimeout(timeoutId);
 }
 
-function loadTheme(): ThemeSetting {
-  try {
-    const saved = localStorage.getItem("fs_theme");
-    if (saved === "light" || saved === "dark" || saved === "system") return saved;
-  } catch { /* ignore */ }
-  return "system";
-}
-
-// 초기 테마 적용 (React 렌더 전에 FOUC 방지) — 원본은 서버 개인 설정, 여기 값은 마지막으로 본 값(캐시)
-applyTheme(loadTheme());
+// 초기 테마·모드 적용 (React 렌더 전) — 원본은 서버 개인 설정, 여기 값은 마지막으로 본 값(캐시)
+applyLook(loadLook());
 // 모듈 i18n 번역 리소스를 앱 부트 시점에 선등록해
 // 모듈 첫 진입 시 영어 -> 한국어로 늦게 바뀌는 깜빡임을 줄인다.
 registerModuleLocales();
@@ -133,11 +113,11 @@ function loadStartupRoute(): StartupRoute {
 /** justInstalled: 설치 마법사를 막 마치고 들어왔는지 (첫 방문 안내를 보여 준다) */
 function App({ justInstalled = false }: { justInstalled?: boolean }) {
   const { t } = useTranslation();
-  const [theme, setTheme] = useState<ThemeSetting>(loadTheme);
+  const [look, setLook] = useState<Look>(loadLook);
 
-  const handleThemeChange = (next: ThemeSetting) => {
-    setTheme(next);
-    applyTheme(next);
+  const handleLookChange = (next: Look) => {
+    setLook(next);
+    applyLook(next);
   };
 
   // 서버의 개인 설정 (로그인 뒤 불러옴). null = 아직 못 불러옴
@@ -349,7 +329,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
   const applyServerPrefs = async (next: ServerPrefs): Promise<void> => {
     setPrefs(next);
     setDisplayPrefs({ language: next.language, timezone: next.timezone, currency: next.currency });
-    handleThemeChange(next.theme ?? "system");
+    handleLookChange({ theme: next.theme ?? "system", themeName: next.themeName ?? "fieldstack" });
     await changeLanguage(next.language);
   };
 
@@ -856,10 +836,10 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         )}
         {isSettingsOpen && (
           <SettingsView
-            prefs={prefs ?? { language: "ko", timezone: null, currency: null, theme, startupRoute, moduleOrder: null, saved: false }}
+            prefs={prefs ?? { language: "ko", timezone: null, currency: null, ...look, startupRoute, moduleOrder: null, saved: false }}
             initialTab={settingsTab}
             modulesRevision={modulesRevision}
-            onPreviewTheme={handleThemeChange}
+            onPreviewLook={handleLookChange}
             ssoNotice={ssoNotice}
             onClose={() => {
               setIsSettingsOpen(false);

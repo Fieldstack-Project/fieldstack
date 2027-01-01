@@ -1,14 +1,13 @@
 .fs-modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
+  background: var(--backdrop);
   z-index: 200;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-  animation: fs-fade-in 160ms ease;
+  animation: fs-fade-in var(--duration) var(--ease);
 }
 @keyframes fs-fade-in {
   from { opacity: 0; }
@@ -18,14 +17,14 @@
   position: relative;
   width: 100%;
   max-height: calc(100vh - 48px);
-  background: var(--bg-elevated);
+  background: var(--bg-overlay);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: fs-modal-in 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: fs-modal-in var(--duration) var(--ease);
 }
 @keyframes fs-modal-in {
   from { opacity: 0; transform: scale(0.94) translateY(8px); }
@@ -37,25 +36,24 @@
 
 .fs-modal-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 18px 20px 16px;
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
   flex-shrink: 0;
 }
 .fs-modal-title {
   margin: 0;
-  font-size: 17px;
-  font-weight: 700;
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 .fs-modal-close {
-  width: 28px;
-  height: 28px;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   cursor: pointer;
   display: flex;
@@ -63,19 +61,19 @@
   justify-content: center;
   font-size: 15px;
   color: var(--text-muted);
-  transition: background 120ms ease, color 120ms ease;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
   flex-shrink: 0;
   padding: 0;
 }
 .fs-modal-close:hover { background: var(--bg-hover); color: var(--text); }
-.fs-modal-close:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+.fs-modal-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .fs-modal-body {
   padding: 20px;
   overflow-y: auto;
   flex: 1;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--font-size-body);
 }
 .fs-modal-footer {
   display: flex;
@@ -83,6 +81,5 @@
   gap: 8px;
   padding: 14px 20px;
   border-top: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
   flex-shrink: 0;
 }

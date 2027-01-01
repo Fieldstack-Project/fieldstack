@@ -4,7 +4,7 @@ import type { DbProvider } from '@fieldstack/core' with { 'resolution-mode': 'im
 
 // ── 개인 설정 (단계 13) ──────────────────────────────────────────
 //
-// 언어·시간대·표시 통화·테마·첫 화면·모듈 순서를 users 표 한 곳에 둔다 (예전에는 언어만 서버, 나머지는 브라우저 localStorage).
+// 언어·시간대·표시 통화·테마·고대비·첫 화면·모듈 순서를 users 표 한 곳에 둔다 (예전에는 언어만 서버, 나머지는 브라우저 localStorage).
 // NULL = 아직 정하지 않음 → 화면이 기본값을 쓴다 (시간대는 이 기기 시간대, 통화 KRW, 테마 system, 첫 화면 home).
 // 예전 값 옮기기: prefs_updated_at 이 NULL 인 사용자가 로그인하면 화면이 이 기기에 남은 값(테마·첫 화면)을
 // 한 번 보낸다(migrate). 서버에 이미 값이 있는 칸은 바꾸지 않고, 언어는 예전부터 서버 값이 이겼으므로 서버 값을 둔다.
@@ -15,7 +15,10 @@ export const LANGUAGES = ['ko', 'en'] as const;
 export const DEFAULT_LANGUAGE: (typeof LANGUAGES)[number] = 'en';
 /** 언어를 누가 정했는지: null=아직, auto=첫 로그인 때 브라우저 언어로, user=본인이 고름 */
 export const LANGUAGE_SOURCES = ['auto', 'user'] as const;
+/** 밝기 모드 (users.theme — 예전부터 쓰던 이름 그대로) */
 export const THEMES = ['light', 'dark', 'system'] as const;
+/** 테마 이름 (users.theme_name) — 색 묶음은 apps/web/src/styles/global.css */
+export const THEME_NAMES = ['fieldstack', 'high-contrast'] as const;
 export const STARTUP_ROUTES = ['home', 'marketplace'] as const;
 /** 표시 통화 — 구독 모듈이 받는 통화와 같은 목록 */
 export const CURRENCIES = ['KRW', 'USD', 'EUR', 'JPY', 'GBP'] as const;
@@ -25,6 +28,8 @@ export interface UserPrefs {
   timezone: string | null;
   currency: (typeof CURRENCIES)[number] | null;
   theme: (typeof THEMES)[number] | null;
+  /** 테마 이름. null 이면 기본(fieldstack) */
+  themeName: (typeof THEME_NAMES)[number] | null;
   startupRoute: (typeof STARTUP_ROUTES)[number] | null;
   /** 내가 정한 모듈 순서 (모듈 이름). null 이면 기본 순서 — 목록에 적용하는 것은 orderModules */
   moduleOrder: string[] | null;
@@ -61,6 +66,7 @@ export const PrefsPatch = z
     timezone: Timezone.nullable().optional(),
     currency: z.enum(CURRENCIES).nullable().optional(),
     theme: z.enum(THEMES).nullable().optional(),
+    themeName: z.enum(THEME_NAMES).nullable().optional(),
     startupRoute: z.enum(STARTUP_ROUTES).nullable().optional(),
     moduleOrder: ModuleOrder.nullable().optional(),
   })
@@ -118,6 +124,7 @@ type Row = {
   timezone: string | null;
   currency: string | null;
   theme: string | null;
+  theme_name: string | null;
   startup_route: string | null;
   module_order: string | null;
   language_source: string | null;
@@ -160,6 +167,7 @@ function toPrefs(r: Row | undefined): UserPrefs {
     timezone: r?.timezone && isValidTimezone(r.timezone) ? r.timezone : null,
     currency: pick(CURRENCIES, r?.currency),
     theme: pick(THEMES, r?.theme),
+    themeName: pick(THEME_NAMES, r?.theme_name),
     startupRoute: pick(STARTUP_ROUTES, r?.startup_route),
     moduleOrder: parseModuleOrder(r?.module_order),
     languageSource: pick(LANGUAGE_SOURCES, r?.language_source),
@@ -169,7 +177,7 @@ function toPrefs(r: Row | undefined): UserPrefs {
 
 export async function readPrefs(db: DbProvider, userId: string): Promise<UserPrefs> {
   const [row] = await db.query<Row>(
-    'SELECT language, timezone, currency, theme, startup_route, module_order, language_source, prefs_updated_at FROM users WHERE id = $1',
+    'SELECT language, timezone, currency, theme, theme_name, startup_route, module_order, language_source, prefs_updated_at FROM users WHERE id = $1',
     [userId],
   );
   return toPrefs(row);
@@ -180,6 +188,7 @@ const COLUMNS: Record<keyof PrefsPatchInput, string> = {
   timezone: 'timezone',
   currency: 'currency',
   theme: 'theme',
+  themeName: 'theme_name',
   startupRoute: 'startup_route',
   moduleOrder: 'module_order',
 };

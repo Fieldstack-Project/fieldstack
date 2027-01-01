@@ -248,7 +248,7 @@ export function LoginView({
                     label={t('login.rememberMe')}
                     disabled={isLocked}
                   />
-                  <Button variant="ghost" type="button" onClick={onForgotPassword}>
+                  <Button variant="ghost" size="sm" type="button" onClick={onForgotPassword}>
                     {t('login.forgotPassword')}
                   </Button>
                 </div>

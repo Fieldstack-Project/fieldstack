@@ -668,7 +668,7 @@ function ManageModal({ categories, paymentMethods, onClose, onChanged }: ManageM
                 <li key={cat.id} className="manage-item">
                   <span
                     className="manage-item-dot"
-                    style={{ background: cat.color ?? "var(--text-faint)" }}
+                    style={{ background: cat.color ?? "var(--border-strong)" }}
                   />
                   <span className="manage-item-name">{cat.name}</span>
                   <span className="manage-item-badge">{CATEGORY_TYPE_LABELS[cat.type]}</span>
@@ -1077,7 +1077,7 @@ function ChartView({ summary, loading, categories }: ChartViewProps) {
                     <div className="ledger-budget-track">
                       <div
                         className={`ledger-budget-bar ${over ? "over" : ""}`}
-                        style={{ width: `${pct}%`, background: cat.color ?? "var(--primary)" }}
+                        style={{ width: `${pct}%`, background: cat.color ?? "var(--accent-solid)" }}
                       />
                     </div>
                     {over && (

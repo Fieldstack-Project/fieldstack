@@ -3,10 +3,10 @@
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--bg-surface);
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-size-small);
 }
 
 /* ─── Toolbar ────────────────────────────────────────────────── */
@@ -32,7 +32,7 @@
   position: absolute;
   left: 9px;
   font-size: 15px;
-  color: var(--text-faint);
+  color: var(--text-muted);
   pointer-events: none;
   line-height: 1;
 }
@@ -40,23 +40,23 @@
 .fs-dt-search {
   width: 100%;
   padding: 6px 10px 6px 28px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-family: inherit;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease);
 }
 
 .fs-dt-search::placeholder {
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .fs-dt-search:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--focus-ring);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring);
 }
 
 /* 브라우저 기본 검색 아이콘 제거 */
@@ -65,9 +65,9 @@
 }
 
 .fs-dt-count {
-  font-size: 11px;
-  color: var(--text-faint);
-  font-weight: 600;
+  font-size: var(--font-size-caption);
+  color: var(--text-muted);
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
@@ -95,10 +95,8 @@
   padding: 9px 12px;
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
   color: var(--text-muted);
   white-space: nowrap;
   user-select: none;
@@ -106,7 +104,7 @@
 
 .fs-dt-th-sortable {
   cursor: pointer;
-  transition: background 110ms ease, color 110ms ease;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
 }
 
 .fs-dt-th-sortable:hover {
@@ -115,7 +113,7 @@
 }
 
 .fs-dt-th-active {
-  color: var(--accent-hover);
+  color: var(--accent);
 }
 
 .fs-dt-th-inner {
@@ -129,19 +127,19 @@
 }
 
 .fs-dt-sort-icon {
-  font-size: 11px;
-  color: var(--accent-hover);
+  font-size: var(--font-size-caption);
+  color: var(--accent);
   line-height: 1;
 }
 
 .fs-dt-sort-icon-idle {
-  color: var(--text-faint);
+  color: var(--text-muted);
   opacity: 0.5;
 }
 
 /* ─── Body ───────────────────────────────────────────────────── */
 .fs-dt-tr {
-  transition: background 80ms ease;
+  transition: background var(--duration-fast) var(--ease);
 }
 
 .fs-dt-tr:nth-child(even) {
@@ -171,8 +169,8 @@
 .fs-dt-empty {
   padding: 32px 16px;
   text-align: center;
-  color: var(--text-faint);
-  font-size: 13px;
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
 }
 
 /* ─── Skeleton ───────────────────────────────────────────────── */
@@ -215,17 +213,17 @@
 }
 
 .fs-dt-foot-label {
-  font-size: 11px;
-  color: var(--text-faint);
-  font-weight: 600;
+  font-size: var(--font-size-caption);
+  color: var(--text-muted);
+  font-weight: var(--font-weight-semibold);
 }
 
 .fs-dt-page-select {
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-family: inherit;
   padding: 3px 6px;
   cursor: pointer;
@@ -237,7 +235,7 @@
 }
 
 .fs-dt-page-info {
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -249,19 +247,19 @@
 }
 
 .fs-dt-page-btn {
-  width: 28px;
-  height: 28px;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--font-size-body);
   line-height: 1;
   cursor: pointer;
   display: grid;
   place-items: center;
   font-family: inherit;
-  transition: background 110ms ease, color 110ms ease, border-color 110ms ease;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
 }
 
 .fs-dt-page-btn:hover:not(:disabled) {
@@ -277,7 +275,7 @@
 
 .fs-dt-page-cur {
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   white-space: nowrap;

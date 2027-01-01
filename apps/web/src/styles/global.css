@@ -1,122 +1,278 @@
-/* ─── Design Tokens: Light Mode (default) ────────────────────── */
+/* ─── 글꼴 (앱에 함께 담음, CDN 없음) ─────────────────────────── */
+@import "./fonts/fonts.css";
+
+/*
+ * ─── 디자인 값 ─────────────────────────────────────────────────
+ * 색은 Radix Colors 3.0.0 (MIT) — 강조 Iris, 회색 Slate, 상태 Green·Amber·Red·Blue.
+ * 이름은 쓰임새로 짓는다(배경·면·테두리·글자·강조·위험). 화면은 여기 있는 이름만 쓰고 색을 직접 적지 않는다.
+ *
+ * 테마 × 모드 (<html> 의 두 속성 — lib/theme.ts 와 public/theme-init.js 가 정한다)
+ *   data-theme = fieldstack | high-contrast
+ *   data-mode  = light | dark   ("시스템 따르기"는 자바스크립트가 light·dark 중 하나로 풀어 준다)
+ * 색 묶음은 넷: 기본(fieldstack 라이트) → 다크 → 고대비 라이트 → 고대비 다크. 새 색 이름은 넷 모두에 넣는다.
+ *
+ * 글자색은 어느 바탕 위에서든 4.5 이상 (apps/web/test/tokens.test.ts 가 확인).
+ * 밝은 화면의 상태 글자색은 Radix 11단계가 회색 면 위에서 4.5 를 못 넘어 12단계 쪽으로 조금 섞은 값이다.
+ */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
-  /* Backgrounds */
-  --bg:            #f4f4f9;
-  --bg-surface:    #ffffff;
-  --bg-elevated:   #ededf6;
-  --bg-hover:      #e4e4f0;
+  /* 바탕과 면 */
+  --bg: #f9f9fb; /* 화면 바탕 */
+  --bg-surface: #ffffff; /* 카드·칸 */
+  --bg-elevated: #f0f0f3; /* 면 안의 구역·표 머리·보조 단추 */
+  --bg-hover: #e8e8ec; /* 마우스를 올렸을 때 */
+  --bg-overlay: #ffffff; /* 창·메뉴·알림처럼 떠 있는 것 */
+  --backdrop: rgb(28 32 36 / 0.45); /* 창 뒤를 가리는 막 */
 
-  /* Borders */
-  --border:        #d0d0e4;
-  --border-subtle: #e4e4f2;
+  /* 테두리 */
+  --border: #d9d9e0;
+  --border-subtle: #e8e8ec; /* 줄 사이 */
+  --border-strong: #b9bbc6; /* 입력 칸·체크 상자처럼 누르는 것 */
 
-  /* Text */
-  --text:          #0e0e18;
-  --text-muted:    #525278;
-  --text-faint:    #9898b8;
+  /* 글자 */
+  --text: #1c2024;
+  --text-muted: #60646c; /* 보조 글자 — 이보다 흐린 글자색은 두지 않는다 */
 
-  /* Accent (indigo — darker for light bg) */
-  --accent:        #5252e0;
-  --accent-hover:  #3e3ece;
-  --accent-subtle: rgba(82, 82, 224, 0.08);
-  --accent-border: rgba(82, 82, 224, 0.20);
+  /* 강조 */
+  --accent: #5753c6; /* 글자·아이콘·테두리 */
+  --accent-solid: #5b5bd6; /* 채운 단추·켜진 스위치 (위 글자는 --on-accent) */
+  --accent-solid-hover: #5151cd;
+  --on-accent: #ffffff;
+  --accent-subtle: #f0f1fe; /* 고른 항목의 옅은 바탕 */
+  --accent-border: #cbcdff;
+  --focus-ring: #5b5bd6;
 
-  /* Status */
-  --ok:         #16a34a;
-  --warn:       #b45309;
-  --err:        #b91c1c;
-  --info:       #1d4ed8;
-  --ok-subtle:  rgba(22, 163, 74,  0.10);
-  --warn-subtle:rgba(180, 83,  9,  0.10);
-  --err-subtle: rgba(185, 28, 28,  0.10);
-  --info-subtle:rgba(29,  78, 216, 0.10);
+  /* 상태: 이름=글자·아이콘, -subtle=옅은 바탕, -border=테두리 */
+  --ok: #1f754f;
+  --ok-subtle: #e6f6eb;
+  --ok-border: #adddc0;
+  --warn: #945809;
+  --warn-subtle: #fff7c2;
+  --warn-border: #f3d673;
+  --err: #c32a30;
+  --err-subtle: #feebec;
+  --err-border: #fdbdbe;
+  --err-solid: #ce2c31; /* 지우기 단추·안 읽은 수 (위 글자는 --on-err) */
+  --on-err: #ffffff;
+  --info: #0e67b9;
+  --info-subtle: #e6f4fe;
+  --info-border: #acd8fc;
 
-  /* Aliases */
-  --primary:        var(--accent);
-  --primary-strong: var(--accent-hover);
-  --focus-ring:     rgba(82, 82, 224, 0.20);
-  --surface:        var(--bg-elevated);
-  --muted:          var(--text-muted);
+  /* 고르기 칸의 아래 화살표 (그림 안에서는 변수를 쓸 수 없어 모드마다 둔다) */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2360646c' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
 
-  /* Layout */
-  --sidebar-width:           220px;
+  /* 그림자 — 떠 있는 것에만 */
+  --shadow-sm: 0 1px 2px rgb(28 32 36 / 0.12);
+  --shadow-md: 0 8px 24px rgb(28 32 36 / 0.14);
+  --shadow-lg: 0 16px 48px rgb(28 32 36 / 0.2);
+
+  /* ── 여기부터는 테마와 상관없는 값 ── */
+
+  /* 글꼴: 숫자·영문도 Pretendard, 고정폭은 경로·로그·코드에만 */
+  --font-sans: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", system-ui,
+    sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Pretendard Variable", Consolas, monospace;
+
+  /* 글자 크기·굵기 */
+  --font-size-caption: 12px; /* 가장 작은 글자 */
+  --font-size-small: 13px;
+  --font-size-body: 14px;
+  --font-size-heading: 16px;
+  --font-size-title: 20px;
+  --font-size-display: 28px;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --line-height-body: 1.5;
+
+  /* 간격: 4px 눈금 (이름의 숫자 × 4px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* 모서리 */
+  --radius-sm: 6px; /* 작은 표시·작은 단추 */
+  --radius-control: 8px; /* 단추·입력 칸 */
+  --radius-card: 12px; /* 카드·표 */
+  --radius-sheet: 16px; /* 창 */
+  --radius-full: 999px;
+
+  /* 누르는 것의 높이 */
+  --control-height-sm: 32px;
+  --control-height: 36px;
+  --control-height-lg: 44px;
+  --field-height: 36px; /* 입력 칸 */
+  --field-font-size: 14px;
+
+  /* 움직임 */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration: 200ms;
+
+  /* 틀 */
+  --sidebar-width: 220px;
   --sidebar-collapsed-width: 52px;
+
+  /* 예전 이름 — 저장소 밖에서 만든 모듈(모듈 템플릿)이 깨지지 않게 남긴 것. 저장소 안에서는 쓰지 않는다 */
+  --primary: var(--accent-solid);
+  --accent-hover: var(--accent);
+  --text-faint: var(--text-muted);
 }
 
-/* ─── Design Tokens: Dark Mode ───────────────────────────────── */
-/* OS preference (no explicit theme set) */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-
-    --bg:            #0e0e14;
-    --bg-surface:    #13131b;
-    --bg-elevated:   #1a1a25;
-    --bg-hover:      #20202e;
-
-    --border:        #2a2a3c;
-    --border-subtle: #1d1d2a;
-
-    --text:          #e0e0ec;
-    --text-muted:    #7878a0;
-    --text-faint:    #44445c;
-
-    --accent:        #7c7cf0;
-    --accent-hover:  #9191f5;
-    --accent-subtle: rgba(124, 124, 240, 0.12);
-    --accent-border: rgba(124, 124, 240, 0.20);
-
-    --ok:         #4ade80;
-    --warn:       #fbbf24;
-    --err:        #f87171;
-    --info:       #60a5fa;
-    --ok-subtle:  rgba(74,  222, 128, 0.12);
-    --warn-subtle:rgba(251, 191,  36, 0.12);
-    --err-subtle: rgba(248, 113, 113, 0.12);
-    --info-subtle:rgba(96,  165, 250, 0.12);
-
-    --focus-ring: rgba(124, 124, 240, 0.28);
-  }
-}
-
-/* Explicit dark theme */
-[data-theme="dark"] {
+/* ─── 기본 테마 · 다크 ───────────────────────────────────────── */
+[data-mode="dark"] {
   color-scheme: dark;
 
-  --bg:            #0e0e14;
-  --bg-surface:    #13131b;
-  --bg-elevated:   #1a1a25;
-  --bg-hover:      #20202e;
+  --bg: #111113;
+  --bg-surface: #18191b;
+  --bg-elevated: #212225;
+  --bg-hover: #272a2d;
+  --bg-overlay: #212225;
+  --backdrop: rgb(0 0 0 / 0.6);
 
-  --border:        #2a2a3c;
-  --border-subtle: #1d1d2a;
+  --border: #363a3f;
+  --border-subtle: #272a2d;
+  --border-strong: #5a6169;
 
-  --text:          #e0e0ec;
-  --text-muted:    #7878a0;
-  --text-faint:    #44445c;
+  --text: #edeef0;
+  --text-muted: #b0b4ba;
 
-  --accent:        #7c7cf0;
-  --accent-hover:  #9191f5;
-  --accent-subtle: rgba(124, 124, 240, 0.12);
-  --accent-border: rgba(124, 124, 240, 0.20);
+  --accent: #b1a9ff;
+  --accent-solid: #5b5bd6;
+  --accent-solid-hover: #5151cd;
+  --on-accent: #ffffff;
+  --accent-subtle: #202248;
+  --accent-border: #3d3e82;
+  --focus-ring: #b1a9ff;
 
-  --ok:         #4ade80;
-  --warn:       #fbbf24;
-  --err:        #f87171;
-  --info:       #60a5fa;
-  --ok-subtle:  rgba(74,  222, 128, 0.12);
-  --warn-subtle:rgba(251, 191,  36, 0.12);
-  --err-subtle: rgba(248, 113, 113, 0.12);
-  --info-subtle:rgba(96,  165, 250, 0.12);
+  --ok: #3dd68c;
+  --ok-subtle: #132d21;
+  --ok-border: #20573e;
+  --warn: #ffca16;
+  --warn-subtle: #302008;
+  --warn-border: #5c3d05;
+  --err: #ff9592;
+  --err-subtle: #3b1219;
+  --err-border: #72232d;
+  --err-solid: #ce2c31;
+  --on-err: #ffffff;
+  --info: #70b8ff;
+  --info-subtle: #0d2847;
+  --info-border: #104d87;
 
-  --focus-ring: rgba(124, 124, 240, 0.28);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23b0b4ba' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.55);
 }
 
-/* Explicit light theme */
-[data-theme="light"] {
+/* ─── 고대비 · 라이트 ────────────────────────────────────────── */
+[data-theme="high-contrast"] {
   color-scheme: light;
+
+  --bg: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f0f0f3;
+  --bg-hover: #e0e1e6;
+  --bg-overlay: #ffffff;
+  --backdrop: rgb(0 0 0 / 0.6);
+
+  --border: #60646c;
+  --border-subtle: #80838d;
+  --border-strong: #1c2024;
+
+  --text: #000000;
+  --text-muted: #1c2024;
+
+  --accent: #272962;
+  --accent-solid: #272962;
+  --accent-solid-hover: #000000;
+  --on-accent: #ffffff;
+  --accent-subtle: #e6e7ff;
+  --accent-border: #272962;
+  --focus-ring: #5b5bd6;
+
+  --ok: #193b2d;
+  --ok-subtle: #e6f6eb;
+  --ok-border: #193b2d;
+  --warn: #4f3422;
+  --warn-subtle: #fff7c2;
+  --warn-border: #4f3422;
+  --err: #641723;
+  --err-subtle: #feebec;
+  --err-border: #641723;
+  --err-solid: #641723;
+  --on-err: #ffffff;
+  --info: #113264;
+  --info-subtle: #e6f4fe;
+  --info-border: #113264;
+
+  --shadow-sm: none;
+  --shadow-md: 0 0 0 1px #1c2024;
+  --shadow-lg: 0 0 0 1px #1c2024;
+}
+
+/* ─── 고대비 · 다크 ──────────────────────────────────────────── */
+[data-theme="high-contrast"][data-mode="dark"] {
+  color-scheme: dark;
+
+  --bg: #000000;
+  --bg-surface: #000000;
+  --bg-elevated: #18191b;
+  --bg-hover: #2e3135;
+  --bg-overlay: #000000;
+  --backdrop: rgb(0 0 0 / 0.75);
+
+  --border: #b0b4ba;
+  --border-subtle: #777b84;
+  --border-strong: #edeef0;
+
+  --text: #ffffff;
+  --text-muted: #edeef0;
+
+  --accent: #e0dffe;
+  --accent-solid: #e0dffe;
+  --accent-solid-hover: #ffffff;
+  --on-accent: #000000;
+  --accent-subtle: #262a65;
+  --accent-border: #e0dffe;
+  --focus-ring: #b1a9ff;
+
+  --ok: #b1f1cb;
+  --ok-subtle: #132d21;
+  --ok-border: #b1f1cb;
+  --warn: #ffe7b3;
+  --warn-subtle: #302008;
+  --warn-border: #ffe7b3;
+  --err: #ffd1d9;
+  --err-subtle: #3b1219;
+  --err-border: #ffd1d9;
+  --err-solid: #ffd1d9;
+  --on-err: #000000;
+  --info: #c2e6ff;
+  --info-subtle: #0d2847;
+  --info-border: #c2e6ff;
+
+  --shadow-sm: none;
+  --shadow-md: 0 0 0 1px #edeef0;
+  --shadow-lg: 0 0 0 1px #edeef0;
+}
+
+/* 좁은 화면(휴대전화): 손가락으로 누르기 좋게. 입력 글자 16px 는 iOS 가 화면을 저절로 키우지 않게 */
+@media (max-width: 768px) {
+  :root {
+    --control-height-sm: 36px;
+    --control-height: 40px;
+    --field-height: 44px;
+    --field-font-size: 16px;
+  }
 }
 
 /* ─── Reset ──────────────────────────────────────────────────── */
@@ -131,17 +287,28 @@
 body {
   margin: 0;
   min-height: 100vh;
-  font-family: "Pretendard", "Pretendard JP", "Noto Sans KR", -apple-system,
-    BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  /* 한국어는 낱말 단위로 줄을 바꾸고, 아주 긴 낱말·주소만 중간에서 자른다 */
+  word-break: keep-all;
+  overflow-wrap: break-word;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
 
-:lang(ja) {
-  font-family: "Pretendard JP", "Pretendard", "Noto Sans KR", sans-serif;
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /* ─── Typography ─────────────────────────────────────────────── */
@@ -175,12 +342,12 @@ body {
 .badge-danger {
   background: var(--err-subtle);
   color: var(--err);
-  border: 1px solid color-mix(in srgb, var(--err) 20%, transparent);
+  border: 1px solid var(--err-border);
 }
 
 .badge-soft {
   background: var(--accent-subtle);
-  color: var(--accent-hover);
+  color: var(--accent);
   border: 1px solid var(--accent-border);
 }
 
@@ -213,44 +380,47 @@ body {
 .input,
 .select {
   width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 9px 11px;
-  font-size: 14px;
+  min-height: var(--field-height);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
+  font-size: var(--field-font-size);
   font-family: inherit;
   color: var(--text);
-  background: var(--bg-elevated);
+  background: var(--bg-surface);
   transition: border-color 130ms ease, box-shadow 130ms ease;
 }
 
 .input::placeholder {
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .input:focus,
 .select:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--focus-ring);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring);
 }
 
 .select option {
-  background: var(--bg-elevated);
+  background: var(--bg-overlay);
   color: var(--text);
 }
 
 /* ─── Buttons ────────────────────────────────────────────────── */
 .button {
+  min-height: var(--control-height);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 600;
+  border-radius: var(--radius-control);
+  padding: var(--space-1) 14px;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
   font-family: inherit;
   cursor: pointer;
-  background: var(--bg-elevated);
-  color: var(--text-muted);
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  background: var(--bg-surface);
+  color: var(--text);
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease);
 }
 
 .button:hover {
@@ -259,24 +429,26 @@ body {
 }
 
 .button-primary {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-solid);
+  color: var(--on-accent);
   border-color: transparent;
 }
 
 .button-primary:hover {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
   border-color: transparent;
 }
 
 .button-danger {
   background: var(--err-subtle);
   color: var(--err);
-  border-color: color-mix(in srgb, var(--err) 20%, transparent);
+  border-color: var(--err-border);
 }
 
 .button-danger:hover {
-  background: color-mix(in srgb, var(--err) 18%, transparent);
+  background: var(--err-subtle);
+  border-color: var(--err);
+  color: var(--err);
 }
 
 .button-block {
@@ -321,10 +493,10 @@ body {
   color: var(--text-muted);
 }
 
-.status-ready   { border-color: color-mix(in srgb, var(--ok)   25%, transparent); }
-.status-loading { border-color: color-mix(in srgb, var(--info)  25%, transparent); }
-.status-empty   { border-color: color-mix(in srgb, var(--warn)  25%, transparent); }
-.status-error   { border-color: color-mix(in srgb, var(--err)   25%, transparent); }
+.status-ready   { border-color: var(--ok-border); }
+.status-loading { border-color: var(--info-border); }
+.status-empty   { border-color: var(--warn-border); }
+.status-error   { border-color: var(--err-border); }
 
 /* ─── Panel ──────────────────────────────────────────────────── */
 .panel {

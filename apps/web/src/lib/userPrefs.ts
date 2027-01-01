@@ -4,13 +4,17 @@ import type { CurrencyCode, Language } from "./displayPrefs";
 // ── 개인 설정 API (/core/users/me/settings) ─────────────────────────
 
 export type ThemeSetting = "light" | "dark" | "system";
+export type ThemeName = "fieldstack" | "high-contrast";
 export type StartupRoute = "home" | "marketplace";
 
 export interface ServerPrefs {
   language: Language;
   timezone: string | null;
   currency: CurrencyCode | null;
+  /** 모드 (라이트·다크·시스템 따르기) */
   theme: ThemeSetting | null;
+  /** 테마 이름. null=기본(fieldstack) */
+  themeName: ThemeName | null;
   startupRoute: StartupRoute | null;
   /** 내가 정한 모듈 순서. null=기본 순서. 목록(/core/modules/me)은 서버가 이 순서로 준다 */
   moduleOrder: string[] | null;

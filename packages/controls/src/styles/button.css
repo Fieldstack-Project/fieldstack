@@ -3,24 +3,25 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-height: var(--control-height);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 600;
+  border-radius: var(--radius-control);
+  padding: var(--space-1) 14px;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
   font-family: inherit;
   line-height: 1;
   cursor: pointer;
-  background: var(--bg-elevated);
-  color: var(--text-muted);
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  background: var(--bg-surface);
+  color: var(--text);
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease), opacity var(--duration-fast) var(--ease);
   white-space: nowrap;
   user-select: none;
   text-decoration: none;
 }
 .fs-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 .fs-btn:hover:not(:disabled) {
   background: var(--bg-hover);
@@ -33,22 +34,24 @@
 
 /* Variants */
 .fs-btn-primary {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-solid);
+  color: var(--on-accent);
   border-color: transparent;
 }
 .fs-btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-accent);
 }
 .fs-btn-danger {
   background: var(--err-subtle);
   color: var(--err);
-  border-color: color-mix(in srgb, var(--err) 20%, transparent);
+  border-color: var(--err-border);
 }
 .fs-btn-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--err) 18%, transparent);
+  background: var(--err-subtle);
+  border-color: var(--err);
+  color: var(--err);
 }
 .fs-btn-ghost {
   background: transparent;
@@ -62,8 +65,8 @@
 }
 
 /* Sizes */
-.fs-btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
-.fs-btn-lg { padding: 11px 20px; font-size: 15px; border-radius: 10px; }
+.fs-btn-sm { min-height: var(--control-height-sm); padding: var(--space-1) 10px; font-size: var(--font-size-small); }
+.fs-btn-lg { min-height: var(--control-height-lg); padding: var(--space-2) var(--space-5); font-size: var(--font-size-heading); }
 
 /* Modifiers */
 .fs-btn-block { width: 100%; }

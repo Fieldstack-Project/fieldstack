@@ -1,8 +1,7 @@
 .settings-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(6px);
+  background: var(--backdrop);
   z-index: 100;
   display: flex;
   align-items: center;
@@ -24,7 +23,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 18px;
-  box-shadow: 0 30px 72px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -140,7 +139,7 @@
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .settings-module-list {
@@ -180,7 +179,7 @@
 
 .settings-module-version {
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-weight: 400;
 }
 
@@ -245,7 +244,7 @@
 
 .settings-preview-label {
   font-weight: 700;
-  color: var(--text-faint);
+  color: var(--text-muted);
   margin-right: 4px;
 }
 
@@ -339,7 +338,7 @@
   flex-shrink: 0;
   width: 8px;
   height: 14px;
-  background-image: radial-gradient(circle, var(--text-faint) 1.2px, transparent 1.4px);
+  background-image: radial-gradient(circle, var(--border-strong) 1.2px, transparent 1.4px);
   background-size: 4px 5px;
 }
 

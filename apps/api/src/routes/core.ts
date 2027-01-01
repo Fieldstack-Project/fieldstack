@@ -218,7 +218,7 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
 
   /**
    * GET /core/users/me/settings — 현재 유저의 개인 설정
-   * { language, timezone(null=기기 시간대), currency(null=KRW), theme(null=system), startupRoute(null=home), moduleOrder(null=기본 순서), saved }
+   * { language, timezone(null=기기 시간대), currency(null=KRW), theme(밝기 모드, null=system), themeName(null=fieldstack), startupRoute(null=home), moduleOrder(null=기본 순서), saved }
    */
   router.get('/users/me/settings', auth, async (req, res) => {
     try {
@@ -230,7 +230,7 @@ export function createCoreRouter(services: AppServices, opts: { modulesDir?: str
 
   /**
    * PATCH /core/users/me/settings — 바꿀 칸만 보냄
-   * Body: { language?, timezone?(IANA 또는 null), currency?(KRW·USD·EUR·JPY·GBP 또는 null), theme?, startupRoute?, moduleOrder?(모듈 이름 배열 또는 null) }
+   * Body: { language?, timezone?(IANA 또는 null), currency?(KRW·USD·EUR·JPY·GBP 또는 null), theme?(light·dark·system), themeName?(fieldstack·high-contrast 또는 null), startupRoute?, moduleOrder?(모듈 이름 배열 또는 null) }
    */
   router.patch('/users/me/settings', auth, async (req, res) => {
     const parsed = PrefsPatch.safeParse(req.body ?? {});

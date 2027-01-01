@@ -61,9 +61,15 @@ function applyControlLabels(): void {
   });
 }
 
-applyControlLabels();
-i18n.on('initialized', applyControlLabels);
-i18n.on('languageChanged', applyControlLabels);
+/** <html lang> 도 지금 언어로 — 화면 읽기 프로그램·브라우저 번역·글꼴 고르기가 이 값을 본다 */
+function applyLanguage(): void {
+  applyControlLabels();
+  if (typeof document !== 'undefined') document.documentElement.lang = i18n.language;
+}
+
+applyLanguage();
+i18n.on('initialized', applyLanguage);
+i18n.on('languageChanged', applyLanguage);
 
 export default i18n;
 

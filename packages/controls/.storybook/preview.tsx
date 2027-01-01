@@ -1,19 +1,36 @@
 import type { Preview, Decorator } from '@storybook/react';
-import '../src/styles/controls.css';
 
-const withTheme: Decorator = (Story, context) => {
-  const theme = (context.globals.theme as string) ?? 'light';
-  document.documentElement.setAttribute('data-theme', theme);
+// 색·크기 값은 웹 앱의 global.css 한 곳에 있다
+import '../../../apps/web/src/styles/global.css';
+import '../src/styles/index.css';
+
+const withLook: Decorator = (Story, context) => {
+  const root = document.documentElement;
+  root.setAttribute('data-theme', (context.globals.theme as string) ?? 'fieldstack');
+  root.setAttribute('data-mode', (context.globals.mode as string) ?? 'light');
   return <Story />;
 };
 
 const preview: Preview = {
   globalTypes: {
     theme: {
-      description: 'Color theme',
-      defaultValue: 'light',
+      description: 'Theme',
+      defaultValue: 'fieldstack',
       toolbar: {
         title: 'Theme',
+        icon: 'paintbrush',
+        items: [
+          { value: 'fieldstack', title: 'Fieldstack' },
+          { value: 'high-contrast', title: 'High contrast' },
+        ],
+        dynamicTitle: true,
+      },
+    },
+    mode: {
+      description: 'Mode',
+      defaultValue: 'light',
+      toolbar: {
+        title: 'Mode',
         icon: 'circlehollow',
         items: [
           { value: 'light', icon: 'sun', title: 'Light' },
@@ -23,7 +40,7 @@ const preview: Preview = {
       },
     },
   },
-  decorators: [withTheme],
+  decorators: [withLook],
   parameters: {
     layout: 'centered',
     backgrounds: { disable: true },

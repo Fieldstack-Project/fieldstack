@@ -833,7 +833,7 @@ export function SubscriptionView() {
                     </div>
                   </div>
                 ) : (
-                  <span style={{ fontSize: "0.82rem", color: "var(--text-faint)" }}>{t("detail.noData")}</span>
+                  <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>{t("detail.noData")}</span>
                 )}
               </div>
 
@@ -844,7 +844,7 @@ export function SubscriptionView() {
                 {detailLoading ? (
                   <Skeleton variant="rect" height={80} />
                 ) : history.length === 0 ? (
-                  <span style={{ fontSize: "0.82rem", color: "var(--text-faint)" }}>{t("history.empty")}</span>
+                  <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>{t("history.empty")}</span>
                 ) : (
                   <div className="sub-history-timeline">
                     {[...history].reverse().map((h) => (
@@ -1065,7 +1065,7 @@ export function SubscriptionView() {
             <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={saving}>{t("cancel")}</Button>
             <Button
               variant="primary"
-              style={{ background: "var(--err)", borderColor: "var(--err)" }}
+              style={{ background: "var(--err-solid)", borderColor: "var(--err-solid)", color: "var(--on-err)" }}
               onClick={() => void handleDelete()}
               disabled={saving}
             >
@@ -1173,7 +1173,7 @@ export function SubscriptionView() {
                     </tbody>
                   </table>
                   {importPreview.rows.length > 10 && (
-                    <p style={{ fontSize: "0.78rem", color: "var(--text-faint)", marginTop: "0.5rem" }}>
+                    <p style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
                       {t("import.moreRows", { count: importPreview.rows.length - 10 })}
                     </p>
                   )}

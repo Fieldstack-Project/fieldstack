@@ -149,7 +149,7 @@
 .ledger-filter-tab.active {
   background: var(--bg-surface);
   color: var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 0 0 1px var(--border);
 }
 
 /* ── 테이블 셀 ───────────────────────────────────────────────── */
@@ -188,12 +188,12 @@
 }
 
 .ledger-badge.income  {
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  background: var(--ok-subtle);
   color: var(--ok);
 }
 
 .ledger-badge.expense {
-  background: color-mix(in srgb, var(--err) 12%, transparent);
+  background: var(--err-subtle);
   color: var(--err);
 }
 
@@ -261,13 +261,13 @@
 }
 
 .ledger-type-btn.active.income {
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  background: var(--ok-subtle);
   border-color: var(--ok);
   color: var(--ok);
 }
 
 .ledger-type-btn.active.expense {
-  background: color-mix(in srgb, var(--err) 12%, transparent);
+  background: var(--err-subtle);
   border-color: var(--err);
   color: var(--err);
 }
@@ -290,8 +290,8 @@
   width: 100%;
   padding: 8px 12px;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
   color: var(--text);
   font-size: 0.9rem;
   outline: none;
@@ -300,7 +300,7 @@
 }
 
 .ledger-form-input:focus {
-  border-color: var(--primary);
+  border-color: var(--accent);
 }
 
 .ledger-form-textarea {
@@ -343,8 +343,8 @@
 }
 
 .manage-tab.active {
-  color: var(--primary);
-  border-bottom-color: var(--primary);
+  color: var(--accent);
+  border-bottom-color: var(--accent);
   font-weight: 600;
 }
 
@@ -364,8 +364,8 @@
   width: 100%;
   padding: 8px 12px;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
   color: var(--text);
   font-size: 0.9rem;
   outline: none;
@@ -374,7 +374,7 @@
 }
 
 .manage-name-input:focus {
-  border-color: var(--primary);
+  border-color: var(--accent);
 }
 
 .manage-add-row {
@@ -387,7 +387,7 @@
   width: 36px;
   height: 36px;
   padding: 2px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--bg-surface);
   cursor: pointer;
@@ -430,7 +430,7 @@
 
 .manage-item-badge {
   font-size: 0.75rem;
-  color: var(--text-faint);
+  color: var(--text-muted);
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -463,7 +463,7 @@
 .manage-empty {
   padding: 16px;
   text-align: center;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: 0.875rem;
 }
 
@@ -544,15 +544,15 @@
 }
 
 .ledger-view-toggle-btn.active {
-  background: var(--primary);
-  color: #fff;
+  background: var(--accent-solid);
+  color: var(--on-accent);
 }
 
 /* ── 총 건수 힌트 ────────────────────────────────────────────── */
 
 .ledger-total-hint {
   font-size: 0.8rem;
-  color: var(--text-faint);
+  color: var(--text-muted);
   text-align: right;
   margin: 0;
 }
@@ -563,7 +563,7 @@
 .ledger-panel-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--backdrop);
   z-index: 200;
 }
 
@@ -668,7 +668,7 @@
   flex-shrink: 0;
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--text-faint);
+  color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.03em;
   padding-top: 1px;
@@ -686,7 +686,7 @@
 .ledger-panel-dl-meta dt,
 .ledger-panel-dl-meta dd {
   font-size: 0.8rem;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 /* 메모 */
@@ -810,7 +810,7 @@
 
 .ledger-donut-center-label {
   font-size: 11px;
-  fill: var(--text-faint);
+  fill: var(--text-muted);
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -829,7 +829,7 @@
   align-items: center;
   justify-content: center;
   font-size: 0.8rem;
-  color: var(--text-faint);
+  color: var(--text-muted);
   border: 2px dashed var(--border);
   border-radius: 50%;
   flex-shrink: 0;
@@ -1020,8 +1020,8 @@
   width: 100%;
   margin-top: 6px;
   padding: 6px 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   color: var(--text);
   font-size: 0.875rem;
@@ -1029,7 +1029,7 @@
 
 .manage-budget-input:focus {
   outline: none;
-  border-color: var(--primary);
+  border-color: var(--accent);
 }
 
 /* ── 영수증 ───────────────────────────────────────────────────── */
@@ -1043,7 +1043,7 @@
 
 .ledger-receipt-link {
   font-size: 0.8125rem;
-  color: var(--primary);
+  color: var(--accent);
   text-decoration: underline;
   background: none;
   border: none;
@@ -1083,7 +1083,7 @@
 .ledger-receipt-upload-label {
   display: inline-block;
   font-size: 0.8125rem;
-  color: var(--primary);
+  color: var(--accent);
   cursor: pointer;
   text-decoration: underline;
 }
@@ -1129,7 +1129,7 @@
 }
 
 .csv-import-file-label:hover {
-  border-color: var(--primary);
+  border-color: var(--accent);
   color: var(--text);
 }
 
@@ -1191,8 +1191,8 @@
 
 .csv-mapping-select {
   padding: 4px 8px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   color: var(--text);
   font-size: 0.8125rem;
@@ -1231,7 +1231,7 @@
 
 .csv-row-error td {
   color: var(--err);
-  background: color-mix(in srgb, var(--err) 6%, transparent);
+  background: var(--err-subtle);
 }
 
 .csv-row-dup td {
@@ -1242,7 +1242,7 @@
 .csv-preview-more {
   padding: 8px 12px;
   font-size: 0.75rem;
-  color: var(--text-faint);
+  color: var(--text-muted);
   margin: 0;
   text-align: center;
 }

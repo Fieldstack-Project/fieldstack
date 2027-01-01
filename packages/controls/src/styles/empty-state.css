@@ -15,12 +15,12 @@
 .fs-empty-title {
   margin: 4px 0 0;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 .fs-empty-desc {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-small);
   color: var(--text-muted);
   max-width: 32ch;
   line-height: 1.55;

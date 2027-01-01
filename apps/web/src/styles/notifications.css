@@ -75,8 +75,8 @@
   min-width: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--err);
-  color: #fff;
+  background: var(--err-solid);
+  color: var(--on-err);
   font-size: 11px;
   line-height: 18px;
   text-align: center;
@@ -120,13 +120,13 @@
   height: 8px;
   margin-top: 6px;
   border-radius: 50%;
-  background: var(--text-faint);
+  background: var(--border-strong);
 }
 
 .notify-item[data-level="error"] .notify-dot { background: var(--err); }
 .notify-item[data-level="warn"] .notify-dot { background: var(--warn); }
 .notify-item[data-level="ok"] .notify-dot { background: var(--ok); }
-.notify-item[data-level="info"] .notify-dot { background: var(--primary); }
+.notify-item[data-level="info"] .notify-dot { background: var(--accent-solid); }
 .notify-item:not([data-unread]) .notify-dot { opacity: 0.35; }
 
 .notify-body {
@@ -178,7 +178,7 @@
 .notify-item-meta {
   margin: 0;
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .notify-item-actions {

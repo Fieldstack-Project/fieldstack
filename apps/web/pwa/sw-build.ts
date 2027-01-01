@@ -12,9 +12,9 @@ import type { Plugin, ResolvedConfig } from "vite";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const TEMPLATE_PATH = path.join(HERE, "sw.template.js");
 
-/** 캐시하지 않는 빌드 파일 */
+/** 캐시하지 않는 빌드 파일 — 글꼴(93조각, 3MB)은 미리 받지 않고 화면이 쓰는 조각만 그때그때 받는다. 라이선스 글도 뺀다 */
 function skip(rel: string): boolean {
-  return rel === "sw.js" || rel.endsWith(".map") || path.basename(rel).startsWith(".");
+  return rel === "sw.js" || rel.endsWith(".map") || rel.endsWith(".woff2") || rel.startsWith("licenses/") || path.basename(rel).startsWith(".");
 }
 
 /** dist 안 정적 파일 → "/assets/index-abc.js" 같은 주소 목록 (정렬) */

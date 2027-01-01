@@ -3,9 +3,9 @@
   align-items: flex-start;
   gap: 10px;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   border: 1px solid;
-  font-size: 13px;
+  font-size: var(--font-size-small);
   line-height: 1.5;
 }
 .fs-alert-icon {
@@ -15,7 +15,7 @@
 }
 .fs-alert-body { flex: 1; }
 .fs-alert-title {
-  font-weight: 700;
+  font-weight: var(--font-weight-semibold);
   margin: 0 0 2px;
 }
 .fs-alert-msg { margin: 0; }
@@ -25,7 +25,7 @@
   cursor: pointer;
   color: inherit;
   opacity: 0.6;
-  font-size: 14px;
+  font-size: var(--font-size-body);
   padding: 0;
   line-height: 1;
   flex-shrink: 0;
@@ -34,21 +34,21 @@
 
 .fs-alert-success {
   background: var(--ok-subtle);
-  border-color: color-mix(in srgb, var(--ok) 25%, transparent);
+  border-color: var(--ok-border);
   color: var(--ok);
 }
 .fs-alert-warning {
   background: var(--warn-subtle);
-  border-color: color-mix(in srgb, var(--warn) 25%, transparent);
+  border-color: var(--warn-border);
   color: var(--warn);
 }
 .fs-alert-error {
   background: var(--err-subtle);
-  border-color: color-mix(in srgb, var(--err) 25%, transparent);
+  border-color: var(--err-border);
   color: var(--err);
 }
 .fs-alert-info {
   background: var(--info-subtle);
-  border-color: color-mix(in srgb, var(--info) 25%, transparent);
+  border-color: var(--info-border);
   color: var(--info);
 }

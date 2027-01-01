@@ -17,7 +17,7 @@
 
 .admin-lock-icon {
   font-size: 36px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .admin-lock-title {
@@ -63,7 +63,7 @@
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .admin-tabs-item {
@@ -91,7 +91,7 @@
 
 .admin-tabs-item[aria-current="page"] {
   background: var(--accent-subtle);
-  color: var(--accent-hover);
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -237,7 +237,7 @@
   display: inline-block;
   margin-top: 2px;
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .admin-audit-filters {
@@ -266,8 +266,8 @@
 
 .admin-audit-filter-btn[aria-pressed="true"] {
   background: var(--accent-subtle);
-  border-color: rgba(124, 124, 240, 0.3);
-  color: var(--accent-hover);
+  border-color: var(--accent-border);
+  color: var(--accent);
 }
 
 .admin-audit-type-badge {
@@ -280,7 +280,7 @@
   letter-spacing: 0.05em;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
-  color: var(--text-faint);
+  color: var(--text-muted);
   background: var(--bg-surface);
 }
 
@@ -317,7 +317,7 @@
 .admin-module-version {
   font-size: 11px;
   font-weight: 700;
-  color: var(--text-faint);
+  color: var(--text-muted);
   background: var(--bg-hover);
   border-radius: 999px;
   padding: 2px 7px;
@@ -326,7 +326,7 @@
 .admin-module-path {
   font-size: 12px;
   color: var(--text-muted);
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 /* ── 패널 보조 요소 ──────────────────────────────────────────── */
@@ -342,7 +342,7 @@
 .admin-panel-empty {
   margin: 0;
   font-size: 13px;
-  color: var(--text-faint);
+  color: var(--text-muted);
   padding: 12px 0;
   text-align: center;
 }
@@ -372,7 +372,7 @@
 .admin-panel-placeholder-desc {
   margin: 0;
   font-size: 12px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 /* ── PIN 변경 폼 ─────────────────────────────────────────────── */
@@ -390,14 +390,14 @@
 .admin-pin-hint {
   margin: 0;
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-muted);
   text-align: center;
 }
 
 .admin-pin-success {
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  border: 1px solid var(--ok-border);
   border-radius: 10px;
-  background: rgba(16, 185, 129, 0.07);
+  background: var(--ok-subtle);
   padding: 20px 14px;
   text-align: center;
   display: grid;
@@ -431,8 +431,7 @@
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(3px);
+  background: var(--backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -448,7 +447,7 @@
   padding: 24px 20px 18px;
   display: grid;
   gap: 18px;
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-lg);
 }
 
 .pin-modal-header {
@@ -491,12 +490,12 @@
 
 .pin-input-error {
   border-color: var(--err);
-  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.2);
+  box-shadow: 0 0 0 1px var(--err);
 }
 
 .pin-input-error:focus {
   border-color: var(--err);
-  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.2);
+  box-shadow: 0 0 0 1px var(--err);
 }
 
 .pin-error {
@@ -518,7 +517,7 @@
 .pin-modal-hint {
   margin: 0;
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-muted);
   text-align: center;
 }
 
@@ -533,13 +532,13 @@
 }
 
 .admin-reset-zone-warn {
-  border-color: rgba(245, 158, 11, 0.35);
-  background: rgba(245, 158, 11, 0.05);
+  border-color: var(--warn-border);
+  background: var(--warn-subtle);
 }
 
 .admin-reset-zone-danger {
-  border-color: rgba(239, 68, 68, 0.35);
-  background: rgba(239, 68, 68, 0.05);
+  border-color: var(--err-border);
+  background: var(--err-subtle);
 }
 
 .admin-reset-zone-header {
@@ -602,8 +601,8 @@
 }
 
 .admin-reset-done-ok {
-  border-color: rgba(16, 185, 129, 0.3);
-  background: rgba(16, 185, 129, 0.07);
+  border-color: var(--ok-border);
+  background: var(--ok-subtle);
 }
 
 .admin-reset-done-icon {
@@ -669,9 +668,9 @@
 
 /* ── Tunnel ───────────────────────────────────────────────────── */
 .admin-badge-ok {
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  background: var(--ok-subtle);
   color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 30%, transparent);
+  border-color: var(--ok-border);
 }
 
 .admin-tunnel-section {
@@ -704,16 +703,16 @@
 }
 
 .admin-tunnel-url {
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
-  color: var(--primary);
+  color: var(--accent);
   word-break: break-all;
   flex: 1;
 }
 
 .admin-tunnel-notice {
   font-size: 12px;
-  color: var(--text-faint);
+  color: var(--text-muted);
   margin: 4px 0 0;
   line-height: 1.6;
 }
@@ -843,27 +842,27 @@
 }
 
 .admin-table-pill-ok {
-  border-color: rgba(34, 197, 94, 0.3);
-  background: rgba(34, 197, 94, 0.08);
+  border-color: var(--ok-border);
+  background: var(--ok-subtle);
   color: var(--ok);
 }
 
 .admin-table-pill-err {
-  border-color: rgba(239, 68, 68, 0.3);
-  background: rgba(239, 68, 68, 0.08);
+  border-color: var(--err-border);
+  background: var(--err-subtle);
   color: var(--err);
 }
 
 .admin-table-pill-warn {
-  border-color: rgba(234, 179, 8, 0.3);
-  background: rgba(234, 179, 8, 0.08);
+  border-color: var(--warn-border);
+  background: var(--warn-subtle);
   color: var(--warn);
 }
 
 .admin-table-pill-accent {
-  border-color: rgba(124, 124, 240, 0.3);
+  border-color: var(--accent-border);
   background: var(--accent-subtle);
-  color: var(--accent-hover);
+  color: var(--accent);
 }
 
 .admin-table-actions {
@@ -919,7 +918,7 @@
 
 .admin-invite-token {
   flex: 1;
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text);
   word-break: break-all;
@@ -1039,10 +1038,10 @@ details.admin-status-card > summary {
   vertical-align: middle;
 }
 
-.admin-status-pill-ok { color: var(--ok); background: var(--ok-subtle); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
-.admin-status-pill-warn { color: var(--warn); background: var(--warn-subtle); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
-.admin-status-pill-err { color: var(--err); background: var(--err-subtle); border-color: color-mix(in srgb, var(--err) 30%, transparent); }
-.admin-status-pill-info { color: var(--info); background: var(--info-subtle); border-color: color-mix(in srgb, var(--info) 30%, transparent); }
+.admin-status-pill-ok { color: var(--ok); background: var(--ok-subtle); border-color: var(--ok-border); }
+.admin-status-pill-warn { color: var(--warn); background: var(--warn-subtle); border-color: var(--warn-border); }
+.admin-status-pill-err { color: var(--err); background: var(--err-subtle); border-color: var(--err-border); }
+.admin-status-pill-info { color: var(--info); background: var(--info-subtle); border-color: var(--info-border); }
 .admin-status-pill-muted { color: var(--text-muted); background: var(--bg-hover); }
 
 .admin-status-problems {

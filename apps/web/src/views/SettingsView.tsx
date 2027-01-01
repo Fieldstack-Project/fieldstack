@@ -16,11 +16,13 @@ import {
 } from "../lib/displayPrefs";
 import { sameOrder, sortByOrder } from "../lib/moduleOrder";
 import type { SsoNotice } from "../lib/sso";
+import type { Look } from "../lib/theme";
 import {
   savePrefs,
   timezoneOptions,
   type ServerPrefs,
   type StartupRoute,
+  type ThemeName,
   type ThemeSetting,
 } from "../lib/userPrefs";
 
@@ -37,8 +39,8 @@ interface SettingsViewProps {
   initialTab?: SettingsTab;
   /** 값이 바뀌면 모듈 목록을 다시 받는다 (사이드바에서 순서를 바꾼 뒤) */
   modulesRevision?: number;
-  /** 테마 미리보기 (저장 전) */
-  onPreviewTheme: (theme: ThemeSetting) => void;
+  /** 테마·고대비 미리보기 (저장 전) */
+  onPreviewLook: (look: Look) => void;
   onClose: () => void;
   onSaved: (next: ServerPrefs) => void;
   /** 비밀번호 바꾸기 화면으로 (#change-password) */
@@ -70,6 +72,7 @@ interface Draft {
   timezone: string | null;
   currency: CurrencyCode;
   theme: ThemeSetting;
+  themeName: ThemeName;
   startupRoute: StartupRoute;
 }
 
@@ -79,13 +82,14 @@ function draftFrom(p: ServerPrefs): Draft {
     timezone: p.timezone,
     currency: p.currency ?? "KRW",
     theme: p.theme ?? "system",
+    themeName: p.themeName ?? "fieldstack",
     startupRoute: p.startupRoute ?? "home",
   };
 }
 
 const PREVIEW_AT = new Date("2026-12-23T05:07:00.000Z");
 
-export function SettingsView({ prefs, initialTab = "general", modulesRevision = 0, onPreviewTheme, onClose, onSaved, onChangePassword, ssoNotice = null }: SettingsViewProps) {
+export function SettingsView({ prefs, initialTab = "general", modulesRevision = 0, onPreviewLook, onClose, onSaved, onChangePassword, ssoNotice = null }: SettingsViewProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const initial = useMemo(() => draftFrom(prefs), [prefs]);
@@ -171,11 +175,12 @@ export function SettingsView({ prefs, initialTab = "general", modulesRevision = 
     draft.timezone !== initial.timezone ||
     draft.currency !== initial.currency ||
     draft.theme !== initial.theme ||
+    draft.themeName !== initial.themeName ||
     draft.startupRoute !== initial.startupRoute;
 
   const handleClose = () => {
     if (isDirty && !window.confirm(t("settings.unsavedChanges"))) return;
-    onPreviewTheme(initial.theme);
+    onPreviewLook({ theme: initial.theme, themeName: initial.themeName });
     onClose();
   };
 
@@ -188,6 +193,7 @@ export function SettingsView({ prefs, initialTab = "general", modulesRevision = 
         timezone: draft.timezone,
         currency: draft.currency,
         theme: draft.theme,
+        themeName: draft.themeName,
         startupRoute: draft.startupRoute,
         ...(orderDirty ? { moduleOrder: orderedModules.map((m) => m.name) } : {}),
       });
@@ -306,12 +312,27 @@ export function SettingsView({ prefs, initialTab = "general", modulesRevision = 
               onChange={(e) => {
                 const next = e.target.value as ThemeSetting;
                 setDraft({ ...draft, theme: next });
-                onPreviewTheme(next);
+                onPreviewLook({ theme: next, themeName: draft.themeName });
               }}
               options={[
                 { label: t("settings.preference.themeLight"), value: "light" },
                 { label: t("settings.preference.themeDark"), value: "dark" },
                 { label: t("settings.preference.themeSystem"), value: "system" },
+              ]}
+            />
+          </FormField>
+          <FormField label={t("settings.preference.contrast")} htmlFor="settings-contrast" helpText={t("settings.preference.contrastHint")}>
+            <Select
+              id="settings-contrast"
+              value={draft.themeName}
+              onChange={(e) => {
+                const next = e.target.value as ThemeName;
+                setDraft({ ...draft, themeName: next });
+                onPreviewLook({ theme: draft.theme, themeName: next });
+              }}
+              options={[
+                { label: t("settings.preference.contrastDefault"), value: "fieldstack" },
+                { label: t("settings.preference.contrastHigh"), value: "high-contrast" },
               ]}
             />
           </FormField>

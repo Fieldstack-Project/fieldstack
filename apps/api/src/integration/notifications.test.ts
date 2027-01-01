@@ -145,13 +145,17 @@ describe('알림함 API', () => {
 
     expect((await sendJson(s.url, 'PATCH', '/core/users/me/settings', { timezone: 'Mars/Olympus' }, { token: userToken })).status).toBe(400);
     expect((await sendJson(s.url, 'PATCH', '/core/users/me/settings', { currency: 'BTC' }, { token: userToken })).status).toBe(400);
+    expect((await sendJson(s.url, 'PATCH', '/core/users/me/settings', { themeName: 'neon' }, { token: userToken })).status).toBe(400);
     expect((await sendJson(s.url, 'PATCH', '/core/users/me/settings', { unknown: 1 }, { token: userToken })).status).toBe(400);
     expect((await sendJson(s.url, 'PATCH', '/core/users/me/settings', {}, { token: userToken })).status).toBe(400);
 
     const saved = await sendJson(s.url, 'PATCH', '/core/users/me/settings', { language: 'ko', timezone: 'Asia/Seoul', currency: 'USD', theme: 'light' }, { token: userToken });
     expect(saved.status).toBe(200);
     const after = await getJson(s.url, '/core/users/me/settings', userToken);
-    expect(after.body.data).toEqual({ language: 'ko', timezone: 'Asia/Seoul', currency: 'USD', theme: 'light', startupRoute: 'marketplace', moduleOrder: null, languageSource: 'user', saved: true });
+    expect(after.body.data).toEqual({ language: 'ko', timezone: 'Asia/Seoul', currency: 'USD', theme: 'light', themeName: null, startupRoute: 'marketplace', moduleOrder: null, languageSource: 'user', saved: true });
+    // 테마(고대비)와 밝기 모드는 따로 저장
+    const hc = await sendJson(s.url, 'PATCH', '/core/users/me/settings', { themeName: 'high-contrast' }, { token: userToken });
+    expect(hc.body.data).toMatchObject({ theme: 'light', themeName: 'high-contrast' });
     // 다른 사람 설정은 그대로
     expect((await getJson(s.url, '/core/users/me/settings', adminToken)).body.data).toMatchObject({ currency: null, saved: false });
   });

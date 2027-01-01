@@ -123,26 +123,39 @@ TypeScript 계약(`ControlDescriptor`, `CONTROL_DESCRIPTORS`)과 P0/P0.5 React �
 
 ### 스타일
 
-- CSS 커스텀 프로퍼티 기반 다크 모드 디자인 토큰 (`apps/web/src/styles/global.css`).
+- 디자인 값은 `apps/web/src/styles/global.css` 한 곳(색·글꼴·글자 크기·간격·모서리·그림자). 색은 Radix Colors 3.0.0(강조 Iris, 회색 Slate, 상태 Green·Amber·Red·Blue), 이름은 쓰임새로 지음. CSS에 색을 직접 적지 말 것.
+- **테마 × 모드**: `<html>`의 `data-theme`(`fieldstack`·`high-contrast`)과 `data-mode`(`light`·`dark`). "시스템 따르기"는 `apps/web/src/lib/theme.ts`가 light·dark로 풀어 줌. 같은 규칙의 `apps/web/public/theme-init.js`가 첫 화면 전에 먼저 붙임 — 둘을 함께 고칠 것. 서버 값은 `users.theme`(모드)·`users.theme_name`(테마, 마이그레이션 021), API는 `theme`·`themeName`. 새 색 이름은 네 묶음 모두에 넣을 것.
+- **글자 대비**: 글자색은 어느 바탕에서든 4.5(고대비 7) 이상 — `apps/web/test/tokens.test.ts`가 값·없는 이름·직접 적은 색을 확인.
+- **글꼴**: Pretendard(92조각)와 JetBrains Mono를 `apps/web/src/styles/fonts/`에 함께 담음(OFL 전문은 `apps/web/public/licenses/`, CDN 금지). 숫자·영문도 Pretendard, `--font-mono`는 경로·로그·코드에만. 그냥 `monospace`는 윈도우에서 `\`를 `₩`로 보여 주므로 쓰지 말 것. 글꼴은 서비스 워커가 미리 받지 않음(`pwa/sw-build.ts`).
+- `<html lang>`은 `i18n/index.ts`가 지금 언어로 바꿈.
 - Tailwind는 쓰지 않음 — 화면(View)별 CSS 파일 + `global.css` CSS 변수(볼트 결정 #25, 지금은 넣지 않기로 정함).
 
 **CSS 변수명 — 반드시 `global.css` 기준을 사용할 것. `--fs-*` 접두사는 존재하지 않음.**
 
 | 용도 | 변수명 |
 |------|--------|
-| 배경 (기본) | `--bg` |
+| 배경 (화면 바탕) | `--bg` |
 | 배경 (카드/서피스) | `--bg-surface` |
 | 배경 (보조/elevated) | `--bg-elevated` |
 | 배경 (호버) | `--bg-hover` |
-| 테두리 | `--border` |
-| 테두리 (subtle) | `--border-subtle` |
-| 텍스트 (기본) | `--text` |
-| 텍스트 (보조) | `--text-muted` |
-| 텍스트 (희미) | `--text-faint` |
-| 강조색 | `--primary` / `--accent` |
-| 성공 | `--ok` |
-| 경고 | `--warn` |
-| 오류/위험 | `--err` |
+| 배경 (창·메뉴·알림) / 창 뒤 막 | `--bg-overlay` / `--backdrop` |
+| 테두리 / 줄 사이 | `--border` / `--border-subtle` |
+| 테두리 (입력 칸·체크 상자) | `--border-strong` |
+| 텍스트 (기본 / 보조) | `--text` / `--text-muted` (더 흐린 글자색은 없음) |
+| 강조색 (글자·아이콘·테두리) | `--accent` |
+| 강조색 (채운 단추, 위 글자) | `--accent-solid` `--accent-solid-hover` / `--on-accent` |
+| 강조색 (옅은 바탕, 그 테두리) | `--accent-subtle` / `--accent-border` |
+| 상태 글자 | `--ok` `--warn` `--err` `--info` |
+| 상태 바탕 / 테두리 | `--ok-subtle` / `--ok-border` (warn·err·info도 같음) |
+| 위험 (채운 단추, 위 글자) | `--err-solid` / `--on-err` |
+| 초점 표시 | `--focus-ring` |
+| 글꼴 / 글자 크기 | `--font-sans` `--font-mono` / `--font-size-caption`(12) `-small`(13) `-body`(14) `-heading`(16) `-title`(20) `-display`(28) |
+| 간격 (숫자 × 4px) | `--space-1` … `--space-12` |
+| 모서리 | `--radius-sm`(6) `--radius-control`(8) `--radius-card`(12) `--radius-sheet`(16) |
+| 누르는 것의 높이 | `--control-height-sm` `--control-height` `--control-height-lg` `--field-height` |
+| 그림자 (떠 있는 것만) | `--shadow-sm` `--shadow-md` `--shadow-lg` |
+
+> `--primary`·`--accent-hover`·`--text-faint`는 저장소 밖 모듈용으로만 남긴 예전 이름 — 저장소 안에서는 쓰지 말 것(시험이 막음).
 
 > ⚠️ `--fs-border`, `--fs-text-primary`, `--fs-bg-secondary` 등 `--fs-` 접두사 변수는 정의되어 있지 않아 항상 빈 값으로 처리됨. 절대 사용 금지.
 
