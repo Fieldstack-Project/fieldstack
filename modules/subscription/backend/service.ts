@@ -166,8 +166,9 @@ export class SubscriptionService {
   }
 
   async findAll(userId: string): Promise<Subscription[]> {
+    // 같은 시각에 만든 것도 늘 같은 순서로 (SQLite 는 1/1000초까지만 적는다)
     const rows = await this.db.query<Record<string, unknown>>(
-      `SELECT * FROM subscription_services WHERE user_id = $1 ORDER BY created_at DESC`,
+      `SELECT * FROM subscription_services WHERE user_id = $1 ORDER BY created_at DESC, id`,
       [userId],
     );
     return rows.map((r) => this.mapRow(r));

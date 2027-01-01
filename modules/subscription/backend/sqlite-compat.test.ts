@@ -35,6 +35,14 @@ function strip<T>(value: T): T {
   ) as T;
 }
 
+/**
+ * 만든 시각을 정해 준다. 잇달아 만들면 SQLite(1/1000초)에서는 같은 시각이 되고 PostgreSQL(1/1000000초)에서는 아닐 수 있어,
+ * 그대로 두면 목록 순서 비교가 가끔 어긋난다.
+ */
+async function setCreatedAt(db: DbProvider, id: string, at: string): Promise<void> {
+  await db.query('UPDATE subscription_services SET created_at = $1 WHERE id = $2', [at, id]);
+}
+
 async function subscriptionScenario(db: DbProvider) {
   const svc = new SubscriptionService(db);
   const sub = await svc.create(USER, {
@@ -44,6 +52,8 @@ async function subscriptionScenario(db: DbProvider) {
   const yearly = await svc.create(USER, {
     serviceName: '클라우드', currentAmount: 99, currency: 'USD', billingCycle: 'yearly', billingDay: 22, startedAt: '2025-12-22',
   });
+  await setCreatedAt(db, sub.id, '2026-12-01T00:00:00.000Z');
+  await setCreatedAt(db, yearly.id, '2026-12-01T00:00:00.001Z');
   await svc.addHistoryEvent(USER, sub.id, { eventType: 'price_change', effectiveDate: '2026-06-05', amount: 17000, currency: 'KRW', reason: '인상' });
   await svc.addHistoryEvent(USER, sub.id, { eventType: 'memo', effectiveDate: '2026-07-01', note: '메모' });
   const note = await svc.addNote(sub.id, { content: '가족 공유' });
@@ -135,5 +145,20 @@ describe('SQLite에서 구독', () => {
     expect(sqlite.notes.map((n) => n.content)).toEqual(['가족 공유']);
     expect(sqlite.otherCannotSee).toBeNull();
     expect(sqlite.deleted).toBe(true);
+  });
+
+  it('같은 시각에 만든 구독도 두 DB 에서 늘 같은 순서(id)로 나온다', async () => {
+    for (const { name, db } of backends) {
+      const svc = new SubscriptionService(db);
+      const ids: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        const s = await svc.create(OTHER, {
+          serviceName: `구독 ${i}`, currentAmount: 1000, currency: 'KRW', billingCycle: 'monthly', billingDay: 1, startedAt: '2026-01-01',
+        });
+        await setCreatedAt(db, s.id, '2026-12-01T00:00:00.000Z');
+        ids.push(s.id);
+      }
+      expect((await svc.findAll(OTHER)).map((s) => s.id), name).toEqual([...ids].sort());
+    }
   });
 });
