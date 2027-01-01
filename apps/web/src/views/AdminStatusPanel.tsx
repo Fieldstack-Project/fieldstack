@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { Button, FormField, Input, Modal, Select, Switch } from "@fieldstack/controls";
+import { Button, FormField, Icon, Input, Modal, Select, Switch } from "@fieldstack/controls";
 
 import { apiFetch } from "../lib/apiFetch";
 import { formatDateTime } from "../lib/displayPrefs";
@@ -307,7 +307,7 @@ function IntegrationCard({ item, onChanged }: { item: IntegrationStatus; onChang
             {t("adminStatus.int.check")}
           </Button>
         )}
-        {item.homepage && <a className="admin-status-link" href={item.homepage} target="_blank" rel="noreferrer">{t("adminStatus.int.homepage")} ↗</a>}
+        {item.homepage && <a className="admin-status-link" href={item.homepage} target="_blank" rel="noreferrer">{t("adminStatus.int.homepage")} <Icon name="external-link" size="sm" /></a>}
       </div>
       {message && <p className="admin-status-ok-text" role="status">{message}</p>}
       {error && <p className="admin-status-err-text" role="alert">{error}</p>}

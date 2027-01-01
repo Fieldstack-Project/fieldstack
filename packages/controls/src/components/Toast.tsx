@@ -6,7 +6,9 @@ import {
   type ReactNode,
 } from 'react';
 
+import type { IconName } from '../icons.js';
 import { controlLabels } from '../labels.js';
+import { Icon } from './Icon.js';
 
 export type ToastVariant = 'success' | 'warning' | 'error' | 'info';
 
@@ -23,11 +25,11 @@ export interface ToastContextValue {
   dismiss: (id: string) => void;
 }
 
-const ICONS: Record<ToastVariant, string> = {
-  success: '✓',
-  warning: '⚠',
-  error:   '✕',
-  info:    'ℹ',
+const ICONS: Record<ToastVariant, IconName> = {
+  success: 'circle-check',
+  warning: 'triangle-alert',
+  error:   'circle-x',
+  info:    'info',
 };
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -69,9 +71,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             className={`fs-toast fs-toast-${item.variant}`}
             role={item.variant === 'error' ? 'alert' : 'status'}
           >
-            <span className="fs-toast-icon" aria-hidden="true">
-              {ICONS[item.variant]}
-            </span>
+            <Icon name={ICONS[item.variant]} className="fs-toast-icon" />
             <div className="fs-toast-body">
               {item.title && <p className="fs-toast-title">{item.title}</p>}
               <p className="fs-toast-msg">{item.message}</p>
@@ -82,7 +82,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               onClick={() => dismiss(item.id)}
               aria-label={controlLabels().closeNotification}
             >
-              ✕
+              <Icon name="x" />
             </button>
           </div>
         ))}

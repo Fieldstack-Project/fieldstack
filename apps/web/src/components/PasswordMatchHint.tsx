@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 
+import { Icon } from "@fieldstack/controls";
+
 import { passwordMatchState } from "../lib/passwordMatch";
 
 import "../styles/password-rules.css";
@@ -20,7 +22,7 @@ export function PasswordMatchHint({ password, confirm, id }: PasswordMatchHintPr
     <p id={id} className={`pw-match pw-match-${state}`} aria-live="polite">
       {state !== "empty" && (
         <>
-          <span className="pw-rule-mark" aria-hidden="true">{state === "match" ? "✓" : "✗"}</span>
+          <Icon name={state === "match" ? "check" : "x"} size="sm" />
           <span>{state === "match" ? t("passwordMatch.match") : t("passwordMatch.mismatch")}</span>
         </>
       )}

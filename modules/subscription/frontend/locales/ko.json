@@ -74,7 +74,7 @@
     "categoryPlaceholder": "스트리밍, 클라우드..."
   },
   "title": "정기 구독",
-  "add": "+ 구독 추가",
+  "add": "구독 추가",
   "summary": {
     "monthly": "월간 구독료",
     "yearly": "연간 {{amount}}",
@@ -93,13 +93,13 @@
   },
   "empty": {
     "title": "구독 서비스가 없습니다",
-    "desc": "+ 구독 추가 버튼으로 첫 구독을 등록해보세요."
+    "desc": "구독 추가 버튼으로 첫 구독을 등록해보세요."
   },
   "active": "활성",
   "inactive": "비활성",
   "nextPaymentOn": "다음 결제일: {{date}}",
   "history": {
-    "add": "+ 히스토리",
+    "add": "히스토리",
     "title": "히스토리",
     "empty": "히스토리 없음",
     "effectiveOn": "적용일: {{date}}",

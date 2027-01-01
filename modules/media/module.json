@@ -5,7 +5,7 @@
   "description": "media:description",
   "enabled": true,
   "dependencies": [],
-  "icon": "🎬",
+  "icon": "clapperboard",
   "routes": {
     "frontend": "/media",
     "api": "/api/media"

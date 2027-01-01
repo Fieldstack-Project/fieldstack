@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { Button, Checkbox, FormField, Input, Modal, Select } from "@fieldstack/controls";
+import { Button, Checkbox, FormField, Icon, Input, Modal, Select } from "@fieldstack/controls";
 
 import i18n from "../i18n";
 import { apiFetch } from "../lib/apiFetch";
 import { bytes, Pill, Row, storageKindText, storageState, when, type StorageBackendInfo } from "./AdminStatusPanel";
+
+/** "어디에서 → 어디로"의 화살표 */
+function ArrowTo() {
+  return <> <Icon name="arrow-right" size="sm" /> </>;
+}
 
 // ─── 저장소 관리 (단계 11) ──────────────────────────────────────────────────────
 // 저장소 추가(NAS·S3)·시험·기본값·모듈/파일 종류별 덮어쓰기·옮기기 작업(미리보기 → 실행 → 원본 지우기).
@@ -51,7 +56,9 @@ function TestSteps({ test }: { test: TestResult }) {
   return (
     <div className={test.ok ? "admin-status-ok-text" : "admin-status-err-text"} role={test.ok ? "status" : "alert"}>
       {test.ok ? t("adminStorage.testOk") : t("adminStorage.testFailed", { code: test.code ? ` [${test.code}]` : "", error: test.error ?? "" })}
-      <span className="admin-status-muted"> — {test.steps.filter((s) => s.ok).map((s) => s.step).join(" → ") || "—"}</span>
+      <span className="admin-status-muted"> — {test.steps.some((s) => s.ok)
+        ? test.steps.filter((s) => s.ok).map((s, i) => <Fragment key={s.step}>{i > 0 && <ArrowTo />}{s.step}</Fragment>)
+        : "—"}</span>
     </div>
   );
 }
@@ -399,7 +406,7 @@ export function AdminStoragePanel() {
         {preview && (
           <div className="admin-storage-preview" aria-label={t("adminStorage.previewLabel")}>
             <p>
-              <strong>{name(move.from)} → {name(move.to)}</strong>: {t("adminStorage.previewSummary", { count: preview.total, size: bytes(preview.bytes), toMove: preview.toMove, targetHasCopy: preview.targetHasCopy, sourceMissing: preview.sourceMissing })}
+              <strong>{name(move.from)}<ArrowTo />{name(move.to)}</strong>: {t("adminStorage.previewSummary", { count: preview.total, size: bytes(preview.bytes), toMove: preview.toMove, targetHasCopy: preview.targetHasCopy, sourceMissing: preview.sourceMissing })}
             </p>
             {preview.problems.map((p) => <p key={p} className="admin-status-err-text">{p}</p>)}
             {!preview.canRun && preview.total === 0 && <p className="admin-status-muted">{t("adminStorage.nothingToMove")}</p>}
@@ -426,7 +433,7 @@ export function AdminStoragePanel() {
               const tone = JOB_TONE[j.status];
               return (
                 <li key={j.id}>
-                  <Pill tone={tone}>{text}</Pill> {name(j.from)} → {name(j.to)}{j.module ? ` · ${j.kind ? `${j.module}:${j.kind}` : j.module}` : ""}
+                  <Pill tone={tone}>{text}</Pill> {name(j.from)}<ArrowTo />{name(j.to)}{j.module ? ` · ${j.kind ? `${j.module}:${j.kind}` : j.module}` : ""}
                   <span className="admin-status-muted"> · {when(j.createdAt)}</span>
                   {j.status === "running" && <span> · {phaseText(t, j.phase)} {j.done}/{j.total}</span>}
                   {j.result && j.status === "done" && (

@@ -1,0 +1,12 @@
+/* 크기와 선 굵기는 여기서만 정한다 — 그림(icons.ts)이 무엇이든 같은 값이 된다 */
+.fs-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  width: var(--icon-size-md);
+  height: var(--icon-size-md);
+  stroke-width: var(--icon-stroke);
+  vertical-align: -0.15em; /* 글 가운데에 끼었을 때 글자 높이와 맞게 */
+}
+.fs-icon-sm { width: var(--icon-size-sm); height: var(--icon-size-sm); }
+.fs-icon-lg { width: var(--icon-size-lg); height: var(--icon-size-lg); }
+.fs-icon-xl { width: var(--icon-size-xl); height: var(--icon-size-xl); }

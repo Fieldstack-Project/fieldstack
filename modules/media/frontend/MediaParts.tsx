@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { Alert, Button, Checkbox, FormField, Input, Modal, Select, Textarea } from "@fieldstack/controls";
+import { Alert, Button, Checkbox, FormField, Icon, Input, Modal, Select, Textarea, type IconName } from "@fieldstack/controls";
 
 import {
   ENTRY_TYPE_LABEL,
@@ -21,7 +21,7 @@ import { t } from "./i18n";
 // ── 포스터 (로그인 토큰이 필요해 받아서 blob 주소로) ────────────────────
 
 /** load 가 준 blob 주소의 그림. load 가 없거나 받지 못하면 empty 를 넣은 빈 자리. version 이 바뀌면 다시 받는다 */
-export function BlobImg({ load, version, alt, empty, className = "" }: { load: (() => Promise<string | null>) | null; version: string; alt: string; empty: string; className?: string }) {
+export function BlobImg({ load, version, alt, empty, className = "" }: { load: (() => Promise<string | null>) | null; version: string; alt: string; empty: IconName; className?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   // 화면에 가까워질 때만 받는다 (작품이 많은 목록에서 포스터를 한꺼번에 받지 않게)
   const [near, setNear] = useState(false);
@@ -53,7 +53,7 @@ export function BlobImg({ load, version, alt, empty, className = "" }: { load: (
       if (made) URL.revokeObjectURL(made);
     };
   }, [version, near]);
-  if (!url) return <div ref={holder} className={`media-poster media-poster-empty ${className}`} aria-hidden="true">{empty}</div>;
+  if (!url) return <div ref={holder} className={`media-poster media-poster-empty ${className}`} aria-hidden="true"><Icon name={empty} size="xl" /></div>;
   return <img className={`media-poster ${className}`} src={url} alt={alt} />;
 }
 
@@ -64,7 +64,7 @@ export function WorkPoster({ work, className = "" }: { work: MediaWorkSummary; c
       load={work.hasPoster ? () => mediaApi.posterUrl(work.id) : null}
       version={`${work.id}:${work.posterVersion ?? ""}`}
       alt={t("posterAlt", { title: mainTitle(work) })}
-      empty={work.kind === "movie" ? "🎞" : "📺"}
+      empty={work.kind === "movie" ? "film" : "tv"}
       className={className}
     />
   );
@@ -95,7 +95,7 @@ export function UndoBar({ state, onUndo, onClose }: { state: UndoState | null; o
         </button>
       )}
       <button type="button" className="media-undo-close" onClick={onClose} aria-label={t("close")}>
-        ✕
+        <Icon name="x" />
       </button>
     </div>
   );
@@ -433,7 +433,7 @@ export function CategoryModal({
             <Button size="sm" variant="ghost" aria-label={t("deleteNamed", { name: c.name })} onClick={() => {
               if (window.confirm(t("categories.confirmDelete", { name: c.name }))) void run(() => mediaApi.deleteCategory(c.id));
             }}>
-              ✕
+              <Icon name="x" />
             </Button>
           </div>
         ))}

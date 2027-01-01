@@ -1,6 +1,8 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Icon, toIconName } from "@fieldstack/controls";
+
 import { dropGap, gapToIndex, ReorderGesture } from "../lib/dragReorder";
 import { moveItem } from "../lib/moduleOrder";
 import type { ModuleSubRoute } from "../moduleRegistry";
@@ -13,6 +15,7 @@ export interface SidebarModule {
   displayName: string;
   basePath: string;
   enabled: boolean;
+  /** module.json 의 아이콘 이름. 모르는 이름이면 기본 아이콘 */
   icon?: string;
 }
 
@@ -193,7 +196,7 @@ export function SidebarModuleList({ modules, route, subRoute, moduleSubNav, onOp
                 }}
                 onClick={() => onOpen(mod.name)}
               >
-                <span className="shell-nav-icon" aria-hidden="true">{mod.icon ?? "📦"}</span>
+                <Icon name={toIconName(mod.icon)} size="lg" />
                 <span className="shell-nav-text">{label}</span>
               </button>
 
@@ -208,9 +211,7 @@ export function SidebarModuleList({ modules, route, subRoute, moduleSubNav, onOp
                         aria-current={subRoute === sub.key ? "page" : undefined}
                         onClick={() => onOpen(sub.key ? `${mod.name}/${sub.key}` : mod.name)}
                       >
-                        {sub.icon && (
-                          <span className="shell-subnav-icon" aria-hidden="true">{sub.icon}</span>
-                        )}
+                        {sub.icon && <Icon name={sub.icon} size="sm" />}
                         <span className="shell-subnav-text">{sub.label}</span>
                       </button>
                     </li>

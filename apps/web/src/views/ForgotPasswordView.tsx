@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Alert, Button, Checkbox, FormField, Input } from '@fieldstack/controls';
+import { Alert, Button, Checkbox, FormField, Icon, Input } from '@fieldstack/controls';
 import { validatePassword } from '@fieldstack/core/browser';
 
 import { PasswordMatchHint } from '../components/PasswordMatchHint';
@@ -83,28 +83,28 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
       <main className="fpw-shell">
         <section className="panel fpw-panel" aria-labelledby="fpw-title">
           <div className="fpw-header">
-            <span className="fpw-icon" aria-hidden="true">🔑</span>
+            <Icon name="key-round" size="xl" className="fpw-icon" />
             <h1 className="fpw-title" id="fpw-title">{t('forgotPassword.title')}</h1>
             <p className="fpw-desc">{t('forgotPassword.desc')}</p>
           </div>
 
           <div className="fpw-choice-list">
             <button className="fpw-choice-card" type="button" onClick={() => setStep('email')}>
-              <span className="fpw-choice-icon" aria-hidden="true">📧</span>
+              <Icon name="mail" size="lg" className="fpw-choice-icon" />
               <span className="fpw-choice-body">
                 <span className="fpw-choice-label">{t('forgotPassword.emailChoice')}</span>
                 <span className="fpw-choice-desc">{t('forgotPassword.emailChoiceDesc')}</span>
               </span>
-              <span className="fpw-choice-arrow" aria-hidden="true">›</span>
+              <Icon name="chevron-right" size="md" className="fpw-choice-arrow" />
             </button>
 
             <button className="fpw-choice-card" type="button" onClick={() => setStep('token')}>
-              <span className="fpw-choice-icon" aria-hidden="true">🛡️</span>
+              <Icon name="ticket" size="lg" className="fpw-choice-icon" />
               <span className="fpw-choice-body">
                 <span className="fpw-choice-label">{t('forgotPassword.tokenChoice')}</span>
                 <span className="fpw-choice-desc">{t('forgotPassword.tokenChoiceDesc')}</span>
               </span>
-              <span className="fpw-choice-arrow" aria-hidden="true">›</span>
+              <Icon name="chevron-right" size="md" className="fpw-choice-arrow" />
             </button>
           </div>
 
@@ -123,7 +123,7 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
       <main className="fpw-shell">
         <section className="panel fpw-panel" aria-labelledby="fpw-title">
           <div className="fpw-header">
-            <span className="fpw-icon" aria-hidden="true">📧</span>
+            <Icon name="mail" size="xl" className="fpw-icon" />
             <h1 className="fpw-title" id="fpw-title">{t('forgotPassword.emailUnavailableTitle')}</h1>
             <p className="fpw-desc">{t('forgotPassword.emailUnavailableDesc')}</p>
           </div>
@@ -160,7 +160,7 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
       <main className="fpw-shell">
         <section className="panel fpw-panel" aria-labelledby="fpw-title">
           <div className="fpw-header">
-            <span className="fpw-icon" aria-hidden="true">🛡️</span>
+            <Icon name="ticket" size="xl" className="fpw-icon" />
             <h1 className="fpw-title" id="fpw-title">{t('forgotPassword.tokenTitle')}</h1>
             <p className="fpw-desc">{t('forgotPassword.tokenDesc')}</p>
           </div>
@@ -236,7 +236,7 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
       <main className="fpw-shell">
         <section className="panel fpw-panel" aria-labelledby="fpw-title">
           <div className="fpw-header">
-            <span className="fpw-icon" aria-hidden="true">✅</span>
+            <Icon name="circle-check" size="xl" className="fpw-icon" />
             <h1 className="fpw-title" id="fpw-title">{t('forgotPassword.newPasswordTitle')}</h1>
             <p className="fpw-desc">{t('forgotPassword.newPasswordDesc')}</p>
           </div>
@@ -307,7 +307,7 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
     <main className="fpw-shell">
       <section className="panel fpw-panel" aria-labelledby="fpw-title">
         <div className="fpw-header">
-          <span className="fpw-icon" aria-hidden="true">🎉</span>
+          <Icon name="circle-check" size="xl" className="fpw-icon" />
           <h1 className="fpw-title" id="fpw-title">{t('forgotPassword.doneTitle')}</h1>
           <p className="fpw-desc">{t('forgotPassword.doneDesc')}</p>
         </div>

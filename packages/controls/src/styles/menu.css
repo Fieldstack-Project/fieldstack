@@ -1,0 +1,53 @@
+.fs-menu-root { display: inline-flex; }
+.fs-menu-trigger-icon { width: var(--control-height-sm); padding: 0; }
+.fs-btn-lg.fs-menu-trigger-icon { width: var(--control-height-lg); }
+
+/* 브라우저의 맨 위 층(popover)에 뜬다. 자리(left·top)는 floating.ts 가 정한다 */
+.fs-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 160px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  animation: fs-fade-in var(--duration-fast) var(--ease);
+}
+.fs-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-3);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  text-align: start;
+  cursor: pointer;
+}
+.fs-menu-item .fs-icon { color: var(--text-muted); }
+.fs-menu-item:hover:not(:disabled),
+.fs-menu-item:focus { background: var(--bg-hover); }
+.fs-menu-item:focus { outline: none; }
+.fs-menu-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.fs-menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
+.fs-menu-item-danger,
+.fs-menu-item-danger .fs-icon { color: var(--err); }
+.fs-menu-item-separated { position: relative; margin-top: 9px; }
+.fs-menu-item-separated::before {
+  content: '';
+  position: absolute;
+  inset: -5px var(--space-1) auto;
+  height: 1px;
+  background: var(--border-subtle);
+}

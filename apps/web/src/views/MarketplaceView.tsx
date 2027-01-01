@@ -7,7 +7,7 @@ export function MarketplaceView() {
   return (
     <section className="panel" aria-labelledby="marketplace-title">
       <EmptyState
-        icon="⬡"
+        icon="blocks"
         title={t("marketplace.title")}
         description={t("marketplace.comingSoon")}
       />

@@ -74,7 +74,7 @@
     "categoryPlaceholder": "Streaming, cloud…"
   },
   "title": "Subscriptions",
-  "add": "+ Add subscription",
+  "add": "Add subscription",
   "summary": {
     "monthly": "Monthly cost",
     "yearly": "Yearly {{amount}}",
@@ -93,13 +93,13 @@
   },
   "empty": {
     "title": "No subscriptions",
-    "desc": "Use \"+ Add subscription\" to add your first one."
+    "desc": "Use \"Add subscription\" to add your first one."
   },
   "active": "Active",
   "inactive": "Inactive",
   "nextPaymentOn": "Next payment: {{date}}",
   "history": {
-    "add": "+ History",
+    "add": "History",
     "title": "History",
     "empty": "No history",
     "effectiveOn": "Effective: {{date}}",

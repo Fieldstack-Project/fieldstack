@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Alert, Button, Modal, Spinner } from "@fieldstack/controls";
+import { Alert, Button, Icon, Modal, Spinner } from "@fieldstack/controls";
 
 import { formatDateTime } from "../../../apps/web/src/lib/displayPrefs";
 
@@ -159,7 +159,7 @@ export function SeriesSection({ work, state }: { work: MediaWorkDetail; state: S
       <div className="media-section-head">
         <h3 id="media-sec-series" className="media-section-title">{t("series.title")}</h3>
         <div className="media-head-actions">
-          <Button size="sm" disabled={series === null || fetching} onClick={() => setAdding(true)}>{t("series.add")}</Button>
+          <Button size="sm" disabled={series === null || fetching} onClick={() => setAdding(true)}><Icon name="plus" /> {t("series.add")}</Button>
           <Button size="sm" variant="ghost" loading={fetching} disabled={series === null || adds.pending.size > 0} onClick={state.refetch}>
             {t("info.refresh")}
           </Button>
@@ -281,7 +281,7 @@ function SeriesCard({ work, item, busy, onRecord, onPair, onRemove }: { work: Me
         load={item.posterVersion ? () => infoApi.seriesPosterUrl(work.id, item.id) : null}
         version={`${item.id}:${item.posterVersion ?? ""}`}
         alt={t("posterAlt", { title: item.title })}
-        empty={item.type === "movie" ? "🎞" : "📺"}
+        empty={item.type === "movie" ? "film" : "tv"}
         className="media-tile-poster"
       />
       <div className="media-tile-body">
@@ -319,7 +319,7 @@ function SeriesCard({ work, item, busy, onRecord, onPair, onRemove }: { work: Me
         <span className="media-series-links">
           {item.links.map((l) => (
             <a key={l.provider} href={l.url} target="_blank" rel="noopener noreferrer" aria-label={named(t("info.openPage", { source: PROVIDER_NAME[l.provider] }))}>
-              {PROVIDER_NAME[l.provider]} ↗
+              {PROVIDER_NAME[l.provider]} <Icon name="external-link" size="sm" />
             </a>
           ))}
         </span>

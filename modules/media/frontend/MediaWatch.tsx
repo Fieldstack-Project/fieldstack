@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Alert, Button, FormField, Input, Modal, Select } from "@fieldstack/controls";
+import { Alert, Button, FormField, Icon, Input, Modal, Select } from "@fieldstack/controls";
 
 import { formatDateTime } from "../../../apps/web/src/lib/displayPrefs";
 
@@ -141,7 +141,7 @@ export function WatchSection({ work, onChanged }: { work: MediaWorkDetail; onCha
       <div className="media-section-head">
         <h3 id="media-sec-ott" className="media-section-title">{t("watch.title")}</h3>
         <div className="media-head-actions">
-          <Button size="sm" variant="ghost" onClick={() => setEdit({ service: null, link: null })}>{t("watch.addLink")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setEdit({ service: null, link: null })}><Icon name="plus" /> {t("watch.addLink")}</Button>
           {linked && <Button size="sm" variant="ghost" onClick={() => setChoosing(true)}>{t("watch.regions")}</Button>}
         </div>
       </div>
@@ -229,7 +229,7 @@ function RegionBlock({ name, watch, work, onEdit }: { name: string; watch: Regio
       )}
       {watch.link && (
         <a className="media-ott-more" href={watch.link} target="_blank" rel="noopener noreferrer">
-          {t("info.openPage", { source: "TMDB" })} ↗
+          {t("info.openPage", { source: "TMDB" })} <Icon name="external-link" size="sm" />
         </a>
       )}
     </div>
@@ -257,7 +257,7 @@ function ServiceItem({ service, to, onEdit }: { service: WatchService; to: Retur
         body
       )}
       <button type="button" className="media-ott-edit" aria-label={t("watch.editLink", { name: service.name })} title={t("watch.editLink", { name: service.name })} onClick={onEdit}>
-        ✎
+        <Icon name="pencil" size="sm" />
       </button>
     </li>
   );
@@ -370,10 +370,10 @@ export function RegionsModal({ open, onClose, onSaved }: { open: boolean; onClos
             <li key={r} className="media-row">
               <span className="media-row-main">{regionName(r)}</span>
               {i > 0 && (
-                <button type="button" className="media-link-btn" aria-label={t("watch.regionUp", { name: regionName(r) })} onClick={() => up(i)}>↑</button>
+                <button type="button" className="media-link-btn" aria-label={t("watch.regionUp", { name: regionName(r) })} onClick={() => up(i)}><Icon name="chevron-up" /></button>
               )}
               {list.length > 1 && (
-                <button type="button" className="media-link-btn" aria-label={t("watch.regionRemove", { name: regionName(r) })} onClick={() => setRegions(list.filter((x) => x !== r))}>✕</button>
+                <button type="button" className="media-link-btn" aria-label={t("watch.regionRemove", { name: regionName(r) })} onClick={() => setRegions(list.filter((x) => x !== r))}><Icon name="x" /></button>
               )}
             </li>
           ))}

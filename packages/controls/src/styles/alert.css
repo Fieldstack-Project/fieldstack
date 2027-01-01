@@ -9,9 +9,7 @@
   line-height: 1.5;
 }
 .fs-alert-icon {
-  font-size: 15px;
-  flex-shrink: 0;
-  line-height: 1.4;
+  margin-top: 2px;
 }
 .fs-alert-body { flex: 1; }
 .fs-alert-title {
@@ -25,9 +23,9 @@
   cursor: pointer;
   color: inherit;
   opacity: 0.6;
-  font-size: var(--font-size-body);
+  display: flex;
+  margin-top: 2px;
   padding: 0;
-  line-height: 1;
   flex-shrink: 0;
 }
 .fs-alert-close:hover { opacity: 1; }

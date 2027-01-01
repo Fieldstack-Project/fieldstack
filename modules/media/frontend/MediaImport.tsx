@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Alert, Button, Checkbox, Select, Spinner } from "@fieldstack/controls";
+import { Alert, Button, Checkbox, Icon, Select, Spinner } from "@fieldstack/controls";
 
 import { formatDateTime } from "../../../apps/web/src/lib/displayPrefs";
 
@@ -80,7 +80,7 @@ export function MediaImport({ onBack }: { onBack: () => void }) {
   return (
     <div className="media-page">
       <button type="button" className="media-back" onClick={onBack}>
-        {t("detail.back")}
+        <Icon name="chevron-left" /> {t("detail.back")}
       </button>
       <div className="media-header">
         <h2>{t("import.title")}</h2>

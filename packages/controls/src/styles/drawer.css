@@ -1,0 +1,54 @@
+/* 머리와 아래 단추 줄은 창(modal.css)의 것을 함께 쓴다 */
+.fs-drawer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  background: var(--backdrop);
+  animation: fs-fade-in var(--duration) var(--ease);
+}
+.fs-drawer-overlay-right { justify-content: flex-end; }
+.fs-drawer-overlay-bottom { align-items: flex-end; }
+.fs-drawer {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 48px));
+  height: 100%;
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  outline: none;
+  animation: fs-drawer-in var(--duration) var(--ease);
+}
+.fs-drawer-right {
+  --from: 24px 0;
+  border-left: 1px solid var(--border);
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
+}
+.fs-drawer-left {
+  --from: -24px 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
+}
+.fs-drawer-bottom {
+  --from: 0 24px;
+  width: 100%;
+  height: auto;
+  max-height: 85vh;
+  border-top: 1px solid var(--border);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+}
+@keyframes fs-drawer-in {
+  from { opacity: 0; translate: var(--from); }
+}
+.fs-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-5);
+  font-size: var(--font-size-body);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fs-drawer { animation: none; }
+}

@@ -161,6 +161,19 @@ describe("사이드바 모듈 목록", () => {
       />,
     );
 
+  it("아이콘이 예전 이모지이거나 없는 모듈은 기본 아이콘으로 그린다", () => {
+    const one = (icon?: string) =>
+      renderToStaticMarkup(
+        <SidebarModuleList
+          modules={[{ name: "x", displayName: "x", basePath: "/x", enabled: true, icon }]}
+          route="home" subRoute="" moduleSubNav={{}} onOpen={() => {}} onReorder={() => {}} onNavKeyDown={() => {}}
+        />,
+      );
+    expect(one("📒")).toBe(one("blocks"));
+    expect(one()).toBe(one("blocks"));
+    expect(one("wallet")).not.toBe(one("blocks"));
+  });
+
   it("받은 순서 그대로 그리고, 모듈이 하나뿐이면 순서 단축키를 알리지 않음", () => {
     const html = render(["c", "a", "b"], "a");
     expect([...html.matchAll(/data-module="(\w)"/g)].map((m) => m[1])).toEqual(["c", "a", "b"]);

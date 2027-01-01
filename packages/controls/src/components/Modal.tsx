@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 
 import { controlLabels } from '../labels.js';
 import { closeModalLayer, isTopModalLayer, openModalLayer } from '../modal-stack.js';
+import { Icon } from './Icon.js';
 
 export type ModalSize = 'sm' | 'md' | 'lg';
 
@@ -72,7 +73,7 @@ export function Modal({
               onClick={onClose}
               aria-label={controlLabels().close}
             >
-              ✕
+              <Icon name="x" />
             </button>
           </div>
         )}

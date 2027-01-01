@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, type ChangeEvent, type FormEv
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { Button, Checkbox, FormField, Input, Modal, PinInput, Select } from "@fieldstack/controls";
+import { Button, Checkbox, FormField, Icon, Input, Modal, PinInput, Select, type IconName } from "@fieldstack/controls";
 import { ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/core/browser";
 
 import "../styles/admin.css";
@@ -66,16 +66,16 @@ interface AdminViewProps {
   section?: string;
 }
 
-const ADMIN_SECTIONS = [
-  { id: "overview", icon: "⊟",  },
-  { id: "storage",  icon: "🗂️", },
-  { id: "backup",   icon: "💾", },
-  { id: "users",    icon: "👥", },
-  { id: "modules",  icon: "📦", },
-  { id: "tunnel",   icon: "🌐", },
-  { id: "system",   icon: "🗄️", },
-  { id: "security", icon: "🔐", },
-  { id: "audit",    icon: "📋", },
+const ADMIN_SECTIONS: { id: string; icon: IconName }[] = [
+  { id: "overview", icon: "activity" },
+  { id: "storage",  icon: "hard-drive" },
+  { id: "backup",   icon: "database-backup" },
+  { id: "users",    icon: "users" },
+  { id: "modules",  icon: "blocks" },
+  { id: "tunnel",   icon: "waypoints" },
+  { id: "system",   icon: "rotate-ccw" },
+  { id: "security", icon: "lock-keyhole" },
+  { id: "audit",    icon: "scroll-text" },
 ];
 
 type TunnelMode = "quick" | "named";
@@ -640,7 +640,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
             aria-current={activeSection === section.id ? "page" : undefined}
             onClick={() => handleSectionClick(section.id)}
           >
-            <span className="admin-tabs-item-icon" aria-hidden="true">{section.icon}</span>
+            <Icon name={section.icon} />
             <span className="admin-tabs-item-label">{t(`admin.sections.${section.id}`)}</span>
           </button>
         ))}
@@ -665,7 +665,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
               <h1 className="admin-content-title">{t("admin.sections.users")}</h1>
               {usersSubTab === "list" && (
                 <Button size="sm" variant="primary" type="button" onClick={() => setCreateOpen(true)}>
-                  + {t("admin.users.add")}
+                  <Icon name="plus" /> {t("admin.users.add")}
                 </Button>
               )}
             </div>
@@ -706,7 +706,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 )}
                 {!usersLoading && !usersError && users.length === 0 && (
                   <div className="admin-panel-placeholder">
-                    <p className="admin-panel-placeholder-icon" aria-hidden="true">👥</p>
+                    <Icon name="users" size="xl" className="admin-panel-placeholder-icon" />
                     <p className="admin-panel-placeholder-title">{t("admin.users.empty")}</p>
                     <p className="admin-panel-placeholder-desc">{t("admin.users.emptyDesc")}</p>
                   </div>
@@ -848,7 +848,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                 <div className="admin-invite-token-box">
                   <code className="admin-invite-token">{passwordToken}</code>
                   <Button size="sm" type="button" onClick={handleCopyToken}>
-                    {tokenCopied ? `${t("admin.copied")} ✓` : t("admin.copy")}
+                    {tokenCopied ? <><Icon name="check" /> {t("admin.copied")}</> : t("admin.copy")}
                   </Button>
                 </div>
                 <p className="admin-tunnel-notice" style={{ margin: 0 }}>
@@ -946,7 +946,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
             )}
             {!modulesLoading && !modulesError && modules.length === 0 && (
               <div className="admin-panel-placeholder">
-                <p className="admin-panel-placeholder-icon" aria-hidden="true">📦</p>
+                <Icon name="blocks" size="xl" className="admin-panel-placeholder-icon" />
                 <p className="admin-panel-placeholder-title">{t("admin.modules.empty")}</p>
                 <p className="admin-panel-placeholder-desc">
                   {t("admin.modules.emptyDesc")}
@@ -1029,7 +1029,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
                   <div className="admin-tunnel-url-row">
                     <code className="admin-tunnel-url">{tunnelUrl}</code>
                     <Button size="sm" type="button" onClick={handleTunnelCopy}>
-                      {tunnelCopied ? `${t("admin.copied")} ✓` : t("admin.copy")}
+                      {tunnelCopied ? <><Icon name="check" /> {t("admin.copied")}</> : t("admin.copy")}
                     </Button>
                   </div>
                 )}
@@ -1113,7 +1113,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
 
               {resetPhase === "p-done" && (
                 <div className="admin-reset-done admin-reset-done-ok">
-                  <p className="admin-reset-done-icon" aria-hidden="true">✓</p>
+                  <Icon name="circle-check" size="xl" className="admin-reset-done-icon" />
                   <p className="admin-reset-done-title">{t("admin.reset.partialDone")}</p>
                   <p className="admin-reset-done-desc">{t("admin.reset.partialDoneDesc")}</p>
                   <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.close")}</Button>
@@ -1177,7 +1177,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
 
                 {resetPhase === "f-done" && (
                   <div className="admin-reset-done" style={{ borderColor: "var(--err-border)", background: "var(--err-subtle)" }}>
-                    <p className="admin-reset-done-icon" aria-hidden="true">⚠</p>
+                    <Icon name="triangle-alert" size="xl" className="admin-reset-done-icon" />
                     <p className="admin-reset-done-title" style={{ color: "var(--err)" }}>{t("admin.reset.fullDone")}</p>
                     <p className="admin-reset-done-desc">{t("admin.reset.fullDoneDesc")}</p>
                   </div>
@@ -1198,7 +1198,7 @@ export function AdminView({ section = "" }: AdminViewProps) {
 
             {pinSuccess ? (
               <div className="admin-pin-success">
-                <p className="admin-pin-success-icon" aria-hidden="true">✓</p>
+                <Icon name="circle-check" size="xl" className="admin-pin-success-icon" />
                 <p className="admin-pin-success-title">{t("admin.pin.changed")}</p>
                 <p className="admin-pin-success-desc">
                   {t("admin.pin.changedDesc")}

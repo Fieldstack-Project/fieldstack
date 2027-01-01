@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./media.css";
 
-import { Alert, Button, EmptyState, SearchInput, Spinner } from "@fieldstack/controls";
+import { Alert, Button, EmptyState, Icon, SearchInput, Spinner } from "@fieldstack/controls";
 
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
 
@@ -135,8 +135,8 @@ function MediaList() {
           <Button variant="ghost" size="sm" onClick={() => setShowCats(true)}>
             {t("categories.title")}
           </Button>
-          <Button variant="primary" className="media-add-btn" onClick={() => setShowAdd(true)}>
-            {t("list.addWork")}
+          <Button variant="primary" className="media-add-btn" onClick={() => setShowAdd(true)} aria-label={t("form.addWork")}>
+            <Icon name="plus" /> {t("list.addWork")}
           </Button>
         </div>
       </div>
@@ -236,10 +236,10 @@ function MediaList() {
 
           {works.length === 0 ? (
             <EmptyState
-              icon="🎬"
+              icon="clapperboard"
               title={query || status !== "all" || kind !== "all" ? t("list.noMatch") : t("list.empty")}
               description={query ? t("list.noMatchHelp") : t("list.emptyHelp")}
-              action={query || status !== "all" || kind !== "all" ? undefined : { label: t("list.addWorkLong"), onClick: () => setShowAdd(true) }}
+              action={query || status !== "all" || kind !== "all" ? undefined : { label: t("list.addWorkLong"), icon: "plus", onClick: () => setShowAdd(true) }}
             />
           ) : view === "cards" ? (
             <MediaCards works={works} catById={catById} />

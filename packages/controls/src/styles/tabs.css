@@ -1,0 +1,52 @@
+.fs-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.fs-tabs-list {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+}
+.fs-tabs-list::-webkit-scrollbar { display: none; }
+.fs-tab {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+}
+.fs-tab:hover:not(:disabled) { color: var(--text); }
+.fs-tab[aria-selected='true'] { border-bottom-color: var(--accent); color: var(--accent); }
+.fs-tab:disabled { opacity: 0.45; cursor: not-allowed; }
+/* 줄이 옆으로 밀릴 수 있어 초점 표시를 안쪽에 그린다 (밖은 잘린다) */
+.fs-tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+.fs-tab-badge {
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+.fs-tabs-panel { min-width: 0; }
+.fs-tabs-panel:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}

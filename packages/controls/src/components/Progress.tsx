@@ -1,4 +1,5 @@
 import { controlLabels } from '../labels.js';
+import { Icon } from './Icon.js';
 
 export interface ProgressProps {
   value: number;
@@ -48,7 +49,7 @@ export function StepProgress({ steps, currentStep, className = '' }: StepProgres
               className="fs-step-dot"
               aria-label={`${step} ${isDone ? controlLabels().steps.done : isActive ? controlLabels().steps.current : ''}`}
             >
-              {isDone ? '✓' : i + 1}
+              {isDone ? <Icon name="check" size="sm" /> : i + 1}
             </div>
             {i < steps.length - 1 && <div className="fs-step-line" aria-hidden="true" />}
           </div>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Alert, Button, FormField, Input, Modal, Switch } from '@fieldstack/controls';
+import { Alert, Button, FormField, Icon, Input, Modal, Switch } from '@fieldstack/controls';
 import {
   needsPrivateHttp,
   ssoOrigins,
@@ -169,7 +169,7 @@ export function AdminOidcCard(props: AdminOidcCardProps) {
                   aria-label={t('adminSecurity.oidc.copyUri', { uri })}
                   onClick={() => void copyText(uri).then(() => setCopied(uri))}
                 >
-                  {copied === uri ? `${t('admin.copied')} ✓` : t('admin.copy')}
+                  {copied === uri ? <><Icon name="check" /> {t('admin.copied')}</> : t('admin.copy')}
                 </Button>
               </div>
             ))}

@@ -110,6 +110,13 @@
   --field-height: 36px; /* 입력 칸 */
   --field-font-size: 14px;
 
+  /* 아이콘 (그림은 packages/controls/src/icons.ts) */
+  --icon-size-sm: 14px; /* 작은 글자 옆 */
+  --icon-size-md: 16px; /* 보통 */
+  --icon-size-lg: 18px; /* 메뉴 */
+  --icon-size-xl: 28px; /* 빈 화면·안내 제목 */
+  --icon-stroke: 1.75;
+
   /* 움직임 */
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --duration-fast: 120ms;

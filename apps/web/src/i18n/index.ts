@@ -34,6 +34,7 @@ function applyControlLabels(): void {
     closeNotification: t('controls.closeNotification'),
     clearSearch: t('controls.clearSearch'),
     loading: t('controls.loading'),
+    more: t('controls.more'),
     pinInput: t('controls.pinInput'),
     otpDigit: (n) => t('controls.otpDigit', { n }),
     showPassword: t('controls.showPassword'),

@@ -31,10 +31,8 @@
 .fs-dt-search-icon {
   position: absolute;
   left: 9px;
-  font-size: 15px;
   color: var(--text-muted);
   pointer-events: none;
-  line-height: 1;
 }
 
 .fs-dt-search {
@@ -127,9 +125,7 @@
 }
 
 .fs-dt-sort-icon {
-  font-size: var(--font-size-caption);
   color: var(--accent);
-  line-height: 1;
 }
 
 .fs-dt-sort-icon-idle {
@@ -253,8 +249,6 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
-  font-size: var(--font-size-body);
-  line-height: 1;
   cursor: pointer;
   display: grid;
   place-items: center;

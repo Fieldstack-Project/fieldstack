@@ -7,9 +7,7 @@
   position: absolute;
   left: 10px;
   color: var(--text-muted);
-  font-size: var(--font-size-body);
   pointer-events: none;
-  line-height: 1;
 }
 .fs-search-wrap .fs-input {
   padding-left: 32px;
@@ -22,9 +20,7 @@
   border: none;
   cursor: pointer;
   color: var(--text-muted);
-  font-size: var(--font-size-body);
   padding: 0;
-  line-height: 1;
   display: flex;
   align-items: center;
   transition: color var(--duration-fast) var(--ease);

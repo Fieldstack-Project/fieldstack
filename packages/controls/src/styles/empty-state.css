@@ -7,11 +7,7 @@
   padding: 40px 24px;
   text-align: center;
 }
-.fs-empty-icon {
-  font-size: 36px;
-  line-height: 1;
-  opacity: 0.5;
-}
+.fs-empty-icon { color: var(--text-muted); }
 .fs-empty-title {
   margin: 4px 0 0;
   font-size: 15px;

@@ -7,6 +7,7 @@ import {
   Button,
   EmptyState,
   FormField,
+  Icon,
   Input,
   Modal,
   Select,
@@ -621,7 +622,7 @@ export function SubscriptionView() {
           <h2>{t("title")}</h2>
           <div style={{ display: "flex", gap: "0.5rem" }}>
             <Button variant="ghost" size="sm" onClick={openImport}>{t("import.button")}</Button>
-            <Button variant="primary" size="sm" onClick={openAdd}>{t("add")}</Button>
+            <Button variant="primary" size="sm" onClick={openAdd}><Icon name="plus" /> {t("add")}</Button>
           </div>
         </div>
 
@@ -641,7 +642,7 @@ export function SubscriptionView() {
                 .filter((b) => b.currency !== summary.currency && b.converted !== null)
                 .map((b) => (
                   <div key={b.currency} className="stat-sub stat-rate">
-                    {formatMoney(b.monthly, b.currency)} → {formatMoney(b.converted ?? 0, summary.currency)}
+                    {formatMoney(b.monthly, b.currency)} <Icon name="arrow-right" size="sm" /> {formatMoney(b.converted ?? 0, summary.currency)}
                     {b.rateDate && ` ${t("summary.rateOn", { date: b.rateDate })}`}
                   </div>
                 ))}
@@ -685,7 +686,7 @@ export function SubscriptionView() {
           <PaymentCalendar refreshKey={calendarKey} onOpen={setPaying} />
         ) : subs.length === 0 ? (
           <EmptyState
-            icon="💳"
+            icon="calendar-sync"
             title={t("empty.title")}
             description={t("empty.desc")}
           />
@@ -739,9 +740,9 @@ export function SubscriptionView() {
                 </span>
               </div>
               <div className="sub-detail-header-actions">
-                <Button size="sm" variant="ghost" onClick={openHistory}>{t("history.add")}</Button>
+                <Button size="sm" variant="ghost" onClick={openHistory} aria-label={t("history.addTitle")}><Icon name="plus" /> {t("history.add")}</Button>
                 <Button size="sm" variant="ghost" onClick={openEdit}>{t("edit")}</Button>
-                <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>✕</Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelected(null)} aria-label={t("close")}><Icon name="x" /></Button>
               </div>
             </div>
 
@@ -864,7 +865,7 @@ export function SubscriptionView() {
                           onClick={() => void handleDeleteHistory(h.id)}
                           title={t("delete")}
                         >
-                          ✕
+                          <Icon name="x" size="sm" />
                         </button>
                       </div>
                     ))}
@@ -913,7 +914,7 @@ export function SubscriptionView() {
                                 onClick={() => void handleDeleteNote(n.id)}
                                 title={t("delete")}
                               >
-                                ✕
+                                <Icon name="x" size="sm" />
                               </button>
                             </td>
                           </tr>

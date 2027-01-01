@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Alert, Button, Checkbox, Input, Modal, Progress, Spinner } from "@fieldstack/controls";
+import { Alert, Button, Checkbox, Icon, Input, Modal, Progress, Spinner } from "@fieldstack/controls";
 
 import { formatDateTime } from "../../../apps/web/src/lib/displayPrefs";
 
@@ -112,7 +112,7 @@ export function CandidateBody({ c, owned = false, failed }: { c: InfoCandidate; 
         load={poster ? () => infoApi.thumbUrl(provider, poster) : null}
         version={`${provider}:${poster ?? ""}`}
         alt={t("posterAlt", { title: c.titleLocal ?? c.title })}
-        empty={c.kind === "movie" ? "🎞" : "📺"}
+        empty={c.kind === "movie" ? "film" : "tv"}
         className="media-info-thumb"
       />
       <div className="media-info-cand-body">
@@ -346,7 +346,7 @@ export function InfoSection({ work, title, onChanged }: { work: MediaWorkDetail;
           )}
           <div className="media-info-foot">
             <a className="media-row-sub" href={info.url} target="_blank" rel="noopener noreferrer">
-              {t("info.openPage", { source: PROVIDER_NAME[info.provider] })} ↗
+              {t("info.openPage", { source: PROVIDER_NAME[info.provider] })} <Icon name="external-link" size="sm" />
             </a>
             <span className="media-row-sub">{t("info.fetchedAt", { date: formatDateTime(info.fetchedAt) })}</span>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => infoApi.refresh(work.id))}>
@@ -454,7 +454,7 @@ export function MediaInfoBulk({ onBack }: { onBack: () => void }) {
   return (
     <div className="media-page">
       <button type="button" className="media-back" onClick={onBack}>
-        {t("detail.back")}
+        <Icon name="chevron-left" /> {t("detail.back")}
       </button>
       <div className="media-header">
         <h2>{t("info.bulkTitle")}</h2>

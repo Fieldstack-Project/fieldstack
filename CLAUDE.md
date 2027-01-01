@@ -57,7 +57,7 @@ apps/
   api/     — Node.js + tsx dev server (@fieldstack/api)
 packages/
   core/    — 공유 타입·계약·유틸 (@fieldstack/core)
-  controls/— UI 컴포넌트 (@fieldstack/controls, P0/P0.5 구현 — combobox만 아직)
+  controls/— UI 컴포넌트 (@fieldstack/controls, P0/P0.5 구현 — combobox만 아직, Icon·Tabs·Card·Badge·PageHeader·Menu·Tooltip·Drawer 포함)
 modules/   — 기능 모듈 (ledger, subscription, media)
 ```
 
@@ -78,6 +78,7 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 
 - `apps/api/src/loader/index.ts`: `parseModuleJson` → `scanBackendModules` → `buildBackendRouteRegistrations` → `validateModuleDependencies` 순서로 모듈을 스캔·등록.
 - 각 모듈은 `module.json` 매니페스트로 식별되며 `enabled: true`인 것만 활성화.
+- **`module.json`의 `icon`**: 이모지가 아니라 아이콘 이름(`"wallet"`) — 쓸 수 있는 이름은 `packages/controls/src/icons.ts`의 표. 서버는 글자를 그대로 넘기고, 사이드바·홈이 `toIconName()`으로 읽어 그림. 없거나 모르는 이름·예전 이모지면 기본 아이콘(`blocks`)이라 오류가 나지 않음.
 - 프로덕션 빌드 시 `scripts/copy-frontend.js`가 `apps/web/dist`를 `apps/api/public`으로 복사해 단일 서버에서 서빙.
 - api 빌드는 Core 마이그레이션을 `dist/migrations/core`로 복사하고, `modules/*/backend`를 `apps/api/dist/modules`로 변환·복사함(`apps/api/scripts/build-modules.mjs`, 형 검사 없이 변환만). 실행 시 `src/modules-dir.ts`가 `dist/modules`가 있으면 그쪽을, 없으면(개발) 저장소 루트 `modules/`를 읽음.
 - 모듈 백엔드 테스트(`modules/*/backend/**/*.test.ts`)는 `apps/api`의 vitest가 함께 실행.
@@ -120,6 +121,9 @@ pnpm 11 워크스페이스(루트 `package.json`의 `packageManager`로 버전 �
 ### packages/controls
 
 TypeScript 계약(`ControlDescriptor`, `CONTROL_DESCRIPTORS`)과 P0/P0.5 React 컴포넌트(`packages/controls/src/components/`)가 있음. 다크 모드 CSS 토큰 시스템 기반. Control 목록·계획은 볼트의 `Fieldstack Project\v2_FINANCIAL-LEDGER\ui\03-control-backlog.md`(원래 계획, 제자리에서 고쳐 쓰는 중)에 있음.
+
+- **아이콘**: `<Icon name="..." />`만 쓸 것. 이름 → 그림 표는 `packages/controls/src/icons.ts` 한 곳(지금 그림은 Lucide, ISC 전문은 `apps/web/public/licenses/`) — 새 아이콘도, 나중에 직접 만든 그림으로 바꾸는 것도 이 파일에서만. 크기(`sm` 14·`md` 16·`lg` 18·`xl` 28)와 선 굵기는 `global.css`의 `--icon-*`. 아이콘만으로 뜻을 전하면 `label`(또는 단추의 `aria-label`)을 줄 것. 화면 코드·문구에 이모지나 ✓ ✕ → 같은 기호를 아이콘처럼 쓰거나 `lucide-react`를 직접 부르면 `apps/web/test/icons.test.ts`가 막음.
+- **떠 있는 것**: Menu·Tooltip은 브라우저의 맨 위 층(Popover)에 띄우고 자리는 `floating.ts`. Esc 차례는 Modal·Drawer·Menu가 `modal-stack.ts`를 함께 씀. 단추의 `+`·`←`도 문구(JSON)가 아니라 아이콘으로.
 
 ### 스타일
 

@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 
+import type { IconName } from '../icons.js';
 import { controlLabels } from '../labels.js';
+import { Icon } from './Icon.js';
 
 export type AlertVariant = 'success' | 'warning' | 'error' | 'info';
 
@@ -12,11 +14,11 @@ export interface AlertProps {
   className?: string;
 }
 
-const ICONS: Record<AlertVariant, string> = {
-  success: '✓',
-  warning: '⚠',
-  error:   '✕',
-  info:    'ℹ',
+const ICONS: Record<AlertVariant, IconName> = {
+  success: 'circle-check',
+  warning: 'triangle-alert',
+  error:   'circle-x',
+  info:    'info',
 };
 
 export function Alert({
@@ -31,9 +33,7 @@ export function Alert({
       className={`fs-alert fs-alert-${variant} ${className}`}
       role={variant === 'error' ? 'alert' : 'status'}
     >
-      <span className="fs-alert-icon" aria-hidden="true">
-        {ICONS[variant]}
-      </span>
+      <Icon name={ICONS[variant]} className="fs-alert-icon" />
       <div className="fs-alert-body">
         {title && <p className="fs-alert-title">{title}</p>}
         <p className="fs-alert-msg">{children}</p>
@@ -45,7 +45,7 @@ export function Alert({
           onClick={onClose}
           aria-label={controlLabels().close}
         >
-          ✕
+          <Icon name="x" />
         </button>
       )}
     </div>

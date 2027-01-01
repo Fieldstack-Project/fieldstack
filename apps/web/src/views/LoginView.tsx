@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
 
-import { Alert, Button, Checkbox, FormField, Input, OtpInput } from '@fieldstack/controls';
+import { Alert, Button, Checkbox, FormField, Icon, Input, OtpInput } from '@fieldstack/controls';
 
 import { InviteSignup, SignupForm } from '../components/SignupForm';
 import { SsoButton } from '../components/SsoButton';
@@ -326,7 +326,7 @@ export function LoginView({
         ) : (
           <div className="login-panel-body">
             <div className="login-otp-head">
-              <span className="login-otp-icon" aria-hidden="true">🔐</span>
+              <Icon name="shield-check" size="xl" className="login-otp-icon" />
               <h2 className="title">{t('login.otpTitle')}</h2>
               <p className="subtitle">
                 <Trans

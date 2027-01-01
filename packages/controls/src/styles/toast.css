@@ -28,7 +28,11 @@
   from { opacity: 0; transform: translateX(20px) scale(0.95); }
   to   { opacity: 1; transform: translateX(0)    scale(1);    }
 }
-.fs-toast-icon { font-size: 15px; flex-shrink: 0; line-height: 1.4; }
+.fs-toast-icon { margin-top: 2px; }
+.fs-toast-success .fs-toast-icon { color: var(--ok); }
+.fs-toast-warning .fs-toast-icon { color: var(--warn); }
+.fs-toast-error .fs-toast-icon { color: var(--err); }
+.fs-toast-info .fs-toast-icon { color: var(--info); }
 .fs-toast-body { flex: 1; }
 .fs-toast-title { font-weight: var(--font-weight-semibold); margin: 0 0 2px; }
 .fs-toast-msg { margin: 0; color: var(--text-muted); }
@@ -37,9 +41,9 @@
   border: none;
   cursor: pointer;
   color: var(--text-muted);
-  font-size: var(--font-size-small);
+  display: flex;
+  margin-top: 2px;
   padding: 0;
-  line-height: 1;
   flex-shrink: 0;
   transition: color var(--duration-fast) var(--ease);
 }

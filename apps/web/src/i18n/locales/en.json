@@ -103,7 +103,7 @@
     "viewLogs": "View logs",
     "recentActivity": "Recent activity",
     "adminTitle": "Admin",
-    "adminConsole": "Console →",
+    "adminConsole": "Console",
     "adminActiveUsers": "Active users",
     "adminInstalledModules": "Installed modules",
     "adminSystem": "System",
@@ -151,7 +151,7 @@
     },
     "moduleOrder": {
       "label": "Module order",
-      "hint": "The order in the sidebar and on Home. Drag, or use ▲▼, then press Save. Newly enabled modules go to the bottom.",
+      "hint": "The order in the sidebar and on Home. Drag, or use the up and down buttons, then press Save. Newly enabled modules go to the bottom.",
       "up": "Move {{name}} up",
       "down": "Move {{name}} down",
       "moved": "{{name}}: position {{position}} of {{total}}"
@@ -597,8 +597,8 @@
   "setup": {
     "brand": "Fieldstack setup",
     "back": "Back",
-    "next": "Next →",
-    "install": "Start installation →",
+    "next": "Next",
+    "install": "Start installation",
     "streamUnreadable": "Could not read the response stream.",
     "steps": {
       "welcome": "Start",
@@ -619,7 +619,7 @@
       "codeRequired": "Enter the setup code shown in the server console.",
       "codeCheckFailed": "Could not verify the setup code.",
       "checking": "Checking...",
-      "start": "Start setup →"
+      "start": "Start setup"
     },
     "secrets": {
       "title": "A JWT secret is too short, so setup can't finish yet.",
@@ -717,6 +717,7 @@
     "closeNotification": "Dismiss notification",
     "clearSearch": "Clear search",
     "loading": "Loading",
+    "more": "More",
     "pinInput": "PIN",
     "otpDigit": "Code digit {{n}}",
     "showPassword": "Show password",
@@ -1515,8 +1516,8 @@
     "noMatch": "No entries match the filter.",
     "empty": "No entries yet.",
     "pagerLabel": "Audit log pages",
-    "prev": "‹ Previous",
-    "next": "Next ›",
+    "prev": "Previous",
+    "next": "Next",
     "pageInfo_one": "{{total}} entry · page {{page}} / {{pages}}",
     "pageInfo_other": "{{total}} entries · page {{page}} / {{pages}}"
   }

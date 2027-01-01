@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { Alert, Button, FormField, Input, Modal, Select, Spinner } from "@fieldstack/controls";
+import { Alert, Button, FormField, Icon, Input, Modal, Select, Spinner } from "@fieldstack/controls";
 import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
 import { apiCall } from "../../../apps/web/src/lib/apiFetch";
 import {
@@ -111,7 +111,7 @@ export function TotalLine({ label, total }: { label: string; total: MoneyTotal }
       <div className="pay-total-value">{formatMoney(total.total, total.currency)}</div>
       {foreign.map((b) => (
         <div key={b.currency} className="pay-total-note">
-          {formatMoney(b.amount, b.currency)} → {formatMoney(b.converted ?? 0, total.currency)}
+          {formatMoney(b.amount, b.currency)} <Icon name="arrow-right" size="sm" /> {formatMoney(b.converted ?? 0, total.currency)}
           {b.rate !== null && b.rateDate && ` ${t("pay.rateNote", { from: b.currency, rate: formatNumber(Math.round(b.rate * 100) / 100), to: total.currency, date: b.rateDate })}`}
         </div>
       ))}
@@ -194,9 +194,9 @@ export function PaymentCalendar({ refreshKey, onOpen }: { refreshKey: number; on
   return (
     <div className="pay-calendar">
       <div className="pay-cal-nav">
-        <Button size="sm" variant="ghost" onClick={() => { setMonth(addMonths(month, -1)); setDay(null); }} aria-label={t("pay.prevMonth")}>‹</Button>
+        <Button size="sm" variant="ghost" onClick={() => { setMonth(addMonths(month, -1)); setDay(null); }} aria-label={t("pay.prevMonth")}><Icon name="chevron-left" /></Button>
         <strong className="pay-cal-title">{t("pay.monthTitle", { year: month.slice(0, 4), month: Number(month.slice(5, 7)) })}</strong>
-        <Button size="sm" variant="ghost" onClick={() => { setMonth(addMonths(month, 1)); setDay(null); }} aria-label={t("pay.nextMonth")}>›</Button>
+        <Button size="sm" variant="ghost" onClick={() => { setMonth(addMonths(month, 1)); setDay(null); }} aria-label={t("pay.nextMonth")}><Icon name="chevron-right" /></Button>
         {month !== currentMonthString() && (
           <Button size="sm" variant="ghost" onClick={() => { setMonth(currentMonthString()); setDay(null); }}>{t("pay.thisMonth")}</Button>
         )}

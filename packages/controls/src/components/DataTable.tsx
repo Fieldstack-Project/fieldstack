@@ -1,6 +1,7 @@
 import { useState, useMemo, type ReactNode, type ChangeEvent } from 'react';
 
 import { controlLabels } from '../labels.js';
+import { Icon } from './Icon.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -67,9 +68,9 @@ function compareValues(a: unknown, b: unknown, dir: 'asc' | 'desc'): number {
 // ─── Sort icon ────────────────────────────────────────────────────────────────
 
 function SortIcon({ dir }: { dir: SortDir }) {
-  if (dir === 'asc')  return <span className="fs-dt-sort-icon" aria-hidden="true">↑</span>;
-  if (dir === 'desc') return <span className="fs-dt-sort-icon" aria-hidden="true">↓</span>;
-  return <span className="fs-dt-sort-icon fs-dt-sort-icon-idle" aria-hidden="true">↕</span>;
+  if (dir === 'asc')  return <Icon name="arrow-up" size="sm" className="fs-dt-sort-icon" />;
+  if (dir === 'desc') return <Icon name="arrow-down" size="sm" className="fs-dt-sort-icon" />;
+  return <Icon name="chevrons-up-down" size="sm" className="fs-dt-sort-icon fs-dt-sort-icon-idle" />;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -155,7 +156,7 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
       {searchable && (
         <div className="fs-dt-toolbar">
           <div className="fs-dt-search-wrap">
-            <span className="fs-dt-search-icon" aria-hidden="true">⌕</span>
+            <Icon name="search" size="sm" className="fs-dt-search-icon" />
             <input
               type="search"
               className="fs-dt-search"
@@ -270,14 +271,14 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
               onClick={() => setPage(1)}
               disabled={safePage === 1}
               aria-label={labels.first}
-            >«</button>
+            ><Icon name="chevrons-left" /></button>
             <button
               type="button"
               className="fs-dt-page-btn"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={safePage === 1}
               aria-label={labels.prev}
-            >‹</button>
+            ><Icon name="chevron-left" /></button>
             <span className="fs-dt-page-cur">{safePage} / {totalPages}</span>
             <button
               type="button"
@@ -285,14 +286,14 @@ export function DataTable<T extends Record<string, unknown> = Record<string, unk
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={safePage === totalPages}
               aria-label={labels.next}
-            >›</button>
+            ><Icon name="chevron-right" /></button>
             <button
               type="button"
               className="fs-dt-page-btn"
               onClick={() => setPage(totalPages)}
               disabled={safePage === totalPages}
               aria-label={labels.last}
-            >»</button>
+            ><Icon name="chevrons-right" /></button>
           </div>
         </div>
       )}

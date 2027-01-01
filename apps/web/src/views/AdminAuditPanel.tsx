@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Alert, Button, FormField, Input, Select } from "@fieldstack/controls";
+import { Alert, Button, FormField, Icon, Input, Select } from "@fieldstack/controls";
 
 import i18n from "../i18n";
 import { apiFetch } from "../lib/apiFetch";
@@ -211,7 +211,7 @@ export function AdminAuditPanel() {
                 </span>
                 <span className="admin-audit-who">
                   {item.actorEmail ?? (item.actorId ? t("adminAudit.userId", { id: item.actorId }) : t("adminAudit.unknownActor"))}
-                  {item.target ? <> → <span className="admin-audit-target">{item.target}</span></> : null}
+                  {item.target ? <> <Icon name="arrow-right" size="sm" /> <span className="admin-audit-target">{item.target}</span></> : null}
                 </span>
                 {item.detail && <span className="admin-audit-detail">{item.detail}</span>}
                 <span className="admin-audit-time" title={item.userAgent ?? undefined}>
@@ -230,11 +230,11 @@ export function AdminAuditPanel() {
 
       {data && data.total > 0 && (
         <nav className="admin-audit-pager" aria-label={t("adminAudit.pagerLabel")}>
-          <Button type="button" size="sm" variant="ghost" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>{t("adminAudit.prev")}</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}><Icon name="chevron-left" /> {t("adminAudit.prev")}</Button>
           <span>
             {t("adminAudit.pageInfo", { count: data.total, total: data.total.toLocaleString(), page, pages })}
           </span>
-          <Button type="button" size="sm" variant="ghost" disabled={page >= pages || loading} onClick={() => setPage(page + 1)}>{t("adminAudit.next")}</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={page >= pages || loading} onClick={() => setPage(page + 1)}>{t("adminAudit.next")} <Icon name="chevron-right" /></Button>
         </nav>
       )}
     </>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type InputHTMLAttributes } from 'react';
 
 import { controlLabels } from '../labels.js';
+import { Icon } from './Icon.js';
 
 export interface SearchInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
   onSearch?: (value: string) => void;
@@ -35,7 +36,7 @@ export function SearchInput({
 
   return (
     <div className={`fs-search-wrap ${className}`}>
-      <span className="fs-search-icon" aria-hidden="true">🔍</span>
+      <Icon name="search" className="fs-search-icon" />
       <input
         {...props}
         type="search"
@@ -53,7 +54,7 @@ export function SearchInput({
           aria-label={controlLabels().clearSearch}
           tabIndex={-1}
         >
-          ✕
+          <Icon name="x" />
         </button>
       )}
     </div>

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { Button, Modal, PinInput } from "@fieldstack/controls";
+import { Button, Icon, Modal, PinInput } from "@fieldstack/controls";
 import { ADMIN_PIN_POLICY, checkNewAdminPin } from "@fieldstack/core/browser";
 
 import { apiFetch } from "../lib/apiFetch";
@@ -135,7 +135,7 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
       }
     >
       <div className="pin-modal-header">
-        <span className="pin-modal-icon" aria-hidden="true">🔐</span>
+        <Icon name="lock" size="xl" className="pin-modal-icon" />
         <p className="pin-modal-desc">
           {isSetup
             ? t("adminPin.modal.descSetup", { hint: t("adminPin.hint", pinRange) })

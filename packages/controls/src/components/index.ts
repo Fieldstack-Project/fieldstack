@@ -1,3 +1,7 @@
+// ─── 아이콘 ───────────────────────────────────────────────────
+export { Icon } from './Icon.js';
+export type { IconProps, IconSize } from './Icon.js';
+
 // ─── P0 Controls ──────────────────────────────────────────────
 export { Button } from './Button.js';
 export type { ButtonProps, ButtonVariant, ButtonSize } from './Button.js';
@@ -61,20 +65,47 @@ export type { SkeletonProps } from './Skeleton.js';
 export { DataTable } from './DataTable.js';
 export type { DataTableProps, TableColumn, SortDir } from './DataTable.js';
 
+export { Tabs } from './Tabs.js';
+export type { TabsProps, TabItem } from './Tabs.js';
+
+export { Card } from './Card.js';
+export type { CardProps } from './Card.js';
+
+export { Badge } from './Badge.js';
+export type { BadgeProps, BadgeTone } from './Badge.js';
+
+export { PageHeader } from './PageHeader.js';
+export type { PageHeaderProps } from './PageHeader.js';
+
+export { Menu } from './Menu.js';
+export type { MenuProps, MenuItem } from './Menu.js';
+
+export { Tooltip } from './Tooltip.js';
+export type { TooltipProps } from './Tooltip.js';
+
+export { Drawer } from './Drawer.js';
+export type { DrawerProps, DrawerSide } from './Drawer.js';
+
 // ─── Control Registry ─────────────────────────────────────────
 export type ControlTier = 'p0' | 'p0_5' | 'p1' | 'p2';
 
 export type ControlName =
   | 'alert'
+  | 'badge'
   | 'button'
+  | 'card'
   | 'checkbox'
   | 'combobox'
   | 'data-table'
+  | 'drawer'
   | 'empty-state'
   | 'form-field'
+  | 'icon'
   | 'input'
+  | 'menu'
   | 'modal'
   | 'otp-input'
+  | 'page-header'
   | 'pin-input'
   | 'password-input'
   | 'progress'
@@ -84,8 +115,10 @@ export type ControlName =
   | 'skeleton'
   | 'spinner'
   | 'switch'
+  | 'tabs'
   | 'textarea'
-  | 'toast';
+  | 'toast'
+  | 'tooltip';
 
 export interface ControlDescriptor {
   name: ControlName;
@@ -115,4 +148,12 @@ export const CONTROL_DESCRIPTORS: ControlDescriptor[] = [
   { name: 'empty-state',  tier: 'p0_5', ready: true },
   { name: 'skeleton',     tier: 'p0_5', ready: true },
   { name: 'data-table',  tier: 'p1',   ready: true },
+  { name: 'icon',        tier: 'p1',   ready: true },
+  { name: 'tabs',        tier: 'p1',   ready: true },
+  { name: 'card',        tier: 'p1',   ready: true },
+  { name: 'badge',       tier: 'p1',   ready: true },
+  { name: 'page-header', tier: 'p1',   ready: true },
+  { name: 'menu',        tier: 'p1',   ready: true },
+  { name: 'tooltip',     tier: 'p1',   ready: true },
+  { name: 'drawer',      tier: 'p1',   ready: true },
 ];

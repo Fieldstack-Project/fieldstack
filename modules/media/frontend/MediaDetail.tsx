@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { Alert, Button, Select, Spinner, Textarea } from "@fieldstack/controls";
+import { Alert, Button, Icon, Select, Spinner, Textarea } from "@fieldstack/controls";
 
 import { formatDateTime } from "../../../apps/web/src/lib/displayPrefs";
 
@@ -131,7 +131,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
     return (
       <div className="media-page">
         <button type="button" className="media-back" onClick={onBack}>
-          {t("detail.back")}
+          <Icon name="chevron-left" /> {t("detail.back")}
         </button>
         <Alert variant="warning">{t("detail.missing")}</Alert>
       </div>
@@ -141,7 +141,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
     return (
       <div className="media-page">
         <button type="button" className="media-back" onClick={onBack}>
-          {t("detail.back")}
+          <Icon name="chevron-left" /> {t("detail.back")}
         </button>
         {error ? <Alert variant="error">{error}</Alert> : <div className="media-loading"><Spinner /></div>}
       </div>
@@ -217,7 +217,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
     <section className="media-section" aria-labelledby="media-sec-watch">
       <div className="media-section-head">
         <h3 id="media-sec-watch" className="media-section-title">{t("detail.watch")}</h3>
-        <Button size="sm" onClick={() => setEntryEdit("new")}>{t("detail.addEntry")}</Button>
+        <Button size="sm" onClick={() => setEntryEdit("new")} aria-label={t("form.addEntry")}><Icon name="plus" /> {t("detail.addEntry")}</Button>
       </div>
       <ul className={`media-entries ${layout?.wideWatch ? "wide" : ""}`}>
         {work.entries.map((e) => {
@@ -310,8 +310,8 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
                       </li>
                     ))}
                   </ol>
-                  <Button size="sm" variant="ghost" onClick={() => setRunEdit({ entry: e, run: null })}>
-                    {t("detail.addPastRun")}
+                  <Button size="sm" variant="ghost" onClick={() => setRunEdit({ entry: e, run: null })} aria-label={t("form.addPastRun")}>
+                    <Icon name="plus" /> {t("detail.addPastRun")}
                   </Button>
                 </div>
               )}
@@ -374,7 +374,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
     <section className="media-section" aria-labelledby="media-sec-owned">
       <div className="media-section-head">
         <h3 id="media-sec-owned" className="media-section-title">{t("detail.owned")}</h3>
-        <Button size="sm" onClick={() => setOwnedEdit("new")}>{t("detail.addOwned")}</Button>
+        <Button size="sm" onClick={() => setOwnedEdit("new")} aria-label={t("form.addOwned")}><Icon name="plus" /> {t("detail.addOwned")}</Button>
       </div>
       {work.owned.length === 0 ? (
         <p className="media-hint">{t("detail.ownedHint")}</p>
@@ -403,7 +403,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
     <section className="media-section" aria-labelledby="media-sec-links">
       <div className="media-section-head">
         <h3 id="media-sec-links" className="media-section-title">{t("detail.links")}</h3>
-        <Button size="sm" onClick={() => setLinkEdit("new")}>{t("detail.addLink")}</Button>
+        <Button size="sm" onClick={() => setLinkEdit("new")} aria-label={t("form.addLink")}><Icon name="plus" /> {t("detail.addLink")}</Button>
       </div>
       {work.links.length === 0 ? (
         <p className="media-hint">{t("detail.linksHint")}</p>
@@ -442,7 +442,7 @@ export function MediaDetail({ workId, onBack }: { workId: string; onBack: () => 
   return (
     <div className="media-page">
       <button type="button" className="media-back" onClick={onBack}>
-        {t("detail.back")}
+        <Icon name="chevron-left" /> {t("detail.back")}
       </button>
 
       {error && <Alert variant="error" onClose={() => setError(null)}>{error}</Alert>}

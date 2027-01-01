@@ -1,0 +1,19 @@
+.fs-tooltip-anchor { display: inline-flex; min-width: 0; }
+.fs-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: var(--font-size-caption);
+  font-weight: 400;
+  line-height: var(--line-height-body);
+  text-align: start;
+  white-space: normal;
+}
+.fs-tooltip:popover-open { animation: fs-fade-in var(--duration-fast) var(--ease); }

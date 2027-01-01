@@ -7,7 +7,7 @@ import { PasswordMatchHint } from "../components/PasswordMatchHint";
 import { passwordProblemText, PasswordRuleList } from "../components/PasswordRuleList";
 import { apiFetch } from "../lib/apiFetch";
 
-import { Alert, Button, Checkbox, FormField, Input } from "@fieldstack/controls";
+import { Alert, Button, Checkbox, FormField, Icon, Input } from "@fieldstack/controls";
 
 import "../styles/change-password.css";
 
@@ -95,7 +95,7 @@ export function ChangePasswordView({ isFirstLogin, onChanged, onCancel }: Change
     <main className="cpw-shell">
       <section className="panel cpw-panel" aria-labelledby="cpw-title">
         <div className="cpw-header">
-          <span className="cpw-icon" aria-hidden="true">🔑</span>
+          <Icon name="key-round" size="xl" className="cpw-icon" />
           <h1 className="cpw-title" id="cpw-title">
             {isFirstLogin ? t('changePassword.titleFirst') : t('changePassword.titleChange')}
           </h1>

@@ -1,4 +1,7 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
+
+import type { IconName } from "@fieldstack/controls";
+
 import { registerModuleLocale } from "./i18n/registerModuleLocale";
 import ledgerKoLocale from "../../../modules/ledger/frontend/locales/ko.json";
 import ledgerEnLocale from "../../../modules/ledger/frontend/locales/en.json";
@@ -12,7 +15,7 @@ import mediaEnLocale from "../../../modules/media/frontend/locales/en.json";
 export interface ModuleSubRoute {
   key: string;
   label: string;
-  icon?: string;
+  icon?: IconName;
 }
 
 // AppShell -> 모듈 화면으로 전달되는 공통 props.

@@ -143,8 +143,7 @@
 }
 
 .login-otp-icon {
-  font-size: 32px;
-  line-height: 1;
+  color: var(--accent);
 }
 
 .login-otp-form {

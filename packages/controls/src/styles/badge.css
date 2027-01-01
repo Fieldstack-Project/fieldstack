@@ -1,0 +1,19 @@
+.fs-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-body);
+  white-space: nowrap;
+}
+.fs-badge-accent { background: var(--accent-subtle); border-color: var(--accent-border); color: var(--accent); }
+.fs-badge-ok { background: var(--ok-subtle); border-color: var(--ok-border); color: var(--ok); }
+.fs-badge-warn { background: var(--warn-subtle); border-color: var(--warn-border); color: var(--warn); }
+.fs-badge-err { background: var(--err-subtle); border-color: var(--err-border); color: var(--err); }
+.fs-badge-info { background: var(--info-subtle); border-color: var(--info-border); color: var(--info); }

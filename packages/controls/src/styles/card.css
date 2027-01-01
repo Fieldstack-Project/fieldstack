@@ -1,0 +1,43 @@
+.fs-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: var(--font-size-body);
+}
+.fs-card-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.fs-card-icon { margin-top: 3px; color: var(--text-muted); }
+.fs-card-heading { flex: 1; min-width: 0; }
+.fs-card-title {
+  margin: 0;
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+.fs-card-desc {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-body);
+}
+.fs-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.fs-card-body { min-width: 0; }
+.fs-card-footer {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}

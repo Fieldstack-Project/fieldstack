@@ -2,6 +2,7 @@ import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "r
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
+import { Icon } from "@fieldstack/controls";
 import {
   ADMIN_PIN_POLICY,
   checkNewAdminPin,
@@ -303,15 +304,15 @@ function WelcomeStep({ onNext, secrets }: { onNext: () => void; secrets: SecretC
         </div>
         <div className="setup-feature-list">
           <div className="setup-feature-item">
-            <span className="setup-feature-item-icon">✓</span>
+            <Icon name="check" className="setup-feature-item-icon" />
             <span>{t("setup.welcome.feature1")}</span>
           </div>
           <div className="setup-feature-item">
-            <span className="setup-feature-item-icon">✓</span>
+            <Icon name="check" className="setup-feature-item-icon" />
             <span>{t("setup.welcome.feature2")}</span>
           </div>
           <div className="setup-feature-item">
-            <span className="setup-feature-item-icon">✓</span>
+            <Icon name="check" className="setup-feature-item-icon" />
             <span>{t("setup.welcome.feature3")}</span>
           </div>
         </div>
@@ -336,7 +337,7 @@ function WelcomeStep({ onNext, secrets }: { onNext: () => void; secrets: SecretC
       </div>
       <div className="setup-footer">
         <button className="setup-btn primary" onClick={() => { void handleNext(); }} disabled={checking}>
-          {checking ? t("setup.welcome.checking") : t("setup.welcome.start")}
+          {checking ? t("setup.welcome.checking") : <>{t("setup.welcome.start")} <Icon name="arrow-right" /></>}
         </button>
       </div>
     </>
@@ -577,7 +578,7 @@ function DatabaseStep({ form, set, dbState, setDbState, onNext, onBack }: Databa
               >
                 {testingConn ? <><span className="setup-spinner" /> {t("setup.db.testing")}</> : t("setup.db.test")}
               </button>
-              {connOk && <span className="setup-provision-status" style={{ color: "var(--ok)" }}>✓ {t("setup.db.testOk")}</span>}
+              {connOk && <span className="setup-provision-status" style={{ color: "var(--ok)" }}><Icon name="circle-check" /> {t("setup.db.testOk")}</span>}
             </div>
             {errors.general && (
               <div className="setup-alert error" style={{ whiteSpace: "pre-line" }}>{errors.general}</div>
@@ -676,7 +677,7 @@ function DatabaseStep({ form, set, dbState, setDbState, onNext, onBack }: Databa
                 >
                   {provisioning ? (
                     <><span className="setup-spinner" /> {t("setup.db.provisioning")}</>
-                  ) : connOk ? `✓ ${t("setup.db.connected")}` : t("setup.db.provision")}
+                  ) : connOk ? <><Icon name="circle-check" /> {t("setup.db.connected")}</> : t("setup.db.provision")}
                 </button>
                 {provisionStatus && (
                   <span className="setup-provision-status">{provisionStatus}</span>
@@ -695,7 +696,7 @@ function DatabaseStep({ form, set, dbState, setDbState, onNext, onBack }: Databa
                 className="setup-manual-toggle"
                 onClick={() => setDbState({ showManualUrl: !showManualUrl, connOk: false })}
               >
-                {showManualUrl ? `▲ ${t("setup.db.backToAuto")}` : t("setup.db.manualUrl")}
+                {showManualUrl ? <><Icon name="chevron-up" size="sm" /> {t("setup.db.backToAuto")}</> : t("setup.db.manualUrl")}
               </button>
             )}
 
@@ -720,7 +721,7 @@ function DatabaseStep({ form, set, dbState, setDbState, onNext, onBack }: Databa
                   >
                     {testingConn ? <><span className="setup-spinner" /> {t("setup.db.testing")}</> : t("setup.db.test")}
                   </button>
-                  {connOk && <span className="setup-provision-status" style={{ color: "var(--ok)" }}>✓ {t("setup.db.testOk")}</span>}
+                  {connOk && <span className="setup-provision-status" style={{ color: "var(--ok)" }}><Icon name="circle-check" /> {t("setup.db.testOk")}</span>}
                 </div>
               </div>
             )}
@@ -728,7 +729,7 @@ function DatabaseStep({ form, set, dbState, setDbState, onNext, onBack }: Databa
             {/* 프로비저닝 후 URL 표시 */}
             {!showManualUrl && form.postgresUrl && connOk && (
               <div className="setup-alert ok" style={{ wordBreak: "break-all" }}>
-                ✓ {t("setup.db.connectedTo")} <code style={{ fontSize: "11px" }}>{form.postgresUrl}</code>
+                <Icon name="circle-check" /> {t("setup.db.connectedTo")} <code style={{ fontSize: "11px" }}>{form.postgresUrl}</code>
               </div>
             )}
 
@@ -745,7 +746,7 @@ function DatabaseStep({ form, set, dbState, setDbState, onNext, onBack }: Databa
           {t("setup.back")}
         </button>
         <button type="submit" className="setup-btn primary" disabled={provisioning}>
-          {t("setup.next")}
+          {t("setup.next")} <Icon name="arrow-right" />
         </button>
       </div>
     </form>
@@ -885,7 +886,7 @@ function AdminStep({ form, set, onNext, onBack }: AdminStepProps) {
           {t("setup.back")}
         </button>
         <button type="submit" className="setup-btn primary">
-          {t("setup.install")}
+          {t("setup.install")} <Icon name="arrow-right" />
         </button>
       </div>
     </form>
@@ -914,9 +915,9 @@ interface ProgressStepProps {
 function ProgressStep({ entries, hasError, opening }: ProgressStepProps) {
   const { t } = useTranslation();
   const iconFor = (status: ProgressEntry["status"]) => {
-    if (status === "done") return "✓";
+    if (status === "done") return <Icon name="check" size="sm" />;
     if (status === "running") return <span className="setup-spinner" />;
-    if (status === "error") return "✗";
+    if (status === "error") return <Icon name="x" size="sm" />;
     return "·";
   };
 
@@ -939,7 +940,7 @@ function ProgressStep({ entries, hasError, opening }: ProgressStepProps) {
                   <div className="setup-progress-step-msg">{entry.message}</div>
                 )}
                 {entry?.hint && (
-                  <div className="setup-progress-step-msg">→ {entry.hint}</div>
+                  <div className="setup-progress-step-msg"><Icon name="arrow-right" size="sm" /> {entry.hint}</div>
                 )}
                 {entry?.evidence && entry.evidence.length > 0 && (
                   <ul className="setup-progress-step-msg" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
@@ -971,7 +972,7 @@ function CompleteStep({ onGoLogin }: { onGoLogin: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="setup-complete">
-      <div className="setup-complete-icon">✓</div>
+      <div className="setup-complete-icon"><Icon name="check" size="xl" /></div>
       <h2 className="setup-complete-title">{t("setup.complete.title")}</h2>
       <p className="setup-complete-desc">{t("setup.complete.desc")}</p>
       <button className="setup-btn primary" onClick={onGoLogin}>
@@ -1246,7 +1247,7 @@ export function SetupWizardView({ onInstalled }: { onInstalled: (session: FirstS
                       setStep(submitted ? RETRY_EDIT_STEP : "welcome");
                     }}
                   >
-                    ← {t("setup.progress.backToEdit")}
+                    <Icon name="chevron-left" /> {t("setup.progress.backToEdit")}
                   </button>
                   {submitted && !isRestored && (
                     <button

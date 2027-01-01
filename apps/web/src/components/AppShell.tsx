@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from 'react-i18next';
 
-import { useToast } from "@fieldstack/controls";
+import { Icon, useToast } from "@fieldstack/controls";
 
 import "../styles/shell.css";
 
@@ -166,7 +166,7 @@ export function AppShell({
             aria-label={isCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
             aria-expanded={!isCollapsed}
           >
-            <span aria-hidden="true">{isCollapsed ? "›" : "‹"}</span>
+            <Icon name="panel-left" />
           </button>
           {/* 모바일: 닫기 버튼 */}
           <button
@@ -175,7 +175,7 @@ export function AppShell({
             onClick={closeMobileMenu}
             aria-label={t('sidebar.closeMenu')}
           >
-            ✕
+            <Icon name="x" size="lg" />
           </button>
         </div>
 
@@ -191,7 +191,7 @@ export function AppShell({
                 aria-current={route === "home" ? "page" : undefined}
                 onClick={() => navAndClose("home")}
               >
-                <span className="shell-nav-icon" aria-hidden="true">⊞</span>
+                <Icon name="home" size="lg" />
                 <span className="shell-nav-text">{t('nav.home')}</span>
               </button>
             </li>
@@ -203,7 +203,7 @@ export function AppShell({
                 aria-current={route === "notifications" ? "page" : undefined}
                 onClick={() => navAndClose("notifications")}
               >
-                <span className="shell-nav-icon" aria-hidden="true">🔔</span>
+                <Icon name="bell" size="lg" />
                 <span className="shell-nav-text">{t('nav.notifications')}</span>
                 {unreadCount > 0 && (
                   <span className="shell-nav-badge" aria-label={t('notifications.unreadBadge', { count: unreadCount })}>
@@ -220,7 +220,7 @@ export function AppShell({
                 aria-current={route === "marketplace" ? "page" : undefined}
                 onClick={() => navAndClose("marketplace")}
               >
-                <span className="shell-nav-icon" aria-hidden="true">⬡</span>
+                <Icon name="blocks" size="lg" />
                 <span className="shell-nav-text">{t('nav.marketplace')}</span>
               </button>
             </li>
@@ -259,7 +259,7 @@ export function AppShell({
             data-label={t('nav.settings')}
             onClick={() => { onOpenSettings(); closeMobileMenu(); }}
           >
-            <span className="shell-nav-icon" aria-hidden="true">⚙</span>
+            <Icon name="settings" size="lg" />
             <span className="shell-nav-text">{t('nav.settings')}</span>
           </button>
           {isAdmin && (
@@ -270,7 +270,7 @@ export function AppShell({
               aria-current={route === "admin" ? "page" : undefined}
               onClick={() => navAndClose("admin")}
             >
-              <span className="shell-nav-icon" aria-hidden="true">⚡</span>
+              <Icon name="shield" size="lg" />
               <span className="shell-nav-text">{t('nav.admin')}</span>
             </button>
           )}
@@ -280,7 +280,7 @@ export function AppShell({
             data-label={t('nav.signOut')}
             onClick={() => { onLogout(); closeMobileMenu(); }}
           >
-            <span className="shell-nav-icon" aria-hidden="true">→</span>
+            <Icon name="log-out" size="lg" />
             <span className="shell-nav-text">{t('nav.signOut')}</span>
           </button>
         </div>
@@ -297,7 +297,7 @@ export function AppShell({
             aria-label={t('sidebar.openMenu')}
             aria-expanded={isMobileOpen}
           >
-            <span aria-hidden="true">☰</span>
+            <Icon name="menu" size="lg" />
           </button>
           <img className="shell-brand-logo" src="/icons/icon.svg" alt="" aria-hidden="true" />
           <span className="shell-brand-name">Fieldstack</span>
@@ -307,7 +307,7 @@ export function AppShell({
             onClick={() => onNavigate("notifications")}
             aria-label={unreadCount > 0 ? t('notifications.unreadBadge', { count: unreadCount }) : t('nav.notifications')}
           >
-            <span aria-hidden="true">🔔</span>
+            <Icon name="bell" size="lg" />
             {unreadCount > 0 && <span className="shell-topbar-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>}
           </button>
         </div>

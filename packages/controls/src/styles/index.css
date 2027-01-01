@@ -4,6 +4,7 @@
  * 클래스 접두사: fs-
  */
 
+@import './icon.css';
 @import './button.css';
 @import './input.css';
 @import './select.css';
@@ -22,3 +23,10 @@
 @import './otp-input.css';
 @import './pin-input.css';
 @import './data-table.css';
+@import './tabs.css';
+@import './card.css';
+@import './badge.css';
+@import './page-header.css';
+@import './menu.css';
+@import './tooltip.css';
+@import './drawer.css';

@@ -95,13 +95,6 @@
   font-weight: 600;
 }
 
-.admin-tabs-item-icon {
-  font-size: 14px;
-  width: 18px;
-  text-align: center;
-  flex-shrink: 0;
-}
-
 .admin-tabs-item-label {
   white-space: nowrap;
   overflow: hidden;
@@ -358,8 +351,7 @@
 }
 
 .admin-panel-placeholder-icon {
-  margin: 0;
-  font-size: 28px;
+  color: var(--text-muted);
 }
 
 .admin-panel-placeholder-title {
@@ -406,10 +398,7 @@
 }
 
 .admin-pin-success-icon {
-  margin: 0;
-  font-size: 28px;
   color: var(--ok);
-  font-weight: 800;
 }
 
 .admin-pin-success-title {
@@ -458,8 +447,8 @@
 }
 
 .pin-modal-icon {
-  font-size: 32px;
-  line-height: 1;
+  justify-self: center;
+  color: var(--accent);
 }
 
 .pin-modal-title {
@@ -606,8 +595,11 @@
 }
 
 .admin-reset-done-icon {
-  margin: 0;
-  font-size: 22px;
+  color: var(--err);
+}
+
+.admin-reset-done-ok .admin-reset-done-icon {
+  color: var(--ok);
 }
 
 .admin-reset-done-title {

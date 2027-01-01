@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Alert, Button, Checkbox, FormField, Input, SearchInput, Select, Spinner, Textarea } from "@fieldstack/controls";
+import { Alert, Button, Checkbox, FormField, Icon, Input, SearchInput, Select, Spinner, Textarea } from "@fieldstack/controls";
 
 import {
   BOOK_TYPE_LABEL,
@@ -31,7 +31,7 @@ interface WorkOption {
   title: string;
 }
 
-const NO_COVER = "📖";
+const NO_COVER = "book-open";
 
 /** 도서의 표지 — 없으면 책 그림이 있는 빈 자리 */
 function BookCover({ book, className = "" }: { book: MediaBook; className?: string }) {
@@ -68,7 +68,7 @@ function CoverField({ book, change, onChange }: { book: MediaBook | null; change
       ) : book && change === undefined ? (
         <BookCover book={book} className="lg" />
       ) : (
-        <div className="media-poster media-poster-empty media-book-cover lg" aria-hidden="true">{NO_COVER}</div>
+        <div className="media-poster media-poster-empty media-book-cover lg" aria-hidden="true"><Icon name={NO_COVER} size="xl" /></div>
       )}
       <input
         ref={fileRef}
@@ -124,7 +124,7 @@ function BookRow({ book, workTitle, onEdit }: { book: MediaBook; workTitle?: str
         {(book.author || book.artist) && <span className="media-row-sub">{creditLine(book)}</span>}
         {book.originId && (
           <a className="media-row-sub media-book-origin" href={`https://www.wikidata.org/wiki/${book.originId}`} target="_blank" rel="noopener noreferrer">
-            Wikidata ↗
+            Wikidata <Icon name="external-link" size="sm" />
           </a>
         )}
         {book.memo && <p className="media-book-memo">{book.memo}</p>}
@@ -147,7 +147,7 @@ export function BookSection({ work, title, onChanged }: { work: MediaWorkDetail;
     <section className="media-section" aria-labelledby="media-sec-books">
       <div className="media-section-head">
         <h3 id="media-sec-books" className="media-section-title">{t("book.section")}</h3>
-        <Button size="sm" onClick={() => setEdit("new")}>{t("book.add")}</Button>
+        <Button size="sm" onClick={() => setEdit("new")} aria-label={t("book.addTitle")}><Icon name="plus" /> {t("book.add")}</Button>
       </div>
       {work.books.length === 0 ? (
         <p className="media-hint">{t("book.hint")}</p>
@@ -202,12 +202,12 @@ export function MediaBooks() {
   return (
     <div className="media-page">
       <button type="button" className="media-back" onClick={() => (window.location.hash = "#media")}>
-        {t("detail.back")}
+        <Icon name="chevron-left" /> {t("detail.back")}
       </button>
       <div className="media-header">
         <h2>{t("book.title")}</h2>
-        <Button variant="primary" onClick={() => setEdit("new")}>
-          {t("book.add")}
+        <Button variant="primary" onClick={() => setEdit("new")} aria-label={t("book.addTitle")}>
+          <Icon name="plus" /> {t("book.add")}
         </Button>
       </div>
       <p className="media-hint">{t("book.listHint")}</p>

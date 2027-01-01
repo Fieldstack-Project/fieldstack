@@ -36,8 +36,8 @@
   },
   "empty": {
     "title": "기록이 없습니다",
-    "desc": "+ 추가 버튼으로 수입·지출을 기록해 보세요.",
-    "addFirst": "+ 항목 추가"
+    "desc": "추가 버튼으로 수입·지출을 기록해 보세요.",
+    "addFirst": "항목 추가"
   },
   "import": {
     "title": "CSV 가져오기",
@@ -225,7 +225,7 @@
     "settledTitle": "카드사가 실제로 청구한 금액",
     "rateTitle": "{{date}} 기준 환율 {{rate}}",
     "view": "보기",
-    "add": "+ 추가",
+    "add": "추가",
     "prevMonth": "이전 달",
     "nextMonth": "다음 달",
     "monthTitle": "{{year}}년 {{month}}월",

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Button, FormField, Input, Modal, RadioGroup, Select } from '@fieldstack/controls';
+import { Button, FormField, Icon, Input, Modal, RadioGroup, Select } from '@fieldstack/controls';
 
 import { apiFetch } from '../lib/apiFetch';
 import { copyText } from '../lib/copyText';
@@ -88,7 +88,7 @@ export function AdminInvitesPanel() {
       <div className="admin-invite-head">
         <p className="admin-help-text">{t('admin.inviteLinks.help')}</p>
         <Button size="sm" variant="primary" type="button" onClick={() => setCreateOpen(true)}>
-          + {t('admin.inviteLinks.make')}
+          <Icon name="plus" /> {t('admin.inviteLinks.make')}
         </Button>
       </div>
       {error && (
@@ -99,9 +99,7 @@ export function AdminInvitesPanel() {
       {!error && invites === null && <p className="admin-help-text">{t('admin.loadingList')}</p>}
       {invites?.length === 0 && (
         <div className="admin-panel-placeholder">
-          <p className="admin-panel-placeholder-icon" aria-hidden="true">
-            🔗
-          </p>
+          <Icon name="link" size="xl" className="admin-panel-placeholder-icon" />
           <p className="admin-panel-placeholder-title">{t('admin.inviteLinks.empty')}</p>
           <p className="admin-panel-placeholder-desc">{t('admin.inviteLinks.emptyDesc')}</p>
         </div>
@@ -191,7 +189,7 @@ export function AdminInvitesPanel() {
           <div className="admin-invite-token-box">
             <code className="admin-invite-token">{madeUrl}</code>
             <Button size="sm" type="button" onClick={() => void copy()}>
-              {copied ? `${t('admin.copied')} ✓` : t('admin.copy')}
+              {copied ? <><Icon name="check" /> {t('admin.copied')}</> : t('admin.copy')}
             </Button>
           </div>
           <p className="admin-help-text">{t('admin.inviteLinks.madeOnce')}</p>

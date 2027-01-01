@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Icon } from "@fieldstack/controls";
+
 import { moveItem } from "../lib/moduleOrder";
 
 // 모듈 순서 바꾸기 (개인 설정 → 모듈): 마우스로 끌어서 놓기 + ▲▼ (휴대폰·키보드).
@@ -95,7 +97,7 @@ export function ModuleOrderList({ items, onChange }: ModuleOrderListProps) {
                     move(i, dir === "up" ? i - 1 : i + 1);
                   }}
                 >
-                  {dir === "up" ? "▲" : "▼"}
+                  <Icon name={dir === "up" ? "chevron-up" : "chevron-down"} />
                 </button>
               ))}
             </span>

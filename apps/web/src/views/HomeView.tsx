@@ -2,17 +2,9 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import "../styles/home.css";
 
-import { Button, EmptyState } from "@fieldstack/controls";
+import { Button, EmptyState, Icon, toIconName } from "@fieldstack/controls";
 
 import { apiFetch } from "../lib/apiFetch";
-
-const MODULE_ICONS: Record<string, string> = {
-  ledger: "💰",
-  subscription: "📅",
-  media: "🎬",
-  todo: "✅",
-  project: "📊",
-};
 
 // 아직 실제 활동 기록과 연결하지 않은 예시 (문구는 home.mockActivity.*)
 const MOCK_RECENT_ACTIVITY = [
@@ -27,6 +19,7 @@ interface InstalledModule {
   description: string;
   basePath: string;
   enabled: boolean;
+  icon?: string;
 }
 
 /** 상태 칸에 보일 값. 관리자는 GET /admin/system/status의 summary.level, 그 밖에는 GET /health의 status */
@@ -148,7 +141,7 @@ export function HomeView({
             onClick={onDismissFirstVisit}
             aria-label={t('home.dismissWelcome')}
           >
-            ✕
+            <Icon name="x" />
           </button>
         </div>
       )}
@@ -193,7 +186,7 @@ export function HomeView({
                     type="button"
                     onClick={() => { window.location.hash = mod.name; }}
                   >
-                    <p className="module-card-icon">{MODULE_ICONS[mod.name] ?? "🧩"}</p>
+                    <Icon name={toIconName(mod.icon)} size="xl" className="module-card-icon" />
                     <p className="module-card-name">{t(mod.displayName, { defaultValue: mod.name })}</p>
                     <p className="module-card-desc">{t(mod.description, { defaultValue: mod.description })}</p>
                   </button>
@@ -201,7 +194,7 @@ export function HomeView({
               </div>
             ) : (
               <EmptyState
-                icon="⬡"
+                icon="blocks"
                 title={t('home.noModulesTitle')}
                 description={t('home.noModulesDesc')}
                 action={{ label: t('home.browseMarketplace'), onClick: () => { window.location.hash = "marketplace"; } }}
@@ -271,10 +264,11 @@ export function HomeView({
             <section className="home-card home-card-accent" aria-labelledby="home-admin-title">
               <div className="home-card-header">
                 <h2 className="home-card-title" id="home-admin-title">
-                  <span aria-hidden="true">⚡ </span>{t('home.adminTitle')}
+                  <Icon name="shield" /> {t('home.adminTitle')}
                 </h2>
                 <Button size="sm" type="button" onClick={onNavigateAdmin}>
                   {t('home.adminConsole')}
+                  <Icon name="arrow-right" />
                 </Button>
               </div>
               <div className="home-admin-stats">
@@ -307,7 +301,7 @@ export function HomeView({
                 className="home-action-item"
                 onClick={() => { window.location.hash = "marketplace"; }}
               >
-                <span className="home-action-icon" aria-hidden="true">⬡</span>
+                <Icon name="plus" />
                 <span>{t('home.addModule')}</span>
               </button>
               <button
@@ -315,14 +309,14 @@ export function HomeView({
                 className="home-action-item"
                 onClick={onOpenSettings}
               >
-                <span className="home-action-icon" aria-hidden="true">⚙</span>
+                <Icon name="settings" />
                 <span>{t('home.openSettings')}</span>
               </button>
               <button
                 type="button"
                 className="home-action-item"
               >
-                <span className="home-action-icon" aria-hidden="true">📋</span>
+                <Icon name="scroll-text" />
                 <span>{t('home.viewLogs')}</span>
               </button>
             </div>

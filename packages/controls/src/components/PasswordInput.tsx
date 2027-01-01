@@ -1,6 +1,7 @@
 import { useState, type InputHTMLAttributes } from 'react';
 
 import { controlLabels } from '../labels.js';
+import { Icon } from './Icon.js';
 
 export type PasswordStrength = 'weak' | 'fair' | 'strong';
 
@@ -72,7 +73,7 @@ export function PasswordInput({
           aria-label={visible ? controlLabels().hidePassword : controlLabels().showPassword}
           tabIndex={-1}
         >
-          {visible ? '🙈' : '👁'}
+          <Icon name={visible ? 'eye-off' : 'eye'} />
         </button>
       </div>
       {strength && (

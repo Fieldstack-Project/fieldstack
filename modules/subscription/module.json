@@ -5,7 +5,7 @@
   "description": "subscription:description",
   "enabled": true,
   "dependencies": [],
-  "icon": "💳",
+  "icon": "calendar-sync",
   "routes": {
     "frontend": "/subscription",
     "api": "/api/subscription"

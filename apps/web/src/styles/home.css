@@ -171,8 +171,9 @@
 }
 
 .module-card-icon {
+  display: block;
   margin: 0 0 8px;
-  font-size: 24px;
+  color: var(--accent);
 }
 
 .module-card-name {
@@ -342,14 +343,6 @@
 .home-action-item:hover {
   background: var(--bg-hover);
   color: var(--text);
-}
-
-.home-action-icon {
-  font-size: 14px;
-  width: 18px;
-  text-align: center;
-  flex-shrink: 0;
-  opacity: 0.7;
 }
 
 /* ── Recent Activity (사이드바) ──────────────────────────────── */

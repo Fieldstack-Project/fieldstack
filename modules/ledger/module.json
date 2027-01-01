@@ -5,7 +5,7 @@
   "description": "ledger:description",
   "enabled": true,
   "dependencies": [],
-  "icon": "📒",
+  "icon": "wallet",
   "repository": "",
   "author": {
     "name": "",

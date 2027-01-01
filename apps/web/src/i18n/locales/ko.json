@@ -103,7 +103,7 @@
     "viewLogs": "로그 보기",
     "recentActivity": "최근 활동",
     "adminTitle": "관리자",
-    "adminConsole": "콘솔 →",
+    "adminConsole": "콘솔",
     "adminActiveUsers": "활성 사용자",
     "adminInstalledModules": "설치 모듈",
     "adminSystem": "시스템",
@@ -151,7 +151,7 @@
     },
     "moduleOrder": {
       "label": "모듈 순서",
-      "hint": "사이드바와 홈에 보이는 순서입니다. 끌어서 놓거나 ▲▼로 옮긴 뒤 저장을 누르세요. 새로 켠 모듈은 맨 아래에 붙습니다.",
+      "hint": "사이드바와 홈에 보이는 순서입니다. 끌어서 놓거나 위·아래 단추로 옮긴 뒤 저장을 누르세요. 새로 켠 모듈은 맨 아래에 붙습니다.",
       "up": "{{name}} 위로",
       "down": "{{name}} 아래로",
       "moved": "{{name}}: {{total}}개 중 {{position}}번째"
@@ -597,8 +597,8 @@
   "setup": {
     "brand": "Fieldstack 설치",
     "back": "이전",
-    "next": "다음 →",
-    "install": "설치 시작 →",
+    "next": "다음",
+    "install": "설치 시작",
     "streamUnreadable": "응답 스트림을 읽을 수 없습니다.",
     "steps": {
       "welcome": "시작",
@@ -619,7 +619,7 @@
       "codeRequired": "서버 콘솔에 표시된 설치 코드를 입력해 주세요.",
       "codeCheckFailed": "설치 코드를 확인하지 못했습니다.",
       "checking": "확인 중...",
-      "start": "설치 시작 →"
+      "start": "설치 시작"
     },
     "secrets": {
       "title": "JWT 비밀값이 너무 짧아 지금은 설치할 수 없습니다.",
@@ -717,6 +717,7 @@
     "closeNotification": "알림 닫기",
     "clearSearch": "검색어 지우기",
     "loading": "로딩 중",
+    "more": "더 보기",
     "pinInput": "PIN 입력",
     "otpDigit": "OTP {{n}}번째 자리",
     "showPassword": "비밀번호 표시",
@@ -1515,8 +1516,8 @@
     "noMatch": "거른 조건에 맞는 기록이 없습니다.",
     "empty": "아직 기록이 없습니다.",
     "pagerLabel": "감사 로그 페이지",
-    "prev": "‹ 이전",
-    "next": "다음 ›",
+    "prev": "이전",
+    "next": "다음",
     "pageInfo_one": "{{total}}건 · {{page}} / {{pages}}쪽",
     "pageInfo_other": "{{total}}건 · {{page}} / {{pages}}쪽"
   }

@@ -7,6 +7,7 @@ import {
   Button,
   DataTable,
   EmptyState,
+  Icon,
   Modal,
   Select,
   Skeleton,
@@ -1219,7 +1220,7 @@ function EntryDetailPanel({ entry, deleting, onClose, onEdit, onDelete, onEntryU
             onClick={onClose}
             aria-label={t("detail.close")}
           >
-            ✕
+            <Icon name="x" />
           </button>
         </div>
 
@@ -2091,16 +2092,16 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
             >
               {t("export.title")}
             </Button>
-            <Button variant="primary" size="sm" className="ledger-add-btn" onClick={openCreate}>{t("list.add")}</Button>
+            <Button variant="primary" size="sm" className="ledger-add-btn" onClick={openCreate}><Icon name="plus" /> {t("list.add")}</Button>
           </div>
         </div>
 
         {/* 월 네비게이션 */}
         <div className="ledger-month-nav">
-          <button type="button" className="ledger-month-btn" onClick={prevMonth} aria-label={t("list.prevMonth")}>‹</button>
+          <button type="button" className="ledger-month-btn" onClick={prevMonth} aria-label={t("list.prevMonth")}><Icon name="chevron-left" /></button>
           <span className="ledger-month-label">{t("list.monthTitle", { year, month })}</span>
           <button type="button" className="ledger-month-btn" onClick={nextMonth}
-            aria-label={t("list.nextMonth")} disabled={isCurrentMonth}>›</button>
+            aria-label={t("list.nextMonth")} disabled={isCurrentMonth}><Icon name="chevron-right" /></button>
         </div>
       </div>
 
@@ -2152,7 +2153,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
           <EmptyState
             title={t("empty.title")}
             description={t("empty.desc")}
-            action={{ label: t("empty.addFirst"), onClick: openCreate }}
+            action={{ label: t("empty.addFirst"), icon: "plus", onClick: openCreate }}
           />
         ) : (
           <DataTable<EntryRow>

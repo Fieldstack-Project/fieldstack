@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Alert, Button, Modal, OtpInput } from "@fieldstack/controls";
+import { Alert, Button, Icon, Modal, OtpInput } from "@fieldstack/controls";
 
 import { PasskeyForm } from "../components/PasskeyForm";
 import { apiFetch } from "../lib/apiFetch";
@@ -192,7 +192,7 @@ export function TotpSetupRequiredView({
     <main className="cpw-shell">
       <section className="panel cpw-panel" aria-labelledby="totp-title">
         <div className="cpw-header">
-          <span className="cpw-icon" aria-hidden="true">🔐</span>
+          <Icon name="shield-check" size="xl" className="cpw-icon" />
           <h1 className="cpw-title" id="totp-title">{t("totpSetup.titleRequired")}</h1>
           <p className="cpw-desc">{passkeys ? t("totpSetup.descRequiredChoice") : t("totpSetup.descRequired")}</p>
         </div>

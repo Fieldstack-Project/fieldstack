@@ -36,8 +36,8 @@
   },
   "empty": {
     "title": "No entries yet",
-    "desc": "Use \"+ Add\" to record income or expenses.",
-    "addFirst": "+ Add entry"
+    "desc": "Use \"Add\" to record income or expenses.",
+    "addFirst": "Add entry"
   },
   "import": {
     "title": "Import CSV",
@@ -225,7 +225,7 @@
     "settledTitle": "Amount actually charged by the card",
     "rateTitle": "Rate on {{date}}: {{rate}}",
     "view": "View",
-    "add": "+ Add",
+    "add": "Add",
     "prevMonth": "Previous month",
     "nextMonth": "Next month",
     "monthTitle": "{{year}}-{{month}}",

@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
+import { Icon } from "@fieldstack/controls";
 import {
   PASSWORD_POLICY,
   PASSWORD_RULES,
@@ -38,7 +39,7 @@ function RuleItem({ met, active, label }: { rule: PasswordRule; met: boolean; ac
   const state = !active ? "idle" : met ? "ok" : "fail";
   return (
     <li className={`pw-rule pw-rule-${state}`} aria-live="polite">
-      <span className="pw-rule-mark" aria-hidden="true">{state === "ok" ? "✓" : state === "fail" ? "✗" : "•"}</span>
+      <Icon name={state === "ok" ? "check" : state === "fail" ? "x" : "circle"} size="sm" />
       <span>{label}</span>
       {/* ✓/✗ 기호는 읽지 않게 숨겼으므로 화면 읽기 프로그램에는 말로 */}
       {active && <span className="pw-rule-sr">{` — ${met ? t("passwordPolicy.met") : t("passwordPolicy.notMet")}`}</span>}
