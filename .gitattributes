@@ -6,3 +6,5 @@ modules/*/backend/__fixtures__/*.xls binary
 *.sh text eol=lf
 deploy/linux/* text eol=lf
 deploy/proxmox/* text eol=lf
+# Windows 에서 더블클릭하는 파일은 CRLF (cmd 가 LF 를 잘못 읽을 수 있음)
+*.cmd text eol=crlf

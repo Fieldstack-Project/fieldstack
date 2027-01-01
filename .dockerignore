@@ -30,6 +30,9 @@ tunnel.config.json
 **/__fixtures__
 apps/api/src/test-support
 
+# 개발용 도구 (문구 편집 등)
+tools
+
 # 저장소·편집기·OS
 .git
 .github

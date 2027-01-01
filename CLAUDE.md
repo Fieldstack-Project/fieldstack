@@ -38,6 +38,9 @@ pnpm exec vitest run apps/api/src/loader/index.test.ts  # 단일 파일
 # Storybook (controls 컴포넌트 확인)
 pnpm storybook         # http://localhost:6007 (port 6006 충돌 시 6007 사용)
 
+# 화면 문구 편집 도구 (ko·en·ja JSON, 127.0.0.1 전용 — tools/i18n-editor/README.md)
+pnpm i18n:edit
+
 # 타입 체크 (pnpm build 뒤에 — 패키지를 dist/에서 찾음)
 pnpm typecheck
 ```
