@@ -62,13 +62,14 @@ describe('읽기', () => {
     expect(rows).toHaveLength(4);
   });
 
-  it('실제 언어 파일: JSON.parse 와 같은 값을 읽고, 같은 값으로 다시 쓰면 글자가 그대로다', () => {
+  it('실제 언어 파일: 겹친 키가 없고, JSON.parse 와 같은 값을 읽고, 같은 값으로 다시 쓰면 글자가 그대로다', () => {
     const found = findLocations(REPO);
     expect(found.length).toBeGreaterThanOrEqual(4);
     for (const { dir } of found) {
       for (const name of fs.readdirSync(dir)) {
         const text = fs.readFileSync(path.join(dir, name), 'utf-8');
-        const list = leaves(scan(text)).leaves;
+        const { leaves: list, duplicates } = leaves(scan(text));
+        expect(duplicates, `${dir}/${name} 에 두 번 있는 키`).toEqual([]);
         for (const { path: keys, value } of list) expect(keys.reduce((o, k) => o[k], JSON.parse(text))).toBe(value);
         for (const { path: keys, value } of list.slice(0, 20)) expect(setValue(text, keys, value)).toBe(text);
       }

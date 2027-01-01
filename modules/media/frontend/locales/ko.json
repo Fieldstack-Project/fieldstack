@@ -173,7 +173,7 @@
   "done": "완료",
   "cancel": "취소",
   "save": "저장",
-  "add": "추가",
+  "addButton": "추가",
   "delete": "지우기",
   "edit": "고치기",
   "deleteNamed": "{{name}} 지우기",

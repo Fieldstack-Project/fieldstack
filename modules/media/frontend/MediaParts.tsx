@@ -444,7 +444,7 @@ export function CategoryModal({
             await mediaApi.createCategory({ name: newName.trim() });
             setNewName("");
           })}>
-            {t("add")}
+            {t("addButton")}
           </Button>
         </div>
       </div>

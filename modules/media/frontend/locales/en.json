@@ -173,7 +173,7 @@
   "done": "Done",
   "cancel": "Cancel",
   "save": "Save",
-  "add": "Add",
+  "addButton": "Add",
   "delete": "Delete",
   "edit": "Edit",
   "deleteNamed": "Delete {{name}}",
