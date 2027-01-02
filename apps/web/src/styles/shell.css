@@ -1,72 +1,95 @@
-/* ─── Shell Frame ────────────────────────────────────────────── */
+/* ── 앱 틀: 왼쪽 사이드바 + 본문 ─────────────────────────────────
+   사이드바는 펼치면 240px, 접으면 56px(아이콘만). 휴대폰에서는 서랍(Drawer)에 같은 메뉴가 들어간다.
+   휴대폰·접힘은 AppShell.tsx 가 data-phone·data-sidebar-collapsed 로 알려 준다 (폭 기준도 거기 한 곳). */
 .shell {
   display: flex;
   min-height: 100vh;
 }
 
-/* ─── Sidebar ────────────────────────────────────────────────── */
+/* ─── 사이드바 ───────────────────────────────────────────────── */
 .shell-sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
   width: var(--sidebar-width);
-  min-height: 100vh;
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  flex-shrink: 0;
-  position: fixed;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  overflow-y: auto;
   overflow-x: hidden;
+  overflow-y: auto;
   scrollbar-width: none;
-  transition: width 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
+  transition: width var(--duration) var(--ease);
 }
 
 .shell-sidebar::-webkit-scrollbar {
   display: none;
 }
 
-/* Brand */
 .shell-brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 18px 14px 14px;
-  border-bottom: 1px solid var(--border-subtle);
+  gap: 10px;
+  flex-shrink: 0;
+  padding: var(--space-4) var(--space-3) var(--space-2) var(--space-5);
 }
 
 .shell-brand-logo {
-  /* 앱 아이콘(public/icons/icon.svg) — 예전 "FS" 글자 배지와 같은 크기·자리 */
+  /* 앱 아이콘 (public/icons/icon.svg) */
   display: block;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
 }
 
 .shell-brand-name {
-  font-size: 14px;
-  font-weight: 700;
+  flex: 1;
+  min-width: 0;
   color: var(--text);
-  letter-spacing: -0.01em;
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
 }
 
-/* Nav area */
-.shell-nav {
-  /* 줄어들지 않게 — 화면이 짧으면 아래 영역과 겹치지 않고 사이드바가 스크롤된다 */
+.shell-collapse-btn,
+.shell-topbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--control-height);
+  height: var(--control-height);
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+}
+
+.shell-collapse-btn:hover,
+.shell-topbar-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+/* 줄어들지 않게 — 화면이 짧으면 메뉴와 아래 영역이 겹치지 않고 사이드바가 스크롤된다 */
+.shell-sidebar-body {
   flex: 1 0 auto;
-  padding: 6px 8px 0;
   display: flex;
   flex-direction: column;
 }
 
+.shell-nav {
+  flex: 1 0 auto;
+  padding: var(--space-2) var(--space-3) var(--space-4);
+}
+
 .shell-nav-label {
-  margin: 14px 6px 3px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  margin: var(--space-4) 0 var(--space-1);
+  padding: 0 10px;
   color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
 }
 
 .shell-nav-list {
@@ -75,26 +98,30 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
-/* Nav item (button) */
+.shell-nav-market {
+  margin-top: 2px;
+}
+
 .shell-nav-item {
   width: 100%;
+  min-height: var(--control-height);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
+  gap: 10px;
+  padding: 0 10px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 500;
   font-family: inherit;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
   text-align: left;
   cursor: pointer;
-  transition: background 110ms ease, color 110ms ease;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
 }
 
 .shell-nav-item:hover {
@@ -105,18 +132,44 @@
 .shell-nav-item[aria-current="page"] {
   background: var(--accent-subtle);
   color: var(--accent);
-  font-weight: 600;
 }
 
-.shell-nav-item-danger:hover {
-  background: var(--err-subtle);
-  color: var(--err);
+.shell-nav-item:focus-visible,
+.shell-collapse-btn:focus-visible,
+.shell-topbar-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
-.shell-nav-lock {
+.shell-nav-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 이름 도움말(Tooltip)로 감싸도 단추가 한 줄을 다 쓰게 */
+.shell-sidebar .fs-tooltip-anchor:has(> .shell-nav-item) {
+  display: flex;
+}
+
+/* 안 읽은 알림 수 */
+.shell-nav-badge,
+.shell-topbar-badge {
+  border-radius: var(--radius-full);
+  background: var(--err-solid);
+  color: var(--on-err);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+  min-width: 18px;
+  padding: 0 5px;
+}
+
+.shell-nav-badge {
   margin-left: auto;
-  font-size: 10px;
-  opacity: 0.45;
 }
 
 /* ── 서브 네비게이션 ──────────────────────────────────────────── */
@@ -183,11 +236,6 @@
   text-overflow: ellipsis;
 }
 
-/* 사이드바 접힘 상태: 서브 네비 숨김 */
-.shell[data-sidebar-collapsed] .shell-subnav-list {
-  display: none;
-}
-
 /* 모듈 순서 끌어서 바꾸기 (SidebarModuleList) */
 .shell-module-list > li {
   position: relative;
@@ -205,7 +253,7 @@
   cursor: grabbing;
 }
 
-.shell-module-list > li[data-dragging] > .shell-nav-item {
+.shell-module-list > li[data-dragging] .shell-nav-item {
   background: var(--bg-hover);
   color: var(--text);
   opacity: 0.6;
@@ -244,192 +292,153 @@
   padding: 5px 8px;
   font-size: 12px;
   color: var(--text-muted);
-  font-style: italic;
 }
 
-/* User info */
-.shell-user {
+/* ─── 계정 (누르면 메뉴) ─────────────────────────────────────── */
+.shell-sidebar-footer {
+  flex-shrink: 0;
   display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 10px;
-  margin-bottom: 4px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 9px;
-  background: var(--bg-surface);
-  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.shell-account .fs-menu-root {
+  display: flex;
+}
+
+.shell-account .fs-menu-trigger {
+  width: 100%;
+  min-height: 48px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: var(--space-1) 10px;
+  text-align: left;
 }
 
 .shell-user-avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--accent-subtle);
-  border: 1px solid var(--accent-border);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 800;
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
 }
 
 .shell-user-info {
+  flex: 1;
   min-width: 0;
   display: grid;
-  gap: 1px;
 }
 
-.shell-user-email {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
+.shell-user-name,
+.shell-user-role {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
+.shell-user-name {
+  color: var(--text);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
 }
 
 .shell-user-role {
-  margin: 0;
-  font-size: 10px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 700;
+  font-size: var(--font-size-caption);
+  font-weight: 400;
 }
 
-/* Sidebar footer */
-.shell-sidebar-footer {
-  padding: 8px 8px 12px;
-  border-top: 1px solid var(--border-subtle);
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-/* ─── Collapse 버튼 ──────────────────────────────────────────── */
-.shell-collapse-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: auto;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 5px;
-  background: transparent;
+.shell-user-more {
   color: var(--text-muted);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: color 110ms ease, background 110ms ease, border-color 110ms ease;
 }
 
-.shell-collapse-btn:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-  border-color: var(--border);
-}
-
-/* ─── Collapsed 상태 ─────────────────────────────────────────── */
+/* ─── 접힌 사이드바 ──────────────────────────────────────────── */
 .shell[data-sidebar-collapsed] .shell-sidebar {
   width: var(--sidebar-collapsed-width);
 }
 
-/* 브랜드 영역 */
 .shell[data-sidebar-collapsed] .shell-brand {
-  padding: 14px 8px;
   justify-content: center;
-  gap: 0;
+  padding: var(--space-4) 0 var(--space-2);
 }
 
-.shell[data-sidebar-collapsed] .shell-brand-name {
-  display: none;
-}
-
-.shell[data-sidebar-collapsed] .shell-collapse-btn {
-  margin-left: 0;
-  margin-top: 4px;
-  width: 28px;
-  height: 28px;
-}
-
-/* 접힌 상태: brand를 세로 정렬 */
-.shell[data-sidebar-collapsed] .shell-brand {
-  flex-direction: column;
-  gap: 4px;
-}
-
-/* 섹션 레이블 숨김 */
-.shell[data-sidebar-collapsed] .shell-nav-label {
-  display: none;
-}
-
-/* Nav 영역 패딩 축소 */
 .shell[data-sidebar-collapsed] .shell-nav {
-  padding: 4px 4px 0;
+  padding-inline: var(--space-2);
 }
 
-/* nav item: 아이콘만 센터 정렬 */
+.shell[data-sidebar-collapsed] .shell-sidebar-footer {
+  margin-inline: var(--space-2);
+}
+
 .shell[data-sidebar-collapsed] .shell-nav-item {
   justify-content: center;
-  padding: 8px;
+  padding: 0;
   position: relative;
 }
 
+/* 보이지만 않을 뿐 단추의 이름으로는 남는다 (화면 읽기 프로그램) */
 .shell[data-sidebar-collapsed] .shell-nav-text {
-  display: none;
-}
-
-/* 툴팁 */
-.shell[data-sidebar-collapsed] .shell-nav-item[data-label]:hover::after {
-  content: attr(data-label);
   position: absolute;
-  left: calc(100% + 10px);
-  top: 50%;
-  transform: translateY(-50%);
-  background: var(--bg-overlay);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text);
-  white-space: nowrap;
-  z-index: 300;
-  box-shadow: var(--shadow-md);
-  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-/* 유저 카드: 아바타만 표시 */
-.shell[data-sidebar-collapsed] .shell-sidebar-footer {
-  padding: 6px 4px 10px;
+/* 묶음 이름 자리에는 가는 줄 */
+.shell[data-sidebar-collapsed] .shell-nav-label {
+  height: 1px;
+  margin: var(--space-2);
+  padding: 0;
+  overflow: hidden;
+  background: var(--border);
+  color: transparent;
 }
 
-.shell[data-sidebar-collapsed] .shell-user {
-  justify-content: center;
-  padding: 6px;
-  border-radius: 50%;
-  border: none;
-  background: transparent;
+.shell[data-sidebar-collapsed] .shell-nav-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 16px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 16px;
 }
 
-.shell[data-sidebar-collapsed] .shell-user-info {
+.shell[data-sidebar-collapsed] .shell-nav-empty,
+.shell[data-sidebar-collapsed] .shell-user-info,
+.shell[data-sidebar-collapsed] .shell-user-more {
   display: none;
 }
 
-/* ─── Body ───────────────────────────────────────────────────── */
+.shell[data-sidebar-collapsed] .shell-account .fs-menu-trigger {
+  justify-content: center;
+  padding: 0;
+}
+
+.shell[data-sidebar-collapsed] .fs-tooltip-anchor:has(> .shell-account) {
+  display: block;
+}
+
+/* ─── 본문 ───────────────────────────────────────────────────── */
 .shell-body {
-  margin-left: var(--sidebar-width);
   flex: 1;
+  min-width: 0;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-width: 0;
-  transition: margin-left 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  margin-left: var(--sidebar-width);
+  transition: margin-left var(--duration) var(--ease);
 }
 
 .shell[data-sidebar-collapsed] .shell-body {
@@ -456,41 +465,28 @@
   flex-shrink: 0;
 }
 
-/* Content area */
 .shell-content {
   flex: 1;
-  padding: 28px 32px;
+  min-width: 0;
+  padding: 28px var(--space-8);
 }
 
-
-/* ── 단계 13: 알림 수 표시 · 휴대폰 상단 종 · 새 버전 띠 ────────── */
-.shell-nav-badge {
-  margin-left: auto;
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--err-solid);
-  color: var(--on-err);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 18px;
-  text-align: center;
+.shell-page {
+  min-width: 0;
+  max-width: var(--page-normal);
+  margin-inline: auto;
 }
 
-.shell[data-sidebar-collapsed] .shell-nav-badge {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  min-width: 14px;
-  line-height: 14px;
-  font-size: 9px;
-  padding: 0 3px;
+.shell-page[data-width="narrow"] { max-width: var(--page-narrow); }
+.shell-page[data-width="wide"] { max-width: var(--page-wide); }
+
+@media (max-width: 860px) {
+  .shell-content {
+    padding: var(--space-5);
+  }
 }
 
-.shell-topbar-bell {
-  display: none;
-}
-
+/* 새 버전 안내 띠 */
 .shell-update-banner {
   display: flex;
   flex-wrap: wrap;
@@ -511,153 +507,58 @@
   min-width: 0;
 }
 
-/* ─── Responsive ─────────────────────────────────────────────── */
+/* ─── 휴대폰 (위쪽 띠 + 서랍 메뉴) ───────────────────────────── */
+.shell[data-phone] .shell-body {
+  margin-left: 0;
+}
 
-/* 모바일 전용 요소 — 데스크톱에서는 숨김 */
+.shell[data-phone] .shell-content {
+  padding: var(--space-4);
+}
+
 .shell-mobile-topbar {
-  display: none;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
 }
 
-.shell-drawer-overlay {
-  display: none;
+.shell-topbar-bell {
+  position: relative;
 }
 
-.shell-drawer-close {
-  display: none;
+.shell-topbar-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
 }
 
-.shell-hamburger {
-  display: none;
+.shell-drawer {
+  width: min(300px, calc(100vw - 48px));
 }
 
-@media (max-width: 860px) and (min-width: 769px) {
-  .shell-content {
-    padding: 20px;
-  }
+.shell-drawer .fs-drawer-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
 }
 
-/* ── 모바일 Drawer (≤ 768px) ─────────────────────────────────── */
-@media (max-width: 768px) {
-  /* 사이드바: 기본은 화면 밖에 숨겨둠 */
-  .shell-sidebar {
-    transform: translateX(-100%);
-    transition: transform 220ms cubic-bezier(0.25, 0.46, 0.45, 0.94),
-                box-shadow 220ms ease;
-    z-index: 200;
-    width: 260px;
-    box-shadow: none;
-  }
+.shell-drawer .shell-nav-item {
+  min-height: var(--control-height-lg);
+}
 
-  /* 열린 상태 */
-  .shell-sidebar[data-mobile-open] {
-    transform: translateX(0);
-    box-shadow: var(--shadow-lg);
-  }
-
-  /* 본문: 사이드바 offset 제거 */
+@media (prefers-reduced-motion: reduce) {
+  .shell-sidebar,
   .shell-body {
-    margin-left: 0;
-  }
-
-  /* 상단 바 */
-  .shell-mobile-topbar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 16px;
-    background: var(--bg-surface);
-    border-bottom: 1px solid var(--border-subtle);
-    position: sticky;
-    top: 0;
-    z-index: 100;
-  }
-
-  /* 오버레이 배경 */
-  .shell-drawer-overlay {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: var(--backdrop);
-    z-index: 199;
-  }
-
-  /* 사이드바 내 닫기 버튼 */
-  .shell-drawer-close {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-left: auto;
-    width: 26px;
-    height: 26px;
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 14px;
-    cursor: pointer;
-    border-radius: 6px;
-    transition: color 110ms ease, background 110ms ease;
-    flex-shrink: 0;
-  }
-
-  .shell-drawer-close:hover {
-    color: var(--text);
-    background: var(--bg-hover);
-  }
-
-  /* 햄버거 버튼 */
-  .shell-hamburger {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 18px;
-    cursor: pointer;
-    border-radius: 7px;
-    transition: background 110ms ease, color 110ms ease;
-    flex-shrink: 0;
-  }
-
-  .shell-hamburger:hover {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-
-  .shell-content {
-    padding: 16px;
-  }
-
-  .shell-topbar-bell {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-left: auto;
-    width: 36px;
-    height: 36px;
-    border: none;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 17px;
-    cursor: pointer;
-  }
-
-  .shell-topbar-badge {
-    position: absolute;
-    top: 2px;
-    right: 0;
-    min-width: 16px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--err-solid);
-    color: var(--on-err);
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 16px;
-    text-align: center;
+    transition: none;
   }
 }

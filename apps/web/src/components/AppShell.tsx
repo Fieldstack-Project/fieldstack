@@ -1,19 +1,23 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from 'react-i18next';
 
-import { Icon, useToast } from "@fieldstack/controls";
+import { Drawer, Icon, Menu, Tooltip, useToast, type IconName } from "@fieldstack/controls";
 
 import "../styles/shell.css";
 
+import { adminSubRoute, toAdminSection } from "../lib/adminSections";
 import { apiFetch } from "../lib/apiFetch";
 import { OrderSaver } from "../lib/dragReorder";
 import { sortByOrder } from "../lib/moduleOrder";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { savePrefs, type ServerPrefs } from "../lib/userPrefs";
-import type { ModuleSubRoute } from "../moduleRegistry";
+import type { ModuleSubRoute, PageWidth } from "../moduleRegistry";
+import { AdminNav } from "./AdminNav";
+import { moveNavFocus, NavItem, NavTip } from "./NavItem";
 import { SidebarModuleList, type SidebarModule } from "./SidebarModuleList";
 
 // 코어 라우트 + 설치된 모듈 이름도 RouteKey에 포함 (가계부: "ledger" 등)
-export type CoreRouteKey = "login" | "forgot-password" | "invite" | "home" | "marketplace" | "admin" | "change-password" | "notifications";
+export type CoreRouteKey = "login" | "forgot-password" | "invite" | "home" | "marketplace" | "admin" | "change-password" | "notifications" | "settings";
 export type RouteKey = CoreRouteKey | string;
 
 interface AppShellProps {
@@ -35,26 +39,19 @@ interface AppShellProps {
   unreadCount?: number;
   /** 새 버전 알림 띠 (서비스 워커가 새 앱 껍데기를 받았을 때) */
   updateBanner?: ReactNode;
-  onNavigate: (route: RouteKey) => void;
+  /** 본문 폭 (설정은 좁게, 미디어는 넓게) */
+  pageWidth?: PageWidth;
+  onNavigate: (route: RouteKey, subRoute?: string) => void;
+  /** 관리자 메뉴의 "앱으로 돌아가기" */
+  onLeaveAdmin: () => void;
   onLogout: () => void;
-  onOpenSettings: () => void;
   children: ReactNode;
 }
 
-// nav list 내 ArrowUp/ArrowDown 키보드 탐색
-function handleNavKeyDown(e: React.KeyboardEvent<HTMLUListElement>) {
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  const items = Array.from(
-    e.currentTarget.querySelectorAll<HTMLButtonElement>('button.shell-nav-item'),
-  );
-  const idx = items.indexOf(document.activeElement as HTMLButtonElement);
-  if (idx === -1) return;
-  e.preventDefault();
-  const next = e.key === 'ArrowDown'
-    ? items[(idx + 1) % items.length]
-    : items[(idx - 1 + items.length) % items.length];
-  next?.focus();
-}
+/** 휴대폰: 메뉴는 서랍으로. 그보다 조금 넓은 화면에서는 사이드바를 접은 채로 시작한다 */
+const PHONE = "(max-width: 767px)";
+const MEDIUM = "(min-width: 768px) and (max-width: 1023px)";
+const COLLAPSED_KEY = "fs_sidebar_collapsed";
 
 export function AppShell({
   route,
@@ -68,26 +65,34 @@ export function AppShell({
   notice,
   unreadCount = 0,
   updateBanner,
+  pageWidth = "normal",
   onNavigate,
+  onLeaveAdmin,
   onLogout,
-  onOpenSettings,
   children,
 }: AppShellProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const userInitial = (displayName ?? currentUser?.email)?.charAt(0).toUpperCase() ?? "?";
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [sidebarModules, setSidebarModules] = useState<SidebarModule[]>([]);
-  const [isCollapsed, setIsCollapsed] = useState(() => {
-    try { return localStorage.getItem("fs_sidebar_collapsed") === "true"; } catch { return false; }
+
+  const isPhone = useMediaQuery(PHONE);
+  const isMedium = useMediaQuery(MEDIUM);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  // 넓은 화면에서 접었는지는 이 브라우저가 기억한다. 중간 폭에서 펼친 것은 기억하지 않는다
+  const [savedCollapsed, setSavedCollapsed] = useState(() => {
+    try { return localStorage.getItem(COLLAPSED_KEY) === "true"; } catch { return false; }
   });
+  const [openedInMedium, setOpenedInMedium] = useState(false);
+  const isCollapsed = !isPhone && (isMedium ? !openedInMedium : savedCollapsed);
 
   const toggleCollapsed = () => {
-    setIsCollapsed((prev) => {
-      const next = !prev;
-      try { localStorage.setItem("fs_sidebar_collapsed", String(next)); } catch { /* ignore */ }
-      return next;
-    });
+    if (isMedium) {
+      setOpenedInMedium((prev) => !prev);
+      return;
+    }
+    const next = !savedCollapsed;
+    setSavedCollapsed(next);
+    try { localStorage.setItem(COLLAPSED_KEY, String(next)); } catch { /* ignore */ }
   };
 
   // 놓는 즉시 저장하고, 저장하지 못하면 마지막으로 저장된 순서로 되돌린다
@@ -135,182 +140,160 @@ export function AppShell({
     return () => { cancelled = true; };
   }, [currentUser, modulesRevision, orderSaver]);
 
-  const closeMobileMenu = () => setIsMobileOpen(false);
-  const navAndClose = (target: RouteKey) => { onNavigate(target); closeMobileMenu(); };
+  const inAdmin = route === "admin" && isAdmin;
+
+  // 앱 메뉴 ↔ 관리자 메뉴로 바뀌면 누른 단추가 사라진다 — 초점을 지금 화면의 메뉴로 옮겨 둔다
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const wasInAdmin = useRef(inAdmin);
+  useEffect(() => {
+    if (wasInAdmin.current === inAdmin) return;
+    wasInAdmin.current = inAdmin;
+    if (document.activeElement !== document.body) return;
+    sidebarRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+  }, [inAdmin]);
+
+  const closeDrawer = () => setIsDrawerOpen(false);
+  const go = (target: RouteKey, sub?: string) => { onNavigate(target, sub); closeDrawer(); };
+  const unreadText = unreadCount > 99 ? "99+" : String(unreadCount);
+  const unreadLabel = t("notifications.unreadBadge", { count: unreadCount });
+  const item = (target: RouteKey, icon: IconName, label: string) => (
+    <NavItem icon={icon} label={label} current={route === target} collapsed={isCollapsed} onClick={() => go(target)} />
+  );
+  const userName = displayName ?? currentUser?.email ?? "";
+
+  const menu = (
+    <div className="shell-sidebar-body" ref={sidebarRef} onKeyDown={moveNavFocus}>
+      <nav className="shell-nav" aria-label={inAdmin ? t("admin.menu") : t("sidebar.mainMenu")}>
+        {inAdmin ? (
+          <AdminNav
+            section={toAdminSection(subRoute)}
+            collapsed={isCollapsed}
+            onOpen={(section) => go("admin", adminSubRoute(section))}
+            onLeave={() => { onLeaveAdmin(); closeDrawer(); }}
+          />
+        ) : (
+          <>
+            <ul className="shell-nav-list">
+              <li>{item("home", "home", t("nav.home"))}</li>
+              <li>
+                <NavItem
+                  icon="bell"
+                  label={t("nav.notifications")}
+                  current={route === "notifications"}
+                  collapsed={isCollapsed}
+                  badge={unreadCount > 0 ? { text: unreadText, label: unreadLabel } : undefined}
+                  onClick={() => go("notifications")}
+                />
+              </li>
+            </ul>
+            <p className="shell-nav-label" aria-hidden="true">{t("nav.modules")}</p>
+            <SidebarModuleList
+              modules={sidebarModules}
+              route={route}
+              subRoute={subRoute}
+              moduleSubNav={moduleSubNav}
+              collapsed={isCollapsed}
+              onOpen={(hash) => { window.location.hash = hash; closeDrawer(); }}
+              onReorder={(names) => {
+                setSidebarModules((prev) => sortByOrder(prev, names));
+                void orderSaver.push(names);
+              }}
+            />
+            <ul className="shell-nav-list shell-nav-market">
+              <li>{item("marketplace", "blocks", t("nav.marketplace"))}</li>
+            </ul>
+          </>
+        )}
+      </nav>
+
+      <div className="shell-sidebar-footer">
+        {!inAdmin && (
+          <ul className="shell-nav-list">
+            <li>{item("settings", "settings", t("nav.settings"))}</li>
+            {isAdmin && <li>{item("admin", "shield", t("nav.admin"))}</li>}
+          </ul>
+        )}
+        {currentUser && (
+          <NavTip text={userName} show={isCollapsed}>
+            <div className="shell-account">
+              <Menu
+                label={t("sidebar.accountMenu", { name: userName })}
+                align="start"
+                trigger={
+                  <>
+                    <span className="shell-user-avatar" aria-hidden="true">{userName.charAt(0).toUpperCase() || "?"}</span>
+                    <span className="shell-user-info">
+                      <span className="shell-user-name">{userName}</span>
+                      <span className="shell-user-role">{isAdmin ? t("sidebar.role.admin") : t("sidebar.role.user")}</span>
+                    </span>
+                    <Icon name="chevrons-up-down" className="shell-user-more" />
+                  </>
+                }
+                items={[
+                  { id: "account", label: t("settings.tabs.account"), icon: "key-round", onSelect: () => go("settings", "account") },
+                  { id: "logout", label: t("nav.signOut"), icon: "log-out", separated: true, onSelect: () => { closeDrawer(); onLogout(); } },
+                ]}
+              />
+            </div>
+          </NavTip>
+        )}
+      </div>
+    </div>
+  );
+
+  const toggleLabel = isCollapsed ? t("sidebar.expand") : t("sidebar.collapse");
 
   return (
-    <div className="shell" data-sidebar-collapsed={isCollapsed ? "" : undefined}>
-      {/* ── 모바일 오버레이 ──────────────────────────────── */}
-      {isMobileOpen && (
-        <div
-          className="shell-drawer-overlay"
-          onClick={closeMobileMenu}
-          aria-hidden="true"
-        />
+    <div className="shell" data-phone={isPhone ? "" : undefined} data-sidebar-collapsed={isCollapsed ? "" : undefined}>
+      {isPhone ? (
+        <Drawer open={isDrawerOpen} onClose={closeDrawer} title={inAdmin ? t("admin.menu") : t("sidebar.mainMenu")} side="left" className="shell-drawer">
+          {menu}
+        </Drawer>
+      ) : (
+        <aside className="shell-sidebar" aria-label={t("sidebar.ariaLabel")}>
+          <div className="shell-brand">
+            {!isCollapsed && (
+              <>
+                <img className="shell-brand-logo" src="/icons/icon.svg" alt="" aria-hidden="true" />
+                <span className="shell-brand-name">Fieldstack</span>
+              </>
+            )}
+            <Tooltip text={toggleLabel} side={isCollapsed ? "right" : "bottom"}>
+              <button type="button" className="shell-collapse-btn" onClick={toggleCollapsed} aria-label={toggleLabel} aria-expanded={!isCollapsed}>
+                <Icon name="panel-left" size="lg" />
+              </button>
+            </Tooltip>
+          </div>
+          {menu}
+        </aside>
       )}
 
-      {/* ── Sidebar ─────────────────────────────────────── */}
-      <aside
-        className="shell-sidebar"
-        data-mobile-open={isMobileOpen ? "" : undefined}
-        aria-label={t('sidebar.ariaLabel')}
-      >
-        <div className="shell-brand">
-          <img className="shell-brand-logo" src="/icons/icon.svg" alt="" aria-hidden="true" />
-          <span className="shell-brand-name">Fieldstack</span>
-          {/* 데스크톱: 접기/펼치기 버튼 */}
-          <button
-            type="button"
-            className="shell-collapse-btn"
-            onClick={toggleCollapsed}
-            aria-label={isCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
-            aria-expanded={!isCollapsed}
-          >
-            <Icon name="panel-left" />
-          </button>
-          {/* 모바일: 닫기 버튼 */}
-          <button
-            type="button"
-            className="shell-drawer-close"
-            onClick={closeMobileMenu}
-            aria-label={t('sidebar.closeMenu')}
-          >
-            <Icon name="x" size="lg" />
-          </button>
-        </div>
-
-        <nav className="shell-nav" aria-label={t("sidebar.mainMenu")}>
-          {/* Workspace */}
-          <p className="shell-nav-label" aria-hidden="true">{t('nav.workspace')}</p>
-          <ul className="shell-nav-list" onKeyDown={handleNavKeyDown}>
-            <li>
-              <button
-                type="button"
-                className="shell-nav-item"
-                data-label={t('nav.home')}
-                aria-current={route === "home" ? "page" : undefined}
-                onClick={() => navAndClose("home")}
-              >
-                <Icon name="home" size="lg" />
-                <span className="shell-nav-text">{t('nav.home')}</span>
-              </button>
-            </li>
-            <li>
-              <button
-                type="button"
-                className="shell-nav-item"
-                data-label={t('nav.notifications')}
-                aria-current={route === "notifications" ? "page" : undefined}
-                onClick={() => navAndClose("notifications")}
-              >
-                <Icon name="bell" size="lg" />
-                <span className="shell-nav-text">{t('nav.notifications')}</span>
-                {unreadCount > 0 && (
-                  <span className="shell-nav-badge" aria-label={t('notifications.unreadBadge', { count: unreadCount })}>
-                    {unreadCount > 99 ? "99+" : unreadCount}
-                  </span>
-                )}
-              </button>
-            </li>
-            <li>
-              <button
-                type="button"
-                className="shell-nav-item"
-                data-label={t('nav.marketplace')}
-                aria-current={route === "marketplace" ? "page" : undefined}
-                onClick={() => navAndClose("marketplace")}
-              >
-                <Icon name="blocks" size="lg" />
-                <span className="shell-nav-text">{t('nav.marketplace')}</span>
-              </button>
-            </li>
-          </ul>
-
-          {/* Modules */}
-          <p className="shell-nav-label" aria-hidden="true">{t('nav.modules')}</p>
-          <SidebarModuleList
-            modules={sidebarModules}
-            route={route}
-            subRoute={subRoute}
-            moduleSubNav={moduleSubNav}
-            onOpen={(hash) => { window.location.hash = hash; closeMobileMenu(); }}
-            onReorder={(names) => {
-              setSidebarModules((prev) => sortByOrder(prev, names));
-              void orderSaver.push(names);
-            }}
-            onNavKeyDown={handleNavKeyDown}
-          />
-        </nav>
-
-        {/* Footer */}
-        <div className="shell-sidebar-footer">
-          {currentUser && (
-            <div className="shell-user" title={isCollapsed || displayName ? currentUser.email : undefined}>
-              <div className="shell-user-avatar" aria-hidden="true">{userInitial}</div>
-              <div className="shell-user-info">
-                <p className="shell-user-email">{displayName ?? currentUser.email}</p>
-                <p className="shell-user-role">{isAdmin ? t('sidebar.role.admin') : t('sidebar.role.user')}</p>
-              </div>
-            </div>
-          )}
-          <button
-            type="button"
-            className="shell-nav-item"
-            data-label={t('nav.settings')}
-            onClick={() => { onOpenSettings(); closeMobileMenu(); }}
-          >
-            <Icon name="settings" size="lg" />
-            <span className="shell-nav-text">{t('nav.settings')}</span>
-          </button>
-          {isAdmin && (
+      <div className="shell-body">
+        {isPhone && (
+          <div className="shell-mobile-topbar">
             <button
               type="button"
-              className="shell-nav-item"
-              data-label={t('nav.admin')}
-              aria-current={route === "admin" ? "page" : undefined}
-              onClick={() => navAndClose("admin")}
+              className="shell-topbar-btn"
+              onClick={() => setIsDrawerOpen(true)}
+              aria-label={t("sidebar.openMenu")}
+              aria-haspopup="dialog"
+              aria-expanded={isDrawerOpen}
             >
-              <Icon name="shield" size="lg" />
-              <span className="shell-nav-text">{t('nav.admin')}</span>
+              <Icon name="menu" size="lg" />
             </button>
-          )}
-          <button
-            type="button"
-            className="shell-nav-item shell-nav-item-danger"
-            data-label={t('nav.signOut')}
-            onClick={() => { onLogout(); closeMobileMenu(); }}
-          >
-            <Icon name="log-out" size="lg" />
-            <span className="shell-nav-text">{t('nav.signOut')}</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* ── Body ─────────────────────────────────────────── */}
-      <div className="shell-body">
-        {/* 모바일 상단 바 */}
-        <div className="shell-mobile-topbar">
-          <button
-            type="button"
-            className="shell-hamburger"
-            onClick={() => setIsMobileOpen(true)}
-            aria-label={t('sidebar.openMenu')}
-            aria-expanded={isMobileOpen}
-          >
-            <Icon name="menu" size="lg" />
-          </button>
-          <img className="shell-brand-logo" src="/icons/icon.svg" alt="" aria-hidden="true" />
-          <span className="shell-brand-name">Fieldstack</span>
-          <button
-            type="button"
-            className="shell-topbar-bell"
-            onClick={() => onNavigate("notifications")}
-            aria-label={unreadCount > 0 ? t('notifications.unreadBadge', { count: unreadCount }) : t('nav.notifications')}
-          >
-            <Icon name="bell" size="lg" />
-            {unreadCount > 0 && <span className="shell-topbar-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>}
-          </button>
-        </div>
+            <img className="shell-brand-logo" src="/icons/icon.svg" alt="" aria-hidden="true" />
+            <span className="shell-brand-name">Fieldstack</span>
+            <button
+              type="button"
+              className="shell-topbar-btn shell-topbar-bell"
+              onClick={() => onNavigate("notifications")}
+              aria-label={unreadCount > 0 ? unreadLabel : t("nav.notifications")}
+            >
+              <Icon name="bell" size="lg" />
+              {unreadCount > 0 && <span className="shell-topbar-badge">{unreadText}</span>}
+            </button>
+          </div>
+        )}
 
         {updateBanner}
         {notice && (
@@ -320,7 +303,7 @@ export function AppShell({
           </div>
         )}
         <main className="shell-content">
-          {children}
+          <div className="shell-page" data-width={pageWidth}>{children}</div>
         </main>
       </div>
     </div>

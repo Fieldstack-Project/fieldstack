@@ -5,7 +5,7 @@ import { Alert, Button } from '@fieldstack/controls';
 
 import { apiFetch } from '../lib/apiFetch';
 import { formatDate, formatDateTime } from '../lib/displayPrefs';
-import { originQuery, PASSKEYS_CHANGED_EVENT } from '../lib/passkeys';
+import { originQuery } from '../lib/passkeys';
 import { leaveForSso, unlinkSso, type SsoNotice, type SsoOverview } from '../lib/sso';
 import { IdentityFields, useIdentityConfirm } from './IdentityConfirm';
 
@@ -149,7 +149,6 @@ function SsoLinkForm({
       setError(done.error);
       return;
     }
-    window.dispatchEvent(new Event(PASSKEYS_CHANGED_EVENT));
     onUnlinked();
   };
 

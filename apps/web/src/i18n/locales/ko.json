@@ -6,7 +6,6 @@
     "admin": "관리자",
     "signOut": "로그아웃",
     "noModules": "모듈 없음",
-    "workspace": "워크스페이스",
     "modules": "모듈",
     "notifications": "알림"
   },
@@ -15,7 +14,6 @@
     "collapse": "사이드바 접기",
     "expand": "사이드바 펼치기",
     "openMenu": "메뉴 열기",
-    "closeMenu": "메뉴 닫기",
     "mainMenu": "주 메뉴",
     "moduleMenu": "설치된 모듈",
     "subMenu": "{{name}} 하위 메뉴",
@@ -23,7 +21,8 @@
     "role": {
       "admin": "관리자",
       "user": "사용자"
-    }
+    },
+    "accountMenu": "계정 메뉴: {{name}}"
   },
   "login": {
     "showcaseKicker": "Fieldstack",
@@ -100,7 +99,6 @@
     "quickActions": "빠른 작업",
     "addModule": "모듈 추가",
     "openSettings": "설정 열기",
-    "viewLogs": "로그 보기",
     "recentActivity": "최근 활동",
     "adminTitle": "관리자",
     "adminConsole": "콘솔",
@@ -813,18 +811,25 @@
   },
   "admin": {
     "pinCancelled": "관리자 PIN을 넣지 않아 실행하지 않았습니다.",
-    "tabsLabel": "관리자",
-    "tabsAria": "관리 화면 섹션",
     "sections": {
-      "overview": "상태",
+      "status": "상태",
       "storage": "저장소",
       "backup": "백업",
       "users": "사용자 관리",
       "modules": "모듈 레지스트리",
-      "tunnel": "터널",
-      "system": "시스템 설정",
+      "proxy": "리버스 프록시",
+      "reset": "초기화",
       "security": "보안 설정",
-      "audit": "감사 로그"
+      "audit": "감사 로그",
+      "invites": "초대 링크",
+      "integrations": "외부 API"
+    },
+    "menu": "관리자 메뉴",
+    "backToApp": "앱으로 돌아가기",
+    "groups": {
+      "users": "사용자",
+      "settings": "설정",
+      "maintenance": "유지 관리"
     },
     "err": {
       "server": "서버 연결 실패",
@@ -852,9 +857,6 @@
     "copied": "복사됨",
     "users": {
       "add": "사용자 추가",
-      "subtabsAria": "사용자 관리 탭",
-      "tabList": "사용자",
-      "tabInvites": "초대 링크",
       "empty": "사용자 없음",
       "emptyDesc": "\"사용자 추가\"로 새 계정을 만드세요.",
       "colEmail": "이메일",
@@ -1140,10 +1142,13 @@
       "keyEncryption": "키 암호화:",
       "keyEnv": "환경변수 ENCRYPTION_KEY",
       "keyFile": "데이터 폴더 secret.key (백업에 꼭 포함)",
-      "keyNoneSaved": "아직 저장한 키 없음"
+      "keyNoneSaved": "아직 저장한 키 없음",
+      "intro": "요청 수는 Fieldstack이 센 값이라 제공자의 청구 수치와 다를 수 있습니다. 한도에 닿으면 그 연동만 멈춥니다.",
+      "manage": "키와 한도 관리",
+      "colName": "이름",
+      "empty": "외부 API를 쓰는 기능이 없습니다."
     },
     "loadFailedHttp": "상태를 불러오지 못했습니다 (HTTP {{status}}).",
-    "kicker": "관리 상태",
     "title": "서버 상태",
     "recheck": "다시 확인",
     "loading": "상태를 모으는 중…",

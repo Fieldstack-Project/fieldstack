@@ -157,7 +157,7 @@ describe("사이드바 모듈 목록", () => {
         moduleSubNav={{ a: [{ key: "", label: "목록" }, { key: "import", label: "가져오기" }] }}
         onOpen={() => {}}
         onReorder={() => {}}
-        onNavKeyDown={() => {}}
+       
       />,
     );
 
@@ -166,7 +166,7 @@ describe("사이드바 모듈 목록", () => {
       renderToStaticMarkup(
         <SidebarModuleList
           modules={[{ name: "x", displayName: "x", basePath: "/x", enabled: true, icon }]}
-          route="home" subRoute="" moduleSubNav={{}} onOpen={() => {}} onReorder={() => {}} onNavKeyDown={() => {}}
+          route="home" subRoute="" moduleSubNav={{}} onOpen={() => {}} onReorder={() => {}}
         />,
       );
     expect(one("📒")).toBe(one("blocks"));

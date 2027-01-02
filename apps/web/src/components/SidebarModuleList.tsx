@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon, toIconName } from "@fieldstack/controls";
@@ -6,6 +6,7 @@ import { Icon, toIconName } from "@fieldstack/controls";
 import { dropGap, gapToIndex, ReorderGesture } from "../lib/dragReorder";
 import { moveItem } from "../lib/moduleOrder";
 import type { ModuleSubRoute } from "../moduleRegistry";
+import { NavTip } from "./NavItem";
 
 // 사이드바 "모듈" 목록: 누르면 이동, 끌어 놓으면 순서 바꾸기 (마우스는 몇 px 움직이면, 터치는 꾹 누르면).
 // 키보드는 Alt+↑/↓. 바꾼 순서를 onReorder 로 알리고, 저장·되돌리기는 AppShell 이 한다.
@@ -26,14 +27,14 @@ interface SidebarModuleListProps {
   moduleSubNav: Record<string, ModuleSubRoute[]>;
   onOpen: (hash: string) => void;
   onReorder: (names: string[]) => void;
-  /** ↑/↓ 로 메뉴 사이 옮겨 다니기 */
-  onNavKeyDown: (e: KeyboardEvent<HTMLUListElement>) => void;
+  /** 사이드바를 접었는지 (이름은 도움말로) */
+  collapsed?: boolean;
 }
 
 /** 목록에서 이보다 멀리 놓으면 바꾸지 않는다 (손가락이 옆으로 조금 벗어나는 것은 괜찮게) */
 const DROP_MARGIN_PX = 60;
 
-export function SidebarModuleList({ modules, route, subRoute, moduleSubNav, onOpen, onReorder, onNavKeyDown }: SidebarModuleListProps) {
+export function SidebarModuleList({ modules, route, subRoute, moduleSubNav, onOpen, onReorder, collapsed = false }: SidebarModuleListProps) {
   const { t } = useTranslation();
   const listRef = useRef<HTMLUListElement>(null);
   /** 끄는 모듈과 놓일 틈 (null = 놓아도 그대로) */
@@ -156,7 +157,6 @@ export function SidebarModuleList({ modules, route, subRoute, moduleSubNav, onOp
         className="shell-nav-list shell-module-list"
         aria-label={t("sidebar.moduleMenu")}
         data-reordering={drag ? "" : undefined}
-        onKeyDown={onNavKeyDown}
         onClickCapture={(e) => {
           if (!swallowClick.current) return;
           swallowClick.current = false;
@@ -177,31 +177,32 @@ export function SidebarModuleList({ modules, route, subRoute, moduleSubNav, onOp
               data-drop={drag?.gap === i ? "before" : drag?.gap === modules.length && i === modules.length - 1 ? "after" : undefined}
             >
               {/* 모듈 루트 버튼 — 끌기는 이 단추를 잡았을 때만 */}
-              <button
-                type="button"
-                className="shell-nav-item"
-                data-label={label}
-                aria-current={isActive && !subRoute ? "page" : undefined}
-                aria-keyshortcuts={canReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-                onPointerDown={(e) => {
-                  if (!canReorder || e.button !== 0) return;
-                  if (gesture.press(e.nativeEvent)) pressed.current = mod.name;
-                }}
-                onKeyDown={(e) => {
-                  if (!canReorder || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  refocus.current = mod.name;
-                  move(mod.name, e.key === "ArrowUp" ? i - 1 : i + 1);
-                }}
-                onClick={() => onOpen(mod.name)}
-              >
-                <Icon name={toIconName(mod.icon)} size="lg" />
-                <span className="shell-nav-text">{label}</span>
-              </button>
+              <NavTip text={label} show={collapsed}>
+                <button
+                  type="button"
+                  className="shell-nav-item"
+                  aria-current={isActive && !subRoute ? "page" : undefined}
+                  aria-keyshortcuts={canReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+                  onPointerDown={(e) => {
+                    if (!canReorder || e.button !== 0) return;
+                    if (gesture.press(e.nativeEvent)) pressed.current = mod.name;
+                  }}
+                  onKeyDown={(e) => {
+                    if (!canReorder || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    refocus.current = mod.name;
+                    move(mod.name, e.key === "ArrowUp" ? i - 1 : i + 1);
+                  }}
+                  onClick={() => onOpen(mod.name)}
+                >
+                  <Icon name={toIconName(mod.icon)} size="lg" />
+                  <span className="shell-nav-text">{label}</span>
+                </button>
+              </NavTip>
 
               {/* 서브 네비게이션 — 해당 모듈이 활성화됐을 때만 표시 */}
-              {isActive && subItems && subItems.length > 0 && (
+              {!collapsed && isActive && subItems && subItems.length > 0 && (
                 <ul className="shell-subnav-list" aria-label={t("sidebar.subMenu", { name: label })}>
                   {subItems.map((sub) => (
                     <li key={sub.key}>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { Button, Checkbox, FormField, Input, Modal, Select, Switch } from "@fieldstack/controls";
+import { Button, Checkbox, FormField, Input, Modal, PageHeader, Select, Switch } from "@fieldstack/controls";
 
 import i18n from "../i18n";
 import { apiFetch, authSession } from "../lib/apiFetch";
@@ -339,7 +339,7 @@ export function AdminBackupPanel() {
   if (!o) {
     return (
       <>
-        <div className="admin-content-header"><h1 className="admin-content-title">{t("adminBackup.title")}</h1></div>
+        <PageHeader title={t("adminBackup.title")} />
         {error ? <p className="admin-status-err-text" role="alert">{error}</p> : <p className="admin-status-muted">{t("adminStorage.loading")}</p>}
       </>
     );
@@ -348,12 +348,14 @@ export function AdminBackupPanel() {
   const last = o.lastAttempt;
   return (
     <>
-      <div className="admin-content-header">
-        <h1 className="admin-content-title">{t("adminBackup.title")}</h1>
-        <Button size="sm" variant="primary" type="button" disabled={o.running !== null} loading={o.running?.kind === "backup"} onClick={() => void backupNow()}>
-          {t("adminBackup.backupNow")}
-        </Button>
-      </div>
+      <PageHeader
+        title={t("adminBackup.title")}
+        actions={
+          <Button size="sm" variant="primary" type="button" disabled={o.running !== null} loading={o.running?.kind === "backup"} onClick={() => void backupNow()}>
+            {t("adminBackup.backupNow")}
+          </Button>
+        }
+      />
       {actionError && <p className="admin-status-err-text" role="alert">{actionError}</p>}
 
       <div className="admin-status-grid">

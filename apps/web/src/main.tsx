@@ -17,6 +17,8 @@ import { setIdentityGrant } from "./lib/identityGrant";
 import type { PasskeySession } from "./lib/passkeys";
 import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
 import { finishSso, takeSsoReturn, type SsoLogin, type SsoNotice } from "./lib/sso";
+import { toAdminSection } from "./lib/adminSections";
+import { settingsSubRoute, toSettingsTab, type SettingsTab } from "./lib/settingsTabs";
 import { applyLook, loadLook, type Look } from "./lib/theme";
 import { detectLanguage, fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
 
@@ -34,7 +36,7 @@ import { AppShell, type RouteKey } from "./components/AppShell";
 import { AdminPinModal } from "./components/AdminPinModal";
 import { HomeView } from "./views/HomeView";
 import { LoginView } from "./views/LoginView";
-import { SettingsView, type SettingsTab } from "./views/SettingsView";
+import { SettingsView } from "./views/SettingsView";
 import { NotificationsView } from "./views/NotificationsView";
 import { AdminView } from "./views/AdminView";
 import { MarketplaceView } from "./views/MarketplaceView";
@@ -46,6 +48,7 @@ import { SystemStatusView, fetchServerStatus, type ServerStatus } from "./views/
 import {
   MODULE_SUB_NAV,
   getModuleView,
+  getPageWidth,
   preloadModuleViews,
   registerModuleLocales,
 } from "./moduleRegistry";
@@ -124,7 +127,6 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
   const [prefs, setPrefs] = useState<ServerPrefs | null>(null);
   // 모듈 순서를 저장하면 올려서 사이드바·홈이 목록을 다시 받게 한다
   const [modulesRevision, setModulesRevision] = useState(0);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [unreadCount, setUnreadCount] = useState(0);
   const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null);
 
@@ -195,7 +197,6 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
 
   const startupRoute: StartupRoute = prefs?.startupRoute ?? loadStartupRoute();
 
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   // 서버가 "관리자 PIN 필요"(403)로 답했을 때 띄우는 PIN 창 — apiFetch가 맞힌 뒤 원래 요청을 다시 보냄
   const [pinPrompt, setPinPrompt] = useState<{ pinSet: boolean; resolve: (ok: boolean) => void } | null>(null);
   const [notice, setNotice] = useState("");
@@ -302,28 +303,38 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
     return route;
   }, [isAuthenticated, mfaSetupRequired, mustChangePassword, pendingOtpEmail, route]);
 
+  /** 관리자 메뉴의 "앱으로 돌아가기"가 갈 곳 — 관리자에 들어오기 전에 보던 화면 */
+  const lastAppHash = useRef("#home");
+
   useEffect(() => {
-    // 인증/비인증 가드로 effectiveRoute가 바뀔 때 해시를 일치시킨다.
-    // 모듈 라우트는 subRoute를 보존해 #ledger/import 같은 주소가 사라지지 않게 처리한다.
-    const shouldKeepSubRoute = (getModuleView(effectiveRoute) !== null || effectiveRoute === "admin" || effectiveRoute === "invite") && subRoute.length > 0;
-    const expectedHash = shouldKeepSubRoute ? `#${effectiveRoute}/${subRoute}` : `#${effectiveRoute}`;
-    if (window.location.hash !== expectedHash) {
+    // 화면과 주소를 맞춘다. 모듈·관리자·설정은 하위 경로를 남긴다 (#ledger/import, #admin/backup).
+    const keepsSubRoute = getModuleView(effectiveRoute) !== null || ["admin", "settings", "invite"].includes(effectiveRoute);
+    const expectedHash = keepsSubRoute && subRoute ? `#${effectiveRoute}/${subRoute}` : `#${effectiveRoute}`;
+    if (canStoreRedirectTarget(effectiveRoute) && effectiveRoute !== "admin") lastAppHash.current = expectedHash;
+    if (window.location.hash === expectedHash) return;
+    if (route === effectiveRoute) {
+      // 예전 주소(#admin/tunnel 등)를 지금 주소로 — 뒤로 가기가 예전 주소로 돌아와 맴돌지 않게 그 자리를 바꾼다
+      window.history.replaceState(null, "", expectedHash);
+    } else {
+      // 로그인·2단계 인증 같은 가드로 다른 화면이 됐을 때
       window.location.hash = expectedHash;
     }
-  }, [effectiveRoute, subRoute]);
+  }, [effectiveRoute, route, subRoute]);
 
-  const navigate = (nextRoute: RouteKey) => {
+  const navigate = (nextRoute: RouteKey, nextSub = "") => {
     setRoute(nextRoute);
+    setSubRoute(nextSub);
+    const hash = nextSub ? `#${nextRoute}/${nextSub}` : `#${nextRoute}`;
     if (window.location.hash.startsWith("#invite")) {
-      // 초대 토큰이 방문 기록에 남지 않게 그 자리를 새 주소로 바꾼다 (hashchange가 오지 않아 하위 경로도 직접 비움)
-      setSubRoute("");
-      window.history.replaceState(null, "", `#${nextRoute}`);
+      // 초대 토큰이 방문 기록에 남지 않게 그 자리를 새 주소로 바꾼다
+      window.history.replaceState(null, "", hash);
       return;
     }
-    window.location.hash = nextRoute;
+    window.location.hash = hash;
   };
 
   const ActiveModuleView = getModuleView(effectiveRoute);
+  const settingsTab = toSettingsTab(subRoute);
 
   // 서버 개인 설정을 화면에 반영 (언어·시간대·표시 통화·테마·첫 화면)
   const applyServerPrefs = async (next: ServerPrefs): Promise<void> => {
@@ -560,7 +571,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
       /** 개인 설정(2단계 인증 등록 중이면 그 화면)에 결과를 보여 준다 */
       const backToSettings = (next: SsoNotice) => {
         setSsoNotice(next);
-        openSettings();
+        openSettings("account");
       };
       if (!result.ok) {
         if (isAuthenticated) backToSettings({ ok: false, text: result.error });
@@ -687,10 +698,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
     navigate("login");
   };
 
-  const openSettings = (tab: SettingsTab = "general") => {
-    setSettingsTab(tab);
-    setIsSettingsOpen(true);
-  };
+  const openSettings = (tab: SettingsTab = "general") => navigate("settings", settingsSubRoute(tab));
 
   const updateBanner = applyUpdate ? (
     <div className="shell-update-banner" role="status">
@@ -760,7 +768,6 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         ssoNotice={ssoNotice}
         onDone={() => {
           markMfaSetupRequired(false);
-          setIsSettingsOpen(false);
           setNotice(t("app.notice.totpEnrolled"));
           if (mustChangePassword) navigate("change-password");
         }}
@@ -797,9 +804,10 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         notice={notice}
         unreadCount={unreadCount}
         updateBanner={updateBanner}
+        pageWidth={getPageWidth(effectiveRoute)}
         onNavigate={navigate}
+        onLeaveAdmin={() => { window.location.hash = lastAppHash.current; }}
         onLogout={onLogout}
-        onOpenSettings={() => openSettings()}
       >
         {effectiveRoute === "home" && (
           <HomeView
@@ -820,7 +828,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
           />
         )}
         {effectiveRoute === "admin" && (
-          <AdminView section={subRoute} />
+          <AdminView section={toAdminSection(subRoute)} />
         )}
         {/* ── 모듈 뷰 ────────────────────────────────────── */}
         {ActiveModuleView && (
@@ -834,21 +842,18 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
             <ActiveModuleView subRoute={subRoute} />
           </Suspense>
         )}
-        {isSettingsOpen && (
+        {effectiveRoute === "settings" && (
           <SettingsView
             prefs={prefs ?? { language: "ko", timezone: null, currency: null, ...look, startupRoute, moduleOrder: null, saved: false }}
-            initialTab={settingsTab}
+            initialTab={settingsTab === "account" || settingsTab === "about" ? "general" : settingsTab}
             modulesRevision={modulesRevision}
             onPreviewLook={handleLookChange}
             ssoNotice={ssoNotice}
             onClose={() => {
-              setIsSettingsOpen(false);
               setSsoNotice(null);
+              navigate("home");
             }}
-            onChangePassword={() => {
-              setIsSettingsOpen(false);
-              navigate("change-password");
-            }}
+            onChangePassword={() => navigate("change-password")}
             onSaved={(next) => {
               void applyServerPrefs(next);
               setModulesRevision((n) => n + 1);

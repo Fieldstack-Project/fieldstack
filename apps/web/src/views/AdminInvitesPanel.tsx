@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Button, FormField, Icon, Input, Modal, RadioGroup, Select } from '@fieldstack/controls';
+import { Button, FormField, Icon, Input, Modal, PageHeader, RadioGroup, Select } from '@fieldstack/controls';
 
 import { apiFetch } from '../lib/apiFetch';
 import { copyText } from '../lib/copyText';
@@ -85,12 +85,15 @@ export function AdminInvitesPanel() {
 
   return (
     <>
-      <div className="admin-invite-head">
-        <p className="admin-help-text">{t('admin.inviteLinks.help')}</p>
-        <Button size="sm" variant="primary" type="button" onClick={() => setCreateOpen(true)}>
-          <Icon name="plus" /> {t('admin.inviteLinks.make')}
-        </Button>
-      </div>
+      <PageHeader
+        title={t('admin.sections.invites')}
+        description={t('admin.inviteLinks.help')}
+        actions={
+          <Button size="sm" variant="primary" type="button" onClick={() => setCreateOpen(true)}>
+            <Icon name="plus" /> {t('admin.inviteLinks.make')}
+          </Button>
+        }
+      />
       {error && (
         <p className="admin-pin-error" role="alert">
           {error}

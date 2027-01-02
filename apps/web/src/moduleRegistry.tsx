@@ -23,6 +23,9 @@ export interface ModuleViewProps {
   subRoute: string;
 }
 
+/** 본문 폭 — 값은 styles/global.css 의 --page-* */
+export type PageWidth = "narrow" | "normal" | "wide";
+
 type ModuleViewComponent = ComponentType<ModuleViewProps>;
 
 interface ModuleDefinition {
@@ -31,6 +34,8 @@ interface ModuleDefinition {
   load: () => Promise<unknown>;
   component: LazyExoticComponent<ModuleViewComponent>;
   subNav: ModuleSubRoute[];
+  /** 카드가 많은 화면만 넓게 (기본 normal) */
+  width?: PageWidth;
   locale: {
     ko: Record<string, unknown>;
     en: Record<string, unknown>;
@@ -86,6 +91,7 @@ export const MODULE_REGISTRY: Record<string, ModuleDefinition> = {
     load: loadMediaModule,
     component: MediaModuleView,
     subNav: [],
+    width: "wide",
     locale: {
       ko: mediaKoLocale,
       en: mediaEnLocale,
@@ -105,6 +111,12 @@ export const MODULE_SUB_NAV = moduleSubNav;
 
 export function getModuleView(route: string): LazyExoticComponent<ModuleViewComponent> | null {
   return MODULE_REGISTRY[route]?.component ?? null;
+}
+
+/** 라우트마다의 본문 폭 */
+export function getPageWidth(route: string): PageWidth {
+  if (route === "settings") return "narrow";
+  return MODULE_REGISTRY[route]?.width ?? "normal";
 }
 
 // 앱 부트 시 모듈 번역 리소스를 미리 등록해

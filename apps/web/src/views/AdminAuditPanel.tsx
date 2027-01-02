@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Alert, Button, FormField, Icon, Input, Select } from "@fieldstack/controls";
+import { Alert, Button, FormField, Icon, Input, PageHeader, Select } from "@fieldstack/controls";
 
 import i18n from "../i18n";
 import { apiFetch } from "../lib/apiFetch";
@@ -148,12 +148,10 @@ export function AdminAuditPanel() {
 
   return (
     <>
-      <div className="admin-content-header">
-        <h1 className="admin-content-title">{t("adminAudit.title")}</h1>
-        <p className="admin-audit-note">
-          {t("adminAudit.intro")} {catalog ? t("adminAudit.retention", { count: catalog.retentionDays }) : ""} {t("adminAudit.noSecrets")}
-        </p>
-      </div>
+      <PageHeader
+        title={t("adminAudit.title")}
+        description={`${t("adminAudit.intro")} ${catalog ? t("adminAudit.retention", { count: catalog.retentionDays }) : ""} ${t("adminAudit.noSecrets")}`}
+      />
 
       <form className="admin-audit-filter-form" onSubmit={onApply} aria-label={t("adminAudit.filterLabel")}>
         <FormField label={t("adminAudit.category")} htmlFor="audit-category">

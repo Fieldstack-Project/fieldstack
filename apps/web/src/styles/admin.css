@@ -34,121 +34,15 @@
   color: var(--text-muted);
 }
 
-/* ── 좌탭 + 우콘텐츠 레이아웃 ───────────────────────────────── */
+/* ── 화면 틀 (메뉴는 사이드바에 — components/AdminNav.tsx) ──── */
 .admin-page {
-  display: flex;
-  gap: 0;
-  min-height: calc(100vh - 56px);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  overflow: hidden;
-}
-
-/* 왼쪽 탭 네비게이션 */
-.admin-tabs {
-  width: 180px;
-  flex-shrink: 0;
-  border-right: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  padding: 14px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.admin-tabs-label {
-  margin: 0 6px 6px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.admin-tabs-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 500;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background 110ms ease, color 110ms ease;
-}
-
-.admin-tabs-item:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.admin-tabs-item[aria-current="page"] {
-  background: var(--accent-subtle);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.admin-tabs-item-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 오른쪽 콘텐츠 영역 */
-.admin-content {
-  flex: 1;
-  min-width: 0;
-  padding: 20px 24px;
   display: grid;
-  gap: 16px;
+  gap: var(--space-4);
   align-content: start;
+  min-width: 0;
 }
 
-.admin-content-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.admin-content-title {
-  margin: 4px 0 0;
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--text);
-}
-
-/* ── 공통 헤더 요소 ──────────────────────────────────────────── */
-.admin-kicker {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
-
-.admin-badge {
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-hover);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  padding: 6px 11px;
-}
-
+/* ── 공통 ────────────────────────────────────────────────────── */
 .admin-block-title {
   margin: 0 0 2px;
   font-size: 14px;
@@ -616,55 +510,7 @@
   line-height: 1.5;
 }
 
-/* ── Responsive ──────────────────────────────────────────────── */
-@media (max-width: 860px) {
-  .admin-tabs {
-    width: 150px;
-  }
-
-  .admin-content {
-    padding: 16px 18px;
-  }
-}
-
-@media (max-width: 640px) {
-  .admin-page {
-    flex-direction: column;
-    min-height: unset;
-  }
-
-  .admin-tabs {
-    width: 100%;
-    border-right: none;
-    border-bottom: 1px solid var(--border-subtle);
-    flex-direction: row;
-    flex-wrap: wrap;
-    padding: 8px;
-    gap: 4px;
-  }
-
-  .admin-tabs-label {
-    display: none;
-  }
-
-  .admin-tabs-item {
-    flex: none;
-    padding: 6px 10px;
-    font-size: 12px;
-  }
-
-  .admin-content {
-    padding: 14px 16px;
-  }
-}
-
 /* ── Tunnel ───────────────────────────────────────────────────── */
-.admin-badge-ok {
-  background: var(--ok-subtle);
-  color: var(--ok);
-  border-color: var(--ok-border);
-}
-
 .admin-tunnel-section {
   display: grid;
   gap: 12px;
@@ -709,38 +555,7 @@
   line-height: 1.6;
 }
 
-/* ── 사용자 관리: 서브탭 / 테이블 / 모달 ─────────────────────── */
-
-.admin-subtabs {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--border-subtle);
-  padding-bottom: 0;
-  margin-bottom: 4px;
-}
-
-.admin-subtab {
-  border: none;
-  background: transparent;
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-family: inherit;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  transition: color 110ms ease, border-color 110ms ease;
-}
-
-.admin-subtab:hover {
-  color: var(--text);
-}
-
-.admin-subtab[aria-selected="true"] {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-}
+/* ── 사용자 관리: 테이블 / 모달 ─────────────────────── */
 
 .admin-help-text {
   margin: 0;
@@ -876,17 +691,6 @@
   color: var(--text-muted);
 }
 
-.admin-invite-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.admin-invite-head > button {
-  flex-shrink: 0;
-}
-
 .admin-invite-form {
   display: grid;
   gap: 12px;
@@ -918,9 +722,6 @@
 }
 
 @media (max-width: 720px) {
-  .admin-invite-head {
-    flex-direction: column;
-  }
   .admin-table-actions {
     justify-content: flex-start;
   }
@@ -1199,12 +1000,6 @@ details.admin-status-card > summary {
 }
 
 /* ── 감사 로그 (5부 F4 — 실제 기록) ───────────────────────── */
-.admin-audit-note {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 .admin-audit-filter-form {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));

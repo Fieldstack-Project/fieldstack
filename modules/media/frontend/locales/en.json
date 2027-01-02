@@ -182,7 +182,7 @@
     "placeholder": "Type a title or alias",
     "manual": "Enter manually",
     "privacy": "When you pause typing, your search text is sent to {{names}}.",
-    "off": "Online search is off, so only your list is searched. Add a TMDB or MyAnimeList key in Admin → Status → External API integrations to turn it on. Enter new titles manually.",
+    "off": "Online search is off, so only your list is searched. Add a TMDB or MyAnimeList key in Admin → External APIs to turn it on. Enter new titles manually.",
     "mine": "Your list",
     "mineMore_one": "{{count}} more in your list. Type more to narrow it down.",
     "mineMore_other": "{{count}} more in your list. Type more to narrow it down.",
@@ -496,7 +496,7 @@
     "source": "Source: {{names}}",
     "privacy": "Searching sends the title to {{names}}.",
     "malKorean": "For MyAnimeList titles, the title's number is sent to Wikidata to look up the Korean title.",
-    "keyHelp": "Services that need a key are off. An admin can turn them on in Admin → Status → External API integrations.",
+    "keyHelp": "Services that need a key are off. An admin can turn them on in Admin → External APIs.",
     "state": {
       "ready": "Available",
       "no_key": "Key needed",

@@ -6,7 +6,6 @@
     "admin": "Admin",
     "signOut": "Sign out",
     "noModules": "No modules",
-    "workspace": "Workspace",
     "modules": "Modules",
     "notifications": "Notifications"
   },
@@ -15,7 +14,6 @@
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
     "openMenu": "Open menu",
-    "closeMenu": "Close menu",
     "mainMenu": "Main menu",
     "moduleMenu": "Installed modules",
     "subMenu": "{{name}} submenu",
@@ -23,7 +21,8 @@
     "role": {
       "admin": "Administrator",
       "user": "User"
-    }
+    },
+    "accountMenu": "Account menu: {{name}}"
   },
   "login": {
     "showcaseKicker": "Fieldstack",
@@ -100,7 +99,6 @@
     "quickActions": "Quick actions",
     "addModule": "Add module",
     "openSettings": "Open settings",
-    "viewLogs": "View logs",
     "recentActivity": "Recent activity",
     "adminTitle": "Admin",
     "adminConsole": "Console",
@@ -813,18 +811,25 @@
   },
   "admin": {
     "pinCancelled": "Not done because the admin PIN wasn't entered.",
-    "tabsLabel": "Admin",
-    "tabsAria": "Admin sections",
     "sections": {
-      "overview": "Status",
+      "status": "Status",
       "storage": "Storage",
       "backup": "Backup",
       "users": "User management",
       "modules": "Module registry",
-      "tunnel": "Tunnel",
-      "system": "System settings",
+      "proxy": "Reverse proxy",
+      "reset": "Reset",
       "security": "Security",
-      "audit": "Audit log"
+      "audit": "Audit log",
+      "invites": "Invite links",
+      "integrations": "External APIs"
+    },
+    "menu": "Admin menu",
+    "backToApp": "Back to app",
+    "groups": {
+      "users": "Users",
+      "settings": "Settings",
+      "maintenance": "Maintenance"
     },
     "err": {
       "server": "Could not reach the server",
@@ -852,9 +857,6 @@
     "copied": "Copied",
     "users": {
       "add": "Add user",
-      "subtabsAria": "User management tabs",
-      "tabList": "Users",
-      "tabInvites": "Invite links",
       "empty": "No users",
       "emptyDesc": "Create an account with \"Add user\".",
       "colEmail": "Email",
@@ -1140,10 +1142,13 @@
       "keyEncryption": "Key encryption:",
       "keyEnv": "environment variable ENCRYPTION_KEY",
       "keyFile": "secret.key in the data folder (be sure to back it up)",
-      "keyNoneSaved": "no keys saved yet"
+      "keyNoneSaved": "no keys saved yet",
+      "intro": "Requests are counted by Fieldstack and may differ from the provider's billing. Reaching the limit stops only that integration.",
+      "manage": "Manage keys and limits",
+      "colName": "Name",
+      "empty": "Nothing uses an external API."
     },
     "loadFailedHttp": "Could not load the status (HTTP {{status}}).",
-    "kicker": "Admin status",
     "title": "Server status",
     "recheck": "Check again",
     "loading": "Collecting status…",

@@ -5,7 +5,6 @@ import { Button, FormField, Input } from '@fieldstack/controls';
 
 import { apiFetch } from '../lib/apiFetch';
 import {
-  PASSKEYS_CHANGED_EVENT,
   passkeyServerError,
   registerPasskey,
   suggestDeviceName,
@@ -79,7 +78,6 @@ export function PasskeyForm({ target, methods, onDone, onCancel }: PasskeyFormPr
         setError(failed.error);
         return;
       }
-      window.dispatchEvent(new Event(PASSKEYS_CHANGED_EVENT));
       onDone();
     } finally {
       setBusy(false);

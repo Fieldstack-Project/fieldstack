@@ -158,6 +158,11 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 14px 12px;
+  /* 옆 카드의 설명이 더 길어도 아이콘이 같은 높이에서 시작하게 */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
   text-align: left;
   cursor: pointer;
   background: var(--bg-surface);

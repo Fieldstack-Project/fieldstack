@@ -1,8 +1,6 @@
 /* ── Ledger View ──────────────────────────────────────────────── */
 
 .ledger-view {
-  padding: 24px;
-  max-width: 1100px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -890,10 +888,6 @@
 /* ── 반응형 ──────────────────────────────────────────────────── */
 
 @media (max-width: 768px) {
-  .ledger-view {
-    padding: 16px;
-  }
-
   .ledger-summary-row {
     grid-template-columns: 1fr;
   }
@@ -929,10 +923,6 @@
 
 /* ── 휴대폰 (360~480px, 단계 13): 가로 스크롤 없이, 지출 추가 단추를 맨 앞·크게 ── */
 @media (max-width: 480px) {
-  .ledger-view {
-    padding: 0;
-  }
-
   .ledger-header-actions {
     width: 100%;
   }

@@ -123,8 +123,13 @@
   --duration: 200ms;
 
   /* 틀 */
-  --sidebar-width: 220px;
-  --sidebar-collapsed-width: 52px;
+  --sidebar-width: 240px;
+  --sidebar-collapsed-width: 56px;
+
+  /* 본문 폭 (화면마다 어느 것을 쓸지는 moduleRegistry.tsx 의 getPageWidth) */
+  --page-narrow: 960px; /* 설정 */
+  --page-normal: 1200px; /* 홈·알림·관리자·가계부·구독 */
+  --page-wide: 1760px; /* 미디어 */
 
   /* 예전 이름 — 저장소 밖에서 만든 모듈(모듈 템플릿)이 깨지지 않게 남긴 것. 저장소 안에서는 쓰지 않는다 */
   --primary: var(--accent-solid);

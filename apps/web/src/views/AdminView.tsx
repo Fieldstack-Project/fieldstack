@@ -2,16 +2,18 @@ import { useState, useEffect, useCallback, useRef, type ChangeEvent, type FormEv
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { Button, Checkbox, FormField, Icon, Input, Modal, PinInput, Select, type IconName } from "@fieldstack/controls";
+import { Badge, Button, Checkbox, FormField, Icon, Input, Modal, PageHeader, PinInput, Select } from "@fieldstack/controls";
 import { ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/core/browser";
 
 import "../styles/admin.css";
 
+import type { AdminSection } from "../lib/adminSections";
 import { apiFetch, authSession } from "../lib/apiFetch";
 import { copyText } from "../lib/copyText";
 import { formatDate } from "../lib/displayPrefs";
 import { AdminAuditPanel } from "./AdminAuditPanel";
 import { AdminBackupPanel } from "./AdminBackupPanel";
+import { AdminIntegrationsPanel } from "./AdminIntegrationsPanel";
 import { AdminInvitesPanel } from "./AdminInvitesPanel";
 import { AdminSecurityPanel } from "./AdminSecurityPanel";
 import { AdminStatusPanel } from "./AdminStatusPanel";
@@ -59,38 +61,14 @@ function pinAwareError(t: TFunction, json: { code?: string; error?: unknown }, f
   return typeof json.error === "string" && json.error ? json.error : fallback;
 }
 
-type UsersSubTab = "list" | "invites";
-
 interface AdminViewProps {
-  /** 주소의 하위 경로 (#admin/backup → "backup") — 알림의 "열기"가 바로 그 화면으로 */
-  section?: string;
+  /** 보여 줄 화면. 메뉴는 사이드바에 있다 (components/AdminNav.tsx, 주소는 lib/adminSections.ts) */
+  section: AdminSection;
 }
 
-const ADMIN_SECTIONS: { id: string; icon: IconName }[] = [
-  { id: "overview", icon: "activity" },
-  { id: "storage",  icon: "hard-drive" },
-  { id: "backup",   icon: "database-backup" },
-  { id: "users",    icon: "users" },
-  { id: "modules",  icon: "blocks" },
-  { id: "tunnel",   icon: "waypoints" },
-  { id: "system",   icon: "rotate-ccw" },
-  { id: "security", icon: "lock-keyhole" },
-  { id: "audit",    icon: "scroll-text" },
-];
-
 type TunnelMode = "quick" | "named";
-type ActiveSection = "overview" | "storage" | "backup" | "users" | "modules" | "tunnel" | "system" | "security" | "audit";
-
-const SECTION_IDS: readonly string[] = ADMIN_SECTIONS.map((s) => s.id);
-
-export function AdminView({ section = "" }: AdminViewProps) {
+export function AdminView({ section }: AdminViewProps) {
   const { t } = useTranslation();
-  const [activeSection, setActiveSection] = useState<ActiveSection>(
-    () => (SECTION_IDS.includes(section) ? (section as ActiveSection) : "overview"),
-  );
-  useEffect(() => {
-    if (SECTION_IDS.includes(section)) setActiveSection(section as ActiveSection);
-  }, [section]);
 
   // 모듈 레지스트리 상태
   const [modules, setModules] = useState<ModuleInfo[]>([]);
@@ -100,7 +78,6 @@ export function AdminView({ section = "" }: AdminViewProps) {
   const [reloading, setReloading] = useState(false);
 
   // 사용자 관리 상태
-  const [usersSubTab, setUsersSubTab] = useState<UsersSubTab>("list");
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
@@ -132,8 +109,6 @@ export function AdminView({ section = "" }: AdminViewProps) {
   const [reissueSubmitting, setReissueSubmitting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
-
-  // 감사 로그 필터
 
   // PIN 변경 폼
   const [currentPin, setCurrentPin] = useState("");
@@ -182,10 +157,8 @@ export function AdminView({ section = "" }: AdminViewProps) {
 
   // 모듈 섹션 진입 시 목록 로드
   useEffect(() => {
-    if (activeSection === "modules") {
-      void fetchModules();
-    }
-  }, [activeSection, fetchModules]);
+    if (section === "modules") void fetchModules();
+  }, [section, fetchModules]);
 
   // 사용자 목록 조회
   const fetchUsers = useCallback(async () => {
@@ -207,14 +180,14 @@ export function AdminView({ section = "" }: AdminViewProps) {
     }
   }, []);
 
-  // 사용자 섹션 진입 시 + 서브탭 전환 시 데이터 로드
+  // 사용자 섹션 진입 시 데이터 로드
   useEffect(() => {
-    if (activeSection === "users" && usersSubTab === "list") void fetchUsers();
-  }, [activeSection, usersSubTab, fetchUsers]);
+    if (section === "users") void fetchUsers();
+  }, [section, fetchUsers]);
 
   // 터널 섹션 진입 시 상태 로드
   useEffect(() => {
-    if (activeSection !== "tunnel") return;
+    if (section !== "proxy") return;
     void (async () => {
       try {
         const [statusRes, configRes] = await Promise.all([
@@ -236,7 +209,13 @@ export function AdminView({ section = "" }: AdminViewProps) {
         }
       } catch { /* 무시 */ }
     })();
-  }, [activeSection]);
+  }, [section]);
+
+  // 다른 화면으로 옮기면 적던 PIN과 초기화 단계를 비운다
+  useEffect(() => {
+    if (section !== "security") resetPinForm();
+    if (section !== "reset") resetResetFlow();
+  }, [section]);
 
   const handleTunnelSaveConfig = async () => {
     await apiFetch("/admin/tunnel/config", {
@@ -537,15 +516,6 @@ export function AdminView({ section = "" }: AdminViewProps) {
     if (passwordToken) void copyText(passwordToken).then(() => setTokenCopied(true));
   };
 
-  const handleSectionClick = (id: string) => {
-    const next = id as ActiveSection;
-    setActiveSection(next);
-    // 주소도 맞춰 둔다 (새로 고침·알림 링크와 같은 모양)
-    if (window.location.hash !== `#admin/${next}`) window.location.hash = `admin/${next}`;
-    if (next !== "security") resetPinForm();
-    if (next !== "system") resetResetFlow();
-  };
-
   const handlePartialResetSubmit = async () => {
     if (isResetting) return;
     setIsResetting(true);
@@ -629,614 +599,567 @@ export function AdminView({ section = "" }: AdminViewProps) {
 
   return (
     <div className="admin-page">
-      {/* ── 왼쪽 탭 네비게이션 ─────────────────────────────── */}
-      <nav className="admin-tabs" aria-label={t("admin.tabsAria")}>
-        <p className="admin-tabs-label">{t("admin.tabsLabel")}</p>
-        {ADMIN_SECTIONS.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            className="admin-tabs-item"
-            aria-current={activeSection === section.id ? "page" : undefined}
-            onClick={() => handleSectionClick(section.id)}
-          >
-            <Icon name={section.icon} />
-            <span className="admin-tabs-item-label">{t(`admin.sections.${section.id}`)}</span>
-          </button>
-        ))}
-      </nav>
+      {/* 상태 (관리 상태 화면 — 단계 10) */}
+      {section === "status" && <AdminStatusPanel />}
 
-      {/* ── 오른쪽 콘텐츠 ──────────────────────────────────── */}
-      <div className="admin-content">
+      {/* 저장소 (단계 11) */}
+      {section === "storage" && <AdminStoragePanel />}
 
-        {/* 상태 (관리 상태 화면 — 단계 10) */}
-        {activeSection === "overview" && <AdminStatusPanel />}
+      {/* 백업·복원 (단계 12) */}
+      {section === "backup" && <AdminBackupPanel />}
 
-        {/* 저장소 (단계 11) */}
-        {activeSection === "storage" && <AdminStoragePanel />}
+      {/* 사용자 관리 */}
+      {section === "users" && (
+        <>
+          <PageHeader
+            title={t("admin.sections.users")}
+            actions={
+              <Button size="sm" variant="primary" type="button" onClick={() => setCreateOpen(true)}>
+                <Icon name="plus" /> {t("admin.users.add")}
+              </Button>
+            }
+          />
 
-        {/* 백업·복원 (단계 12) */}
-        {activeSection === "backup" && <AdminBackupPanel />}
-
-        {/* 사용자 관리 */}
-        {activeSection === "users" && (
-          <>
-            <div className="admin-content-header">
-              <h1 className="admin-content-title">{t("admin.sections.users")}</h1>
-              {usersSubTab === "list" && (
-                <Button size="sm" variant="primary" type="button" onClick={() => setCreateOpen(true)}>
-                  <Icon name="plus" /> {t("admin.users.add")}
-                </Button>
-              )}
+          {usersNotice && (
+            <p className="admin-inline-notice" role="status">{usersNotice}</p>
+          )}
+          {usersLoading && (
+            <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>{t("admin.loadingList")}</p>
+          )}
+          {usersError && (
+            <p style={{ fontSize: "13px", color: "var(--err)" }}>{usersError}</p>
+          )}
+          {!usersLoading && !usersError && users.length === 0 && (
+            <div className="admin-panel-placeholder">
+              <Icon name="users" size="xl" className="admin-panel-placeholder-icon" />
+              <p className="admin-panel-placeholder-title">{t("admin.users.empty")}</p>
+              <p className="admin-panel-placeholder-desc">{t("admin.users.emptyDesc")}</p>
             </div>
-
-            {/* 서브탭 */}
-            <div className="admin-subtabs" role="tablist" aria-label={t("admin.users.subtabsAria")}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={usersSubTab === "list"}
-                className="admin-subtab"
-                onClick={() => setUsersSubTab("list")}
-              >
-                {t("admin.users.tabList")}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={usersSubTab === "invites"}
-                className="admin-subtab"
-                onClick={() => setUsersSubTab("invites")}
-              >
-                {t("admin.users.tabInvites")}
-              </button>
+          )}
+          {users.length > 0 && (
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>{t("admin.users.colEmail")}</th>
+                    <th>{t("admin.users.colRole")}</th>
+                    <th>{t("admin.users.colStatus")}</th>
+                    <th>{t("admin.users.colCreated")}</th>
+                    <th aria-label={t("admin.colActions")}></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.id}>
+                      <td>
+                        <div className="admin-table-email">
+                          <div>
+                            {u.displayName ?? u.email}
+                            {u.displayName && <p className="admin-table-sub">{u.email}</p>}
+                          </div>
+                          {u.isTempPassword && (
+                            <span className="admin-table-pill admin-table-pill-warn">{t("admin.users.temp")}</span>
+                          )}
+                          {u.emailVerified === false && (
+                            <span className="admin-table-pill admin-table-pill-warn" title={t("admin.users.unverifiedTitle")}>
+                              {t("admin.users.unverified")}
+                            </span>
+                          )}
+                          {u.totpEnabled && (
+                            <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.totpTitle")}>
+                              {t("admin.users.totp")}
+                            </span>
+                          )}
+                          {(u.passkeyCount ?? 0) > 0 && (
+                            <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.passkeysTitle")}>
+                              {t("admin.users.passkeys", { n: u.passkeyCount })}
+                            </span>
+                          )}
+                          {u.oidcLinked && (
+                            <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.ssoTitle")}>
+                              {t("admin.users.sso")}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`admin-table-pill ${u.isAdmin ? "admin-table-pill-accent" : ""}`}>
+                          {u.isAdmin ? t("admin.users.roleAdmin") : t("admin.users.roleUser")}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`admin-table-pill ${u.isActive ? "admin-table-pill-ok" : "admin-table-pill-err"}`}>
+                          {u.isActive ? t("admin.active") : t("admin.inactive")}
+                        </span>
+                      </td>
+                      <td className="admin-table-time">
+                        {formatDate(u.createdAt)}
+                      </td>
+                      <td>
+                        <div className="admin-table-actions">
+                          <Button size="sm" type="button" onClick={() => void handleToggleActive(u)}>
+                            {u.isActive ? t("admin.deactivate") : t("admin.activate")}
+                          </Button>
+                          <Button size="sm" type="button" onClick={() => void handleToggleAdmin(u)}>
+                            {u.isAdmin ? t("admin.users.removeAdmin") : t("admin.users.makeAdmin")}
+                          </Button>
+                          <Button size="sm" type="button" onClick={() => setReissueTarget(u)}>
+                            {t("admin.users.reissue")}
+                          </Button>
+                          {(u.passkeyCount ?? 0) > 0 && u.email !== authSession.get("fs_email") && (
+                            <Button size="sm" type="button" onClick={() => { setResetKind("passkeys"); setPasskeyTarget(u); }}>
+                              {t("admin.users.resetPasskeys")}
+                            </Button>
+                          )}
+                          {u.oidcLinked && u.email !== authSession.get("fs_email") && (
+                            <Button size="sm" type="button" onClick={() => { setResetKind("oidc"); setPasskeyTarget(u); }}>
+                              {t("admin.users.resetSso")}
+                            </Button>
+                          )}
+                          <Button size="sm" variant="danger" type="button" onClick={() => setDeleteTarget(u)}>
+                            {t("admin.delete")}
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+          )}
 
-            {/* 사용자 목록 */}
-            {usersSubTab === "list" && (
-              <>
-                {usersNotice && (
-                  <p className="admin-inline-notice" role="status">{usersNotice}</p>
-                )}
-                {usersLoading && (
-                  <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>{t("admin.loadingList")}</p>
-                )}
-                {usersError && (
-                  <p style={{ fontSize: "13px", color: "var(--err)" }}>{usersError}</p>
-                )}
-                {!usersLoading && !usersError && users.length === 0 && (
-                  <div className="admin-panel-placeholder">
-                    <Icon name="users" size="xl" className="admin-panel-placeholder-icon" />
-                    <p className="admin-panel-placeholder-title">{t("admin.users.empty")}</p>
-                    <p className="admin-panel-placeholder-desc">{t("admin.users.emptyDesc")}</p>
-                  </div>
-                )}
-                {users.length > 0 && (
-                  <div className="admin-table-wrap">
-                    <table className="admin-table">
-                      <thead>
-                        <tr>
-                          <th>{t("admin.users.colEmail")}</th>
-                          <th>{t("admin.users.colRole")}</th>
-                          <th>{t("admin.users.colStatus")}</th>
-                          <th>{t("admin.users.colCreated")}</th>
-                          <th aria-label={t("admin.colActions")}></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {users.map((u) => (
-                          <tr key={u.id}>
-                            <td>
-                              <div className="admin-table-email">
-                                <div>
-                                  {u.displayName ?? u.email}
-                                  {u.displayName && <p className="admin-table-sub">{u.email}</p>}
-                                </div>
-                                {u.isTempPassword && (
-                                  <span className="admin-table-pill admin-table-pill-warn">{t("admin.users.temp")}</span>
-                                )}
-                                {u.emailVerified === false && (
-                                  <span className="admin-table-pill admin-table-pill-warn" title={t("admin.users.unverifiedTitle")}>
-                                    {t("admin.users.unverified")}
-                                  </span>
-                                )}
-                                {u.totpEnabled && (
-                                  <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.totpTitle")}>
-                                    {t("admin.users.totp")}
-                                  </span>
-                                )}
-                                {(u.passkeyCount ?? 0) > 0 && (
-                                  <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.passkeysTitle")}>
-                                    {t("admin.users.passkeys", { n: u.passkeyCount })}
-                                  </span>
-                                )}
-                                {u.oidcLinked && (
-                                  <span className="admin-table-pill admin-table-pill-ok" title={t("admin.users.ssoTitle")}>
-                                    {t("admin.users.sso")}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td>
-                              <span className={`admin-table-pill ${u.isAdmin ? "admin-table-pill-accent" : ""}`}>
-                                {u.isAdmin ? t("admin.users.roleAdmin") : t("admin.users.roleUser")}
-                              </span>
-                            </td>
-                            <td>
-                              <span className={`admin-table-pill ${u.isActive ? "admin-table-pill-ok" : "admin-table-pill-err"}`}>
-                                {u.isActive ? t("admin.active") : t("admin.inactive")}
-                              </span>
-                            </td>
-                            <td className="admin-table-time">
-                              {formatDate(u.createdAt)}
-                            </td>
-                            <td>
-                              <div className="admin-table-actions">
-                                <Button size="sm" type="button" onClick={() => void handleToggleActive(u)}>
-                                  {u.isActive ? t("admin.deactivate") : t("admin.activate")}
-                                </Button>
-                                <Button size="sm" type="button" onClick={() => void handleToggleAdmin(u)}>
-                                  {u.isAdmin ? t("admin.users.removeAdmin") : t("admin.users.makeAdmin")}
-                                </Button>
-                                <Button size="sm" type="button" onClick={() => setReissueTarget(u)}>
-                                  {t("admin.users.reissue")}
-                                </Button>
-                                {(u.passkeyCount ?? 0) > 0 && u.email !== authSession.get("fs_email") && (
-                                  <Button size="sm" type="button" onClick={() => { setResetKind("passkeys"); setPasskeyTarget(u); }}>
-                                    {t("admin.users.resetPasskeys")}
-                                  </Button>
-                                )}
-                                {u.oidcLinked && u.email !== authSession.get("fs_email") && (
-                                  <Button size="sm" type="button" onClick={() => { setResetKind("oidc"); setPasskeyTarget(u); }}>
-                                    {t("admin.users.resetSso")}
-                                  </Button>
-                                )}
-                                <Button size="sm" variant="danger" type="button" onClick={() => setDeleteTarget(u)}>
-                                  {t("admin.delete")}
-                                </Button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* 초대 링크 */}
-            {usersSubTab === "invites" && <AdminInvitesPanel />}
-
-            {/* ── 사용자 추가 모달 ───────────────────────────── */}
-            <Modal open={createOpen} onClose={closeCreate} title={t("admin.users.add")} size="sm">
-              <form onSubmit={handleCreateSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
-                <FormField label={t("admin.users.colEmail")}>
-                  <Input
-                    type="email"
-                    value={createEmail}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => { setCreateEmail(e.target.value); setCreateError(null); }}
-                    placeholder="user@example.com"
-                    autoFocus
-                  />
-                </FormField>
-                <Checkbox
-                  label={t("admin.create.makeAdmin")}
-                  checked={createIsAdmin}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setCreateIsAdmin(e.target.checked)}
+          {/* ── 사용자 추가 모달 ───────────────────────────── */}
+          <Modal open={createOpen} onClose={closeCreate} title={t("admin.users.add")} size="sm">
+            <form onSubmit={handleCreateSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
+              <FormField label={t("admin.users.colEmail")}>
+                <Input
+                  type="email"
+                  value={createEmail}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => { setCreateEmail(e.target.value); setCreateError(null); }}
+                  placeholder="user@example.com"
+                  autoFocus
                 />
-                <p className="admin-help-text" style={{ margin: 0 }}>
-                  {t("admin.create.help")}
-                </p>
-                {createError && <p className="admin-pin-error" role="alert">{createError}</p>}
-                <div className="admin-modal-actions">
-                  <Button size="sm" type="button" onClick={closeCreate}>{t("admin.cancel")}</Button>
-                  <Button size="sm" variant="primary" type="submit"
-                    disabled={createSubmitting || !createEmail.trim()} loading={createSubmitting}>
-                    {t("admin.create.submit")}
-                  </Button>
-                </div>
-              </form>
-            </Modal>
-
-            {/* ── 비밀번호 설정 토큰 표시 모달 ────────────────────────── */}
-            <Modal open={passwordToken !== null} onClose={closePasswordToken} title={t("admin.passwordToken.title")} size="md">
-              <div style={{ display: "grid", gap: "12px" }}>
-                <p className="admin-help-text" style={{ margin: 0 }}>
-                  {t("admin.passwordToken.desc", { email: tokenEmail })}
-                </p>
-                <div className="admin-invite-token-box">
-                  <code className="admin-invite-token">{passwordToken}</code>
-                  <Button size="sm" type="button" onClick={handleCopyToken}>
-                    {tokenCopied ? <><Icon name="check" /> {t("admin.copied")}</> : t("admin.copy")}
-                  </Button>
-                </div>
-                <p className="admin-tunnel-notice" style={{ margin: 0 }}>
-                  {t("admin.passwordToken.validity")}<br />
-                  {t("admin.passwordToken.lost")}
-                </p>
-                <div className="admin-modal-actions">
-                  <Button size="sm" variant="primary" type="button" onClick={closePasswordToken}>{t("admin.close")}</Button>
-                </div>
+              </FormField>
+              <Checkbox
+                label={t("admin.create.makeAdmin")}
+                checked={createIsAdmin}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setCreateIsAdmin(e.target.checked)}
+              />
+              <p className="admin-help-text" style={{ margin: 0 }}>
+                {t("admin.create.help")}
+              </p>
+              {createError && <p className="admin-pin-error" role="alert">{createError}</p>}
+              <div className="admin-modal-actions">
+                <Button size="sm" type="button" onClick={closeCreate}>{t("admin.cancel")}</Button>
+                <Button size="sm" variant="primary" type="submit"
+                  disabled={createSubmitting || !createEmail.trim()} loading={createSubmitting}>
+                  {t("admin.create.submit")}
+                </Button>
               </div>
-            </Modal>
+            </form>
+          </Modal>
 
-            {/* ── 토큰 재발급 확인 모달 (발급할 때 서버가 관리자 PIN을 물음) ── */}
-            <Modal open={reissueTarget !== null} onClose={closeReissue} title={t("admin.reissue.title")} size="sm">
-              <form onSubmit={handleReissueSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
-                <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
-                  {t("admin.reissue.descBefore")}<strong style={{ color: "var(--text)" }}>{reissueTarget?.email}</strong>{t("admin.reissue.descAfter")}
-                  <br />{t("admin.reissue.note")}
-                </p>
-                {reissueError && <p className="admin-pin-error" role="alert">{reissueError}</p>}
-                <div className="admin-modal-actions">
-                  <Button size="sm" type="button" onClick={closeReissue}>{t("admin.cancel")}</Button>
-                  <Button size="sm" variant="primary" type="submit"
-                    disabled={reissueSubmitting} loading={reissueSubmitting}>
-                    {t("admin.reissue.submit")}
-                  </Button>
-                </div>
-              </form>
-            </Modal>
+          {/* ── 비밀번호 설정 토큰 표시 모달 ────────────────────────── */}
+          <Modal open={passwordToken !== null} onClose={closePasswordToken} title={t("admin.passwordToken.title")} size="md">
+            <div style={{ display: "grid", gap: "12px" }}>
+              <p className="admin-help-text" style={{ margin: 0 }}>
+                {t("admin.passwordToken.desc", { email: tokenEmail })}
+              </p>
+              <div className="admin-invite-token-box">
+                <code className="admin-invite-token">{passwordToken}</code>
+                <Button size="sm" type="button" onClick={handleCopyToken}>
+                  {tokenCopied ? <><Icon name="check" /> {t("admin.copied")}</> : t("admin.copy")}
+                </Button>
+              </div>
+              <p className="admin-tunnel-notice" style={{ margin: 0 }}>
+                {t("admin.passwordToken.validity")}<br />
+                {t("admin.passwordToken.lost")}
+              </p>
+              <div className="admin-modal-actions">
+                <Button size="sm" variant="primary" type="button" onClick={closePasswordToken}>{t("admin.close")}</Button>
+              </div>
+            </div>
+          </Modal>
 
-            {/* ── 패스키·싱글 사인온 연결 지우기 확인 모달 (서버가 관리자 PIN을 물음) ── */}
-            <Modal
-              open={passkeyTarget !== null}
-              onClose={closePasskeyReset}
-              title={t(resetKind === "oidc" ? "admin.resetSso.title" : "admin.resetPasskeys.title")}
-              size="sm"
-            >
-              <form onSubmit={handlePasskeyResetSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
-                <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
-                  <strong style={{ color: "var(--text)" }}>{passkeyTarget?.email}</strong><br />
-                  {resetKind === "oidc"
-                    ? t("admin.resetSso.desc")
-                    : t("admin.resetPasskeys.desc", { n: passkeyTarget?.passkeyCount ?? 0 })}
-                </p>
-                {passkeyError && <p className="admin-pin-error" role="alert">{passkeyError}</p>}
-                <div className="admin-modal-actions">
-                  <Button size="sm" type="button" onClick={closePasskeyReset}>{t("admin.cancel")}</Button>
-                  <Button size="sm" variant="danger" type="submit" disabled={passkeySubmitting} loading={passkeySubmitting}>
-                    {t(resetKind === "oidc" ? "admin.resetSso.submit" : "admin.resetPasskeys.submit")}
-                  </Button>
-                </div>
-              </form>
-            </Modal>
+          {/* ── 토큰 재발급 확인 모달 (발급할 때 서버가 관리자 PIN을 물음) ── */}
+          <Modal open={reissueTarget !== null} onClose={closeReissue} title={t("admin.reissue.title")} size="sm">
+            <form onSubmit={handleReissueSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
+              <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
+                {t("admin.reissue.descBefore")}<strong style={{ color: "var(--text)" }}>{reissueTarget?.email}</strong>{t("admin.reissue.descAfter")}
+                <br />{t("admin.reissue.note")}
+              </p>
+              {reissueError && <p className="admin-pin-error" role="alert">{reissueError}</p>}
+              <div className="admin-modal-actions">
+                <Button size="sm" type="button" onClick={closeReissue}>{t("admin.cancel")}</Button>
+                <Button size="sm" variant="primary" type="submit"
+                  disabled={reissueSubmitting} loading={reissueSubmitting}>
+                  {t("admin.reissue.submit")}
+                </Button>
+              </div>
+            </form>
+          </Modal>
 
-            {/* ── 삭제 확인 모달 ─────────────────────────────── */}
-            <Modal open={deleteTarget !== null} onClose={closeDelete} title={t("admin.deleteUser.title")} size="sm">
-              <form onSubmit={handleDeleteSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
-                <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
-                  {t("admin.deleteUser.descBefore")}<strong style={{ color: "var(--text)" }}>{deleteTarget?.email}</strong>{t("admin.deleteUser.descAfter")}<br />
-                  {t("admin.deleteUser.note")}
-                </p>
-                {deleteError && <p className="admin-pin-error" role="alert">{deleteError}</p>}
-                <div className="admin-modal-actions">
-                  <Button size="sm" type="button" onClick={closeDelete}>{t("admin.cancel")}</Button>
-                  <Button size="sm" variant="danger" type="submit"
-                    disabled={deleteSubmitting} loading={deleteSubmitting}>
-                    {t("admin.delete")}
-                  </Button>
-                </div>
-              </form>
-            </Modal>
-          </>
-        )}
+          {/* ── 패스키·싱글 사인온 연결 지우기 확인 모달 (서버가 관리자 PIN을 물음) ── */}
+          <Modal
+            open={passkeyTarget !== null}
+            onClose={closePasskeyReset}
+            title={t(resetKind === "oidc" ? "admin.resetSso.title" : "admin.resetPasskeys.title")}
+            size="sm"
+          >
+            <form onSubmit={handlePasskeyResetSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
+              <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
+                <strong style={{ color: "var(--text)" }}>{passkeyTarget?.email}</strong><br />
+                {resetKind === "oidc"
+                  ? t("admin.resetSso.desc")
+                  : t("admin.resetPasskeys.desc", { n: passkeyTarget?.passkeyCount ?? 0 })}
+              </p>
+              {passkeyError && <p className="admin-pin-error" role="alert">{passkeyError}</p>}
+              <div className="admin-modal-actions">
+                <Button size="sm" type="button" onClick={closePasskeyReset}>{t("admin.cancel")}</Button>
+                <Button size="sm" variant="danger" type="submit" disabled={passkeySubmitting} loading={passkeySubmitting}>
+                  {t(resetKind === "oidc" ? "admin.resetSso.submit" : "admin.resetPasskeys.submit")}
+                </Button>
+              </div>
+            </form>
+          </Modal>
 
-        {/* 모듈 레지스트리 */}
-        {activeSection === "modules" && (
-          <>
-            <div className="admin-content-header">
-              <h1 className="admin-content-title">{t("admin.sections.modules")}</h1>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          {/* ── 삭제 확인 모달 ─────────────────────────────── */}
+          <Modal open={deleteTarget !== null} onClose={closeDelete} title={t("admin.deleteUser.title")} size="sm">
+            <form onSubmit={handleDeleteSubmit} noValidate style={{ display: "grid", gap: "12px" }}>
+              <p style={{ margin: 0, fontSize: "13px", color: "var(--text-muted)" }}>
+                {t("admin.deleteUser.descBefore")}<strong style={{ color: "var(--text)" }}>{deleteTarget?.email}</strong>{t("admin.deleteUser.descAfter")}<br />
+                {t("admin.deleteUser.note")}
+              </p>
+              {deleteError && <p className="admin-pin-error" role="alert">{deleteError}</p>}
+              <div className="admin-modal-actions">
+                <Button size="sm" type="button" onClick={closeDelete}>{t("admin.cancel")}</Button>
+                <Button size="sm" variant="danger" type="submit"
+                  disabled={deleteSubmitting} loading={deleteSubmitting}>
+                  {t("admin.delete")}
+                </Button>
+              </div>
+            </form>
+          </Modal>
+        </>
+      )}
+
+      {/* 초대 링크 */}
+      {section === "invites" && <AdminInvitesPanel />}
+
+      {/* 외부 API */}
+      {section === "integrations" && <AdminIntegrationsPanel />}
+
+      {/* 모듈 레지스트리 */}
+      {section === "modules" && (
+        <>
+          <PageHeader
+            title={t("admin.sections.modules")}
+            actions={
+              <>
+                {reloadMessage && <span className="admin-status-muted" role="status">{reloadMessage}</span>}
                 <Button size="sm" type="button" onClick={() => void handleModuleReload()} disabled={reloading}>
                   {reloading ? t("admin.modules.reloading") : t("admin.modules.reload")}
                 </Button>
-                {reloadMessage && (
-                  <span style={{ fontSize: "13px", color: "var(--text-muted)" }}>{reloadMessage}</span>
-                )}
-              </div>
+              </>
+            }
+          />
+
+          {modulesLoading && (
+            <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>{t("admin.loadingList")}</p>
+          )}
+          {modulesError && (
+            <p style={{ fontSize: "13px", color: "var(--err)" }}>{modulesError}</p>
+          )}
+          {!modulesLoading && !modulesError && modules.length === 0 && (
+            <div className="admin-panel-placeholder">
+              <Icon name="blocks" size="xl" className="admin-panel-placeholder-icon" />
+              <p className="admin-panel-placeholder-title">{t("admin.modules.empty")}</p>
+              <p className="admin-panel-placeholder-desc">
+                {t("admin.modules.emptyDesc")}
+              </p>
             </div>
+          )}
+          {modules.length > 0 && (
+            <ul className="admin-module-list">
+              {modules.map((mod) => (
+                <li key={mod.name} className="admin-module-item">
+                  <div className="admin-module-item-header">
+                    <span className="admin-module-name">{mod.name}</span>
+                    <span className="admin-module-version">v{mod.version}</span>
+                  </div>
+                  <span className="admin-module-path">{t("admin.modules.path")} {mod.basePath}</span>
+                  {mod.dependencies.length > 0 && (
+                    <span className="admin-module-path">{t("admin.modules.deps")} {mod.dependencies.join(", ")}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
 
-            {modulesLoading && (
-              <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>{t("admin.loadingList")}</p>
-            )}
-            {modulesError && (
-              <p style={{ fontSize: "13px", color: "var(--err)" }}>{modulesError}</p>
-            )}
-            {!modulesLoading && !modulesError && modules.length === 0 && (
-              <div className="admin-panel-placeholder">
-                <Icon name="blocks" size="xl" className="admin-panel-placeholder-icon" />
-                <p className="admin-panel-placeholder-title">{t("admin.modules.empty")}</p>
-                <p className="admin-panel-placeholder-desc">
-                  {t("admin.modules.emptyDesc")}
-                </p>
-              </div>
-            )}
-            {modules.length > 0 && (
-              <ul className="admin-module-list">
-                {modules.map((mod) => (
-                  <li key={mod.name} className="admin-module-item">
-                    <div className="admin-module-item-header">
-                      <span className="admin-module-name">{mod.name}</span>
-                      <span className="admin-module-version">v{mod.version}</span>
-                    </div>
-                    <span className="admin-module-path">{t("admin.modules.path")} {mod.basePath}</span>
-                    {mod.dependencies.length > 0 && (
-                      <span className="admin-module-path">{t("admin.modules.deps")} {mod.dependencies.join(", ")}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-
-        {/* 터널 */}
-        {activeSection === "tunnel" && (
-          <>
-            <div className="admin-content-header">
-              <h1 className="admin-content-title">Cloudflare Tunnel</h1>
-              <span className={`admin-badge ${tunnelRunning ? "admin-badge-ok" : ""}`}>
+      {/* 리버스 프록시 (Cloudflare Tunnel) */}
+      {section === "proxy" && (
+        <>
+          <PageHeader
+            title={t("admin.sections.proxy")}
+            description="Cloudflare Tunnel"
+            actions={
+              <Badge tone={tunnelRunning ? "ok" : "neutral"}>
                 {tunnelRunning ? t("admin.tunnel.running") : t("admin.tunnel.stopped")}
-              </span>
-            </div>
+              </Badge>
+            }
+          />
 
-            {/* 모드 선택 */}
-            <div className="admin-tunnel-section">
-              <p className="admin-panel-sub-title">{t("admin.tunnel.mode")}</p>
-              <FormField label={t("admin.tunnel.modeSelect")}>
-                <Select
-                  value={tunnelMode}
-                  options={[
-                    { value: "quick", label: t("admin.tunnel.quick") },
-                    { value: "named", label: t("admin.tunnel.named") },
-                  ]}
-                  onChange={(e) => setTunnelMode(e.target.value as TunnelMode)}
+          {/* 모드 선택 */}
+          <div className="admin-tunnel-section">
+            <p className="admin-panel-sub-title">{t("admin.tunnel.mode")}</p>
+            <FormField label={t("admin.tunnel.modeSelect")}>
+              <Select
+                value={tunnelMode}
+                options={[
+                  { value: "quick", label: t("admin.tunnel.quick") },
+                  { value: "named", label: t("admin.tunnel.named") },
+                ]}
+                onChange={(e) => setTunnelMode(e.target.value as TunnelMode)}
+                disabled={tunnelRunning}
+              />
+            </FormField>
+
+            {tunnelMode === "named" && (
+              <FormField
+                label={t("admin.tunnel.token")}
+                helpText={tunnelHasToken
+                  ? t("admin.tunnel.tokenSaved")
+                  : t("admin.tunnel.tokenHelp")}
+              >
+                <Input
+                  type="password"
+                  value={tunnelToken}
+                  onChange={(e) => setTunnelToken(e.target.value)}
+                  placeholder={tunnelHasToken ? t("admin.tunnel.tokenUseSaved") : "eyJ..."}
                   disabled={tunnelRunning}
                 />
               </FormField>
+            )}
+          </div>
 
-              {tunnelMode === "named" && (
-                <FormField
-                  label={t("admin.tunnel.token")}
-                  helpText={tunnelHasToken
-                    ? t("admin.tunnel.tokenSaved")
-                    : t("admin.tunnel.tokenHelp")}
-                >
-                  <Input
-                    type="password"
-                    value={tunnelToken}
-                    onChange={(e) => setTunnelToken(e.target.value)}
-                    placeholder={tunnelHasToken ? t("admin.tunnel.tokenUseSaved") : "eyJ..."}
-                    disabled={tunnelRunning}
-                  />
-                </FormField>
+          {/* URL 표시 */}
+          {tunnelRunning && tunnelUrl && (
+            <div className="admin-tunnel-url-box">
+              <span className="admin-tunnel-url-label">{t("admin.tunnel.url")}</span>
+              {tunnelUrl === 'named' ? (
+                <div className="admin-tunnel-url-row">
+                  <code className="admin-tunnel-url" style={{ color: 'var(--ok)' }}>
+                    {t("admin.tunnel.namedUrl")}
+                  </code>
+                </div>
+              ) : (
+                <div className="admin-tunnel-url-row">
+                  <code className="admin-tunnel-url">{tunnelUrl}</code>
+                  <Button size="sm" type="button" onClick={handleTunnelCopy}>
+                    {tunnelCopied ? <><Icon name="check" /> {t("admin.copied")}</> : t("admin.copy")}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tunnelError && (
+            <p style={{ fontSize: "13px", color: "var(--err)", margin: "0" }}>{tunnelError}</p>
+          )}
+
+          {/* 시작/중지 버튼 */}
+          <div style={{ display: "flex", gap: "8px", marginTop: "4px" }}>
+            {!tunnelRunning ? (
+              <Button
+                variant="primary"
+                type="button"
+                onClick={() => void handleTunnelStart()}
+                disabled={tunnelLoading || (tunnelMode === "named" && !tunnelToken && !tunnelHasToken)}
+                loading={tunnelLoading}
+              >
+                {t("admin.tunnel.start")}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                onClick={() => void handleTunnelStop()}
+                disabled={tunnelLoading}
+                loading={tunnelLoading}
+              >
+                {t("admin.tunnel.stop")}
+              </Button>
+            )}
+          </div>
+
+          <p className="admin-tunnel-notice">
+            {t("admin.tunnel.note1")}<br />
+            {t("admin.tunnel.note2")}
+          </p>
+        </>
+      )}
+
+      {/* 초기화 */}
+      {section === "reset" && (
+        <>
+          <PageHeader title={t("admin.sections.reset")} />
+
+          {/* 부분 초기화 */}
+          <div className="admin-reset-zone admin-reset-zone-warn">
+            <div className="admin-reset-zone-header">
+              <div className="admin-reset-zone-info">
+                <p className="admin-reset-zone-title">{t("admin.reset.partial")}</p>
+                <p className="admin-reset-zone-desc">
+                  {t("admin.reset.partialDesc1")}<br />
+                  {t("admin.reset.partialDesc2")}
+                </p>
+              </div>
+              {resetPhase === "idle" && (
+                <Button size="sm" type="button" onClick={() => setResetPhase("p-confirm")}>
+                  {t("admin.reset.button")}
+                </Button>
               )}
             </div>
 
-            {/* URL 표시 */}
-            {tunnelRunning && tunnelUrl && (
-              <div className="admin-tunnel-url-box">
-                <span className="admin-tunnel-url-label">{t("admin.tunnel.url")}</span>
-                {tunnelUrl === 'named' ? (
-                  <div className="admin-tunnel-url-row">
-                    <code className="admin-tunnel-url" style={{ color: 'var(--ok)' }}>
-                      {t("admin.tunnel.namedUrl")}
-                    </code>
-                  </div>
-                ) : (
-                  <div className="admin-tunnel-url-row">
-                    <code className="admin-tunnel-url">{tunnelUrl}</code>
-                    <Button size="sm" type="button" onClick={handleTunnelCopy}>
-                      {tunnelCopied ? <><Icon name="check" /> {t("admin.copied")}</> : t("admin.copy")}
-                    </Button>
-                  </div>
-                )}
+            {resetPhase === "p-confirm" && (
+              <div className="admin-reset-confirm">
+                <p className="admin-reset-confirm-text">
+                  {t("admin.reset.partialConfirm1")}<br />{t("admin.reset.partialConfirm2")}
+                </p>
+                {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
+                <div className="admin-reset-actions">
+                  <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.cancel")}</Button>
+                  <Button size="sm" variant="primary" type="button" loading={isResetting} disabled={isResetting}
+                    onClick={() => void handlePartialResetSubmit()}>
+                    {t("admin.reset.run")}
+                  </Button>
+                </div>
               </div>
             )}
 
-            {tunnelError && (
-              <p style={{ fontSize: "13px", color: "var(--err)", margin: "0" }}>{tunnelError}</p>
+            {resetPhase === "p-done" && (
+              <div className="admin-reset-done admin-reset-done-ok">
+                <Icon name="circle-check" size="xl" className="admin-reset-done-icon" />
+                <p className="admin-reset-done-title">{t("admin.reset.partialDone")}</p>
+                <p className="admin-reset-done-desc">{t("admin.reset.partialDoneDesc")}</p>
+                <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.close")}</Button>
+              </div>
             )}
+          </div>
 
-            {/* 시작/중지 버튼 */}
-            <div style={{ display: "flex", gap: "8px", marginTop: "4px" }}>
-              {!tunnelRunning ? (
-                <Button
-                  variant="primary"
-                  type="button"
-                  onClick={() => void handleTunnelStart()}
-                  disabled={tunnelLoading || (tunnelMode === "named" && !tunnelToken && !tunnelHasToken)}
-                  loading={tunnelLoading}
-                >
-                  {t("admin.tunnel.start")}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  onClick={() => void handleTunnelStop()}
-                  disabled={tunnelLoading}
-                  loading={tunnelLoading}
-                >
-                  {t("admin.tunnel.stop")}
-                </Button>
-              )}
-            </div>
-
-            <p className="admin-tunnel-notice">
-              {t("admin.tunnel.note1")}<br />
-              {t("admin.tunnel.note2")}
-            </p>
-          </>
-        )}
-
-        {/* 시스템 설정 */}
-        {activeSection === "system" && (
-          <>
-            <div className="admin-content-header">
-              <h1 className="admin-content-title">{t("admin.sections.system")}</h1>
-            </div>
-
-            {/* 부분 초기화 */}
-            <div className="admin-reset-zone admin-reset-zone-warn">
+          {/* 완전 초기화 */}
+          {(resetPhase === "idle" ||
+            resetPhase === "f-confirm-1" ||
+            resetPhase === "f-confirm-2" ||
+            resetPhase === "f-done") && (
+            <div className="admin-reset-zone admin-reset-zone-danger">
               <div className="admin-reset-zone-header">
                 <div className="admin-reset-zone-info">
-                  <p className="admin-reset-zone-title">{t("admin.reset.partial")}</p>
+                  <p className="admin-reset-zone-title">{t("admin.reset.full")}</p>
                   <p className="admin-reset-zone-desc">
-                    {t("admin.reset.partialDesc1")}<br />
-                    {t("admin.reset.partialDesc2")}
+                    {t("admin.reset.fullDesc1")}<br />
+                    {t("admin.reset.fullDesc2")}
                   </p>
                 </div>
                 {resetPhase === "idle" && (
-                  <Button size="sm" type="button" onClick={() => setResetPhase("p-confirm")}>
+                  <Button size="sm" variant="danger" type="button" onClick={() => setResetPhase("f-confirm-1")}>
                     {t("admin.reset.button")}
                   </Button>
                 )}
               </div>
 
-              {resetPhase === "p-confirm" && (
+              {resetPhase === "f-confirm-1" && (
                 <div className="admin-reset-confirm">
                   <p className="admin-reset-confirm-text">
-                    {t("admin.reset.partialConfirm1")}<br />{t("admin.reset.partialConfirm2")}
+                    {t("admin.reset.fullConfirm1")}<br />
+                    {t("admin.reset.fullConfirm2")}
+                  </p>
+                  <div className="admin-reset-actions">
+                    <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.cancel")}</Button>
+                    <Button size="sm" variant="danger" type="button" onClick={() => setResetPhase("f-confirm-2")}>
+                      {t("admin.reset.continue")}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {resetPhase === "f-confirm-2" && (
+                <div className="admin-reset-confirm">
+                  <p className="admin-reset-confirm-text">
+                    <strong>{t("admin.reset.irreversible")}</strong><br />
+                    {t("admin.reset.fullFinal1")}<br />
+                    {t("admin.reset.fullFinal2")}
                   </p>
                   {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
                   <div className="admin-reset-actions">
                     <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.cancel")}</Button>
-                    <Button size="sm" variant="primary" type="button" loading={isResetting} disabled={isResetting}
-                      onClick={() => void handlePartialResetSubmit()}>
-                      {t("admin.reset.run")}
+                    <Button size="sm" variant="danger" type="button" loading={isResetting} disabled={isResetting}
+                      onClick={() => void handleFactoryResetSubmit()}>
+                      {t("admin.reset.fullRun")}
                     </Button>
                   </div>
                 </div>
               )}
 
-              {resetPhase === "p-done" && (
-                <div className="admin-reset-done admin-reset-done-ok">
-                  <Icon name="circle-check" size="xl" className="admin-reset-done-icon" />
-                  <p className="admin-reset-done-title">{t("admin.reset.partialDone")}</p>
-                  <p className="admin-reset-done-desc">{t("admin.reset.partialDoneDesc")}</p>
-                  <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.close")}</Button>
+              {resetPhase === "f-done" && (
+                <div className="admin-reset-done" style={{ borderColor: "var(--err-border)", background: "var(--err-subtle)" }}>
+                  <Icon name="triangle-alert" size="xl" className="admin-reset-done-icon" />
+                  <p className="admin-reset-done-title" style={{ color: "var(--err)" }}>{t("admin.reset.fullDone")}</p>
+                  <p className="admin-reset-done-desc">{t("admin.reset.fullDoneDesc")}</p>
                 </div>
               )}
             </div>
+          )}
+        </>
+      )}
 
-            {/* 완전 초기화 */}
-            {(resetPhase === "idle" ||
-              resetPhase === "f-confirm-1" ||
-              resetPhase === "f-confirm-2" ||
-              resetPhase === "f-done") && (
-              <div className="admin-reset-zone admin-reset-zone-danger">
-                <div className="admin-reset-zone-header">
-                  <div className="admin-reset-zone-info">
-                    <p className="admin-reset-zone-title">{t("admin.reset.full")}</p>
-                    <p className="admin-reset-zone-desc">
-                      {t("admin.reset.fullDesc1")}<br />
-                      {t("admin.reset.fullDesc2")}
-                    </p>
-                  </div>
-                  {resetPhase === "idle" && (
-                    <Button size="sm" variant="danger" type="button" onClick={() => setResetPhase("f-confirm-1")}>
-                      {t("admin.reset.button")}
-                    </Button>
-                  )}
-                </div>
+      {/* 보안 설정 */}
+      {section === "security" && (
+        <>
+          <PageHeader title={t("admin.sections.security")} />
+          <AdminSecurityPanel />
+          <p className="admin-panel-sub-title">{t("admin.pin.title")}</p>
 
-                {resetPhase === "f-confirm-1" && (
-                  <div className="admin-reset-confirm">
-                    <p className="admin-reset-confirm-text">
-                      {t("admin.reset.fullConfirm1")}<br />
-                      {t("admin.reset.fullConfirm2")}
-                    </p>
-                    <div className="admin-reset-actions">
-                      <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.cancel")}</Button>
-                      <Button size="sm" variant="danger" type="button" onClick={() => setResetPhase("f-confirm-2")}>
-                        {t("admin.reset.continue")}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {resetPhase === "f-confirm-2" && (
-                  <div className="admin-reset-confirm">
-                    <p className="admin-reset-confirm-text">
-                      <strong>{t("admin.reset.irreversible")}</strong><br />
-                      {t("admin.reset.fullFinal1")}<br />
-                      {t("admin.reset.fullFinal2")}
-                    </p>
-                    {resetPinError && <p className="admin-pin-error" role="alert">{resetPinError}</p>}
-                    <div className="admin-reset-actions">
-                      <Button size="sm" type="button" onClick={resetResetFlow}>{t("admin.cancel")}</Button>
-                      <Button size="sm" variant="danger" type="button" loading={isResetting} disabled={isResetting}
-                        onClick={() => void handleFactoryResetSubmit()}>
-                        {t("admin.reset.fullRun")}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {resetPhase === "f-done" && (
-                  <div className="admin-reset-done" style={{ borderColor: "var(--err-border)", background: "var(--err-subtle)" }}>
-                    <Icon name="triangle-alert" size="xl" className="admin-reset-done-icon" />
-                    <p className="admin-reset-done-title" style={{ color: "var(--err)" }}>{t("admin.reset.fullDone")}</p>
-                    <p className="admin-reset-done-desc">{t("admin.reset.fullDoneDesc")}</p>
-                  </div>
-                )}
-              </div>
-            )}
-          </>
-        )}
-
-        {/* 보안 설정 */}
-        {activeSection === "security" && (
-          <>
-            <div className="admin-content-header">
-              <h1 className="admin-content-title">{t("admin.sections.security")}</h1>
+          {pinSuccess ? (
+            <div className="admin-pin-success">
+              <Icon name="circle-check" size="xl" className="admin-pin-success-icon" />
+              <p className="admin-pin-success-title">{t("admin.pin.changed")}</p>
+              <p className="admin-pin-success-desc">
+                {t("admin.pin.changedDesc")}
+              </p>
+              <Button size="sm" type="button" onClick={resetPinForm}>{t("admin.pin.again")}</Button>
             </div>
-            <AdminSecurityPanel />
-            <p className="admin-panel-sub-title">{t("admin.pin.title")}</p>
+          ) : (
+            <form className="admin-pin-form" onSubmit={handlePinChange} noValidate>
+              <FormField label={t("admin.pin.current")} htmlFor="pin-current">
+                <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={currentPin}
+                  onChange={(val: string) => { setCurrentPin(val); setPinError(""); }} />
+              </FormField>
+              <FormField label={t("admin.pin.new")} htmlFor="pin-new">
+                <PinInput length={ADMIN_PIN_POLICY.maxLength} value={newPin}
+                  onChange={(val: string) => { setNewPin(val); setPinError(""); }} />
+              </FormField>
+              {newPin.length >= ADMIN_PIN_POLICY.minLength && isEasyAdminPin(newPin)
+                ? <p className="admin-pin-error" role="alert">{t("adminPin.easy")}</p>
+                : <p className="admin-pin-hint">{t("adminPin.hint", { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength })} {t("admin.pin.lockNote")}</p>}
+              <FormField label={t("admin.pin.confirm")} htmlFor="pin-confirm">
+                <PinInput length={ADMIN_PIN_POLICY.maxLength} value={confirmPin}
+                  onChange={(val: string) => { setConfirmPin(val); setPinError(""); }} />
+              </FormField>
+              {pinError && <p className="admin-pin-error" role="alert">{pinError}</p>}
+              <Button variant="primary" type="submit"
+                disabled={currentPin.length < ADMIN_PIN_POLICY.minLength || newPin.length < ADMIN_PIN_POLICY.minLength || confirmPin.length < ADMIN_PIN_POLICY.minLength || isPinChanging}
+                loading={isPinChanging}>
+                {t("admin.pin.submit")}
+              </Button>
+            </form>
+          )}
+        </>
+      )}
 
-            {pinSuccess ? (
-              <div className="admin-pin-success">
-                <Icon name="circle-check" size="xl" className="admin-pin-success-icon" />
-                <p className="admin-pin-success-title">{t("admin.pin.changed")}</p>
-                <p className="admin-pin-success-desc">
-                  {t("admin.pin.changedDesc")}
-                </p>
-                <Button size="sm" type="button" onClick={resetPinForm}>{t("admin.pin.again")}</Button>
-              </div>
-            ) : (
-              <form className="admin-pin-form" onSubmit={handlePinChange} noValidate>
-                <FormField label={t("admin.pin.current")} htmlFor="pin-current">
-                  <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={currentPin}
-                    onChange={(val: string) => { setCurrentPin(val); setPinError(""); }} />
-                </FormField>
-                <FormField label={t("admin.pin.new")} htmlFor="pin-new">
-                  <PinInput length={ADMIN_PIN_POLICY.maxLength} value={newPin}
-                    onChange={(val: string) => { setNewPin(val); setPinError(""); }} />
-                </FormField>
-                {newPin.length >= ADMIN_PIN_POLICY.minLength && isEasyAdminPin(newPin)
-                  ? <p className="admin-pin-error" role="alert">{t("adminPin.easy")}</p>
-                  : <p className="admin-pin-hint">{t("adminPin.hint", { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength })} {t("admin.pin.lockNote")}</p>}
-                <FormField label={t("admin.pin.confirm")} htmlFor="pin-confirm">
-                  <PinInput length={ADMIN_PIN_POLICY.maxLength} value={confirmPin}
-                    onChange={(val: string) => { setConfirmPin(val); setPinError(""); }} />
-                </FormField>
-                {pinError && <p className="admin-pin-error" role="alert">{pinError}</p>}
-                <Button variant="primary" type="submit"
-                  disabled={currentPin.length < ADMIN_PIN_POLICY.minLength || newPin.length < ADMIN_PIN_POLICY.minLength || confirmPin.length < ADMIN_PIN_POLICY.minLength || isPinChanging}
-                  loading={isPinChanging}>
-                  {t("admin.pin.submit")}
-                </Button>
-              </form>
-            )}
-          </>
-        )}
-
-        {/* 감사 로그 */}
-        {activeSection === "audit" && <AdminAuditPanel />}
-
-      </div>
+      {/* 감사 로그 */}
+      {section === "audit" && <AdminAuditPanel />}
     </div>
   );
 }

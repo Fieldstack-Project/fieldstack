@@ -1,4 +1,6 @@
 import type { RouteKey } from "./components/AppShell";
+import { adminSubRoute, toAdminSection } from "./lib/adminSections";
+import { settingsSubRoute, toSettingsTab } from "./lib/settingsTabs";
 import { MODULE_ROUTES } from "./moduleRegistry";
 
 // 코어 라우트 목록 (앱 shell 없이 전체 화면으로 렌더되는 것 제외)
@@ -11,9 +13,10 @@ export const CORE_ROUTES = [
   "admin",
   "change-password",
   "notifications",
+  "settings",
 ] as const;
 
-const AUTHENTICATED_APP_ROUTES = ["home", "marketplace", "admin", "notifications"] as const;
+const AUTHENTICATED_APP_ROUTES = ["home", "marketplace", "admin", "notifications", "settings"] as const;
 
 // 인증 후 접근 가능한 모든 앱 라우트(코어 + 모듈)의 단일 소스.
 // 로그인 전 딥링크 저장/복귀 여부 판단에서 재사용한다.
@@ -28,7 +31,6 @@ function getBaseHashRoute(rawHash: string): string {
 /** 해시에서 베이스 라우트만 추출 ("ledger/import" → "ledger") */
 export function getRouteFromHash(rawHash: string): RouteKey {
   const base = getBaseHashRoute(rawHash);
-  if (base === "settings") return "home";
   if ((CORE_ROUTES as readonly string[]).includes(base)) return base as RouteKey;
   if (MODULE_ROUTES.includes(base)) return base as RouteKey;
   return "login";
@@ -42,11 +44,17 @@ export function getInitialRoute(rawHash: string, signedIn: boolean): RouteKey {
   return signedIn && route === "login" ? "home" : route;
 }
 
-/** 해시에서 서브 라우트만 추출 ("ledger/import" → "import", "ledger" → "") */
+/**
+ * 해시에서 서브 라우트만 추출 ("ledger/import" → "import", "ledger" → "").
+ * 관리자·설정은 예전 주소나 모르는 주소를 지금 주소로 바꿔 준다 ("admin/tunnel" → "proxy", "admin/overview" → "").
+ */
 export function getSubRouteFromHash(rawHash: string): string {
   const hash = rawHash.replace("#", "");
   const parts = hash.split("/");
-  return parts.length > 1 ? parts.slice(1).join("/") : "";
+  const sub = parts.length > 1 ? parts.slice(1).join("/") : "";
+  if (parts[0] === "admin") return adminSubRoute(toAdminSection(sub));
+  if (parts[0] === "settings") return settingsSubRoute(toSettingsTab(sub));
+  return sub;
 }
 
 // 딥 링크: 비인증 상태에서 진입한 app route 반환 (모듈 라우트 포함)

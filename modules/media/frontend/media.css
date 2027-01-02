@@ -2,8 +2,6 @@
    휴대폰 폭(360~430px)에서 가로 스크롤이 생기지 않게: 줄바꿈(flex-wrap), min-width: 0, 긴 글은 줄을 나눔. */
 
 .media-page {
-  max-width: 2200px;
-  margin: 0 auto;
   min-width: 0;
   padding-bottom: 5rem; /* 아래 되돌리기 띠 자리 */
 }

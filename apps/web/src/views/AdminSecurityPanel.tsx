@@ -5,7 +5,7 @@ import { Alert, Button, FormField, Input, Modal, Switch, Textarea } from "@field
 import { checkOidcForm, checkPasskeySite, resolvePasskeySite, type PasskeySiteIssue } from "@fieldstack/core/browser";
 
 import { apiFetch } from "../lib/apiFetch";
-import { PASSKEYS_CHANGED_EVENT, passkeyBlock, passkeyBlockText, passkeySiteText } from "../lib/passkeys";
+import { passkeyBlock, passkeyBlockText, passkeySiteText } from "../lib/passkeys";
 import {
   mergeDraft,
   passkeysLost,
@@ -98,13 +98,6 @@ export function AdminSecurityPanel() {
 
   useEffect(() => {
     void load();
-  }, [load]);
-
-  // 개인 설정 창에서 패스키를 등록·삭제하면 "쓸 수 있는 방법"이 바뀐다 (고친 칸은 그대로 둠)
-  useEffect(() => {
-    const refresh = () => void load(true);
-    window.addEventListener(PASSKEYS_CHANGED_EVENT, refresh);
-    return () => window.removeEventListener(PASSKEYS_CHANGED_EVENT, refresh);
   }, [load]);
 
   if (loadError) return <Alert variant="error">{loadError}</Alert>;

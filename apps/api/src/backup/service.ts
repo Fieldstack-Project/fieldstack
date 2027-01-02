@@ -662,7 +662,7 @@ export async function createBackup(ctx: BackupContext, trigger: BackupTrigger): 
         included: false,
         source: fs.existsSync(ctx.paths.tunnelConfigFile) ? 'file' : 'none',
         fingerprint: null,
-        ifMissing: 'Cloudflare 터널을 쓰면 복원 뒤 관리자 → 터널에서 다시 넣으세요.',
+        ifMissing: 'Cloudflare 터널을 쓰면 복원 뒤 관리자 → 리버스 프록시에서 다시 넣으세요.',
       },
     ];
     const finishedAt = now().toISOString();

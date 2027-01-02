@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { Button, Checkbox, FormField, Icon, Input, Modal, Select } from "@fieldstack/controls";
+import { Button, Checkbox, FormField, Icon, Input, Modal, PageHeader, Select } from "@fieldstack/controls";
 
 import i18n from "../i18n";
 import { apiFetch } from "../lib/apiFetch";
@@ -284,7 +284,7 @@ export function AdminStoragePanel() {
   if (!o) {
     return (
       <>
-        <div className="admin-content-header"><h1 className="admin-content-title">{t("adminStorage.title")}</h1></div>
+        <PageHeader title={t("adminStorage.title")} />
         {error ? <p className="admin-status-err-text" role="alert">{error}</p> : <p className="admin-status-muted">{t("adminStorage.loading")}</p>}
       </>
     );
@@ -342,17 +342,11 @@ export function AdminStoragePanel() {
 
   return (
     <>
-      <div className="admin-content-header">
-        <div>
-          <p className="admin-kicker">{t("adminStatus.storage.title")}</p>
-          <h1 className="admin-content-title">{t("adminStorage.title")}</h1>
-        </div>
-        <Button size="sm" type="button" onClick={() => void load()}>{t("adminStorage.reload")}</Button>
-      </div>
-      <p className="admin-status-muted">
-        {t("adminStorage.intro")}{" "}
-        {t("adminStorage.keyEncryption", { source: o.keySource === "env" ? t("adminStatus.int.keyEnv") : o.keySource === "file" ? t("adminStatus.int.keyFile") : t("adminStatus.int.keyNoneSaved") })}
-      </p>
+      <PageHeader
+        title={t("adminStorage.title")}
+        description={`${t("adminStorage.intro")} ${t("adminStorage.keyEncryption", { source: o.keySource === "env" ? t("adminStatus.int.keyEnv") : o.keySource === "file" ? t("adminStatus.int.keyFile") : t("adminStatus.int.keyNoneSaved") })}`}
+        actions={<Button size="sm" type="button" onClick={() => void load()}>{t("adminStorage.reload")}</Button>}
+      />
       {error && <p className="admin-status-err-text" role="alert">{error}</p>}
       {notice && <TestSteps test={notice} />}
 

@@ -312,13 +312,6 @@ export function HomeView({
                 <Icon name="settings" />
                 <span>{t('home.openSettings')}</span>
               </button>
-              <button
-                type="button"
-                className="home-action-item"
-              >
-                <Icon name="scroll-text" />
-                <span>{t('home.viewLogs')}</span>
-              </button>
             </div>
           </section>
 
