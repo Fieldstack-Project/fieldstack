@@ -159,11 +159,15 @@ export class SubscriptionService {
     // 다음 결제일 재계산 조건 (수정 창은 안 바꾼 값도 함께 보내므로 값이 정말 바뀌었는지 본다):
     //  1) billingDay / billingCycle / startedAt 변경
     //  2) 구독 재개 (isActive false → true): 오늘 기준으로 다음 결제일 재산정
+    //  3) 수정 창에서 저장(시작일을 함께 보냄)한 연 결제의 다음 결제일이 시작일과 다른 달: 예전에 등록한 달로 잘못 잡힌 것을
+    //     맞춘다. 사용자가 저장할 때만 — 켜고 끄기나 예약 작업이 몰래 바꾸지 않는다
     const isResuming = dto.isActive === true && !existing.isActive;
     const scheduleChanged =
       billingDay !== existing.billingDay || billingCycle !== existing.billingCycle || startedAt !== existing.startedAt;
+    const wrongMonth =
+      billingCycle === 'yearly' && dto.startedAt !== undefined && existing.nextPaymentDate.slice(5, 7) !== startedAt.slice(5, 7);
     const nextPaymentDate =
-      scheduleChanged || isResuming
+      scheduleChanged || isResuming || wrongMonth
         ? calcNextPaymentDate({ billingDay, billingCycle, startedAt }, today)
         : existing.nextPaymentDate;
 

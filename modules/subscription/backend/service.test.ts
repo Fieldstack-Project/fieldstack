@@ -155,6 +155,24 @@ describe('수정', () => {
     expect(cum?.periods.map((p) => [p.effectiveDate, p.paymentCount])).toEqual([['2024-06-10', 3]]);
     expect((await svc.getStatusHistory(sub.id)).map((h) => h.changedAt)).toEqual(['2024-06-10']);
   });
+
+  it('예전에 틀린 달로 저장된 연 결제는 수정 창에서 저장할 때만 시작한 달로 맞춘다', async () => {
+    const sub = await svc.create(USER, dto());
+    const wrong = () => db.query('UPDATE subscription_services SET next_payment_date = $1 WHERE id = $2', ['2027-12-10', sub.id]);
+    await wrong();
+    await svc.advanceOverdue();
+    await svc.update(USER, sub.id, { description: '설명만' });
+    expect((await svc.findById(USER, sub.id))?.nextPaymentDate).toBe('2027-12-10');
+    expect((await save(sub.id, {}))?.nextPaymentDate).toBe('2027-03-10');
+  });
+
+  it('월 결제와 맞는 달의 연 결제는 그대로 저장해도 다음 결제일이 움직이지 않는다', async () => {
+    const yearly = await svc.create(USER, dto());
+    const monthly = await svc.create(USER, dto({ billingCycle: 'monthly' }));
+    vi.setSystemTime(new Date('2027-04-20T03:00:00Z'));
+    expect((await save(yearly.id, {}))?.nextPaymentDate).toBe('2027-03-10');
+    expect((await save(monthly.id, { billingCycle: 'monthly' }))?.nextPaymentDate).toBe('2027-01-10');
+  });
 });
 
 describe('누적 금액', () => {
