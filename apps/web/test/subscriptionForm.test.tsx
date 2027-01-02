@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { SubscriptionForm } from "../../../modules/subscription/frontend/SubscriptionView";
+import i18n from "../src/i18n";
 
 // 구독 추가·수정 창은 같은 칸을 쓴다. 수정 창에서는 금액·통화를 바꿔도 저장되지 않으므로 막고 어디서 바꾸는지 알린다.
 
@@ -18,6 +19,11 @@ function draw(priceLocked: boolean) {
 }
 
 describe("구독 창의 금액·통화 칸", () => {
+  // 문구는 컴퓨터의 언어를 따라가므로(CI 는 영어) 정해 놓고 본다
+  beforeAll(async () => {
+    await i18n.changeLanguage("ko");
+  });
+
   it("추가 창에서는 적을 수 있다", () => {
     const { html, locked } = draw(false);
     expect(locked).toEqual([false, false]);
