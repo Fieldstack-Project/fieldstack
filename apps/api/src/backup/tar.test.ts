@@ -56,4 +56,10 @@ describe('tar.gz', () => {
     expect(fs.existsSync(path.join(tmp, 'c.tar.gz'))).toBe(false);
     expect(TarFormatError).toBeTruthy();
   });
+
+  it('파일을 읽지 못하면 서버를 끄지 않고 오류로 알린다', async () => {
+    // 폴더는 열 수는 있어도 읽을 수 없다 (권한 없음·NAS 끊김과 같은 길)
+    await expect(readTarGz(tmp, async () => undefined)).rejects.toMatchObject({ code: expect.stringMatching(/EISDIR|EACCES|EPERM/) });
+    await expect(readTarGz(path.join(tmp, 'none.tar.gz'), async () => undefined)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 });

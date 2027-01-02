@@ -190,7 +190,10 @@ export class TarFormatError extends Error {
  * onEntry가 false를 돌려주면 그 자리에서 멈춘다.
  */
 export async function readTarGz(file: string, onEntry: (entry: TarReadEntry) => Promise<boolean | void> | boolean | void): Promise<void> {
-  const input = fs.createReadStream(file).pipe(zlib.createGunzip());
+  const source = fs.createReadStream(file);
+  const input = source.pipe(zlib.createGunzip());
+  // pipe 는 파일 읽기 오류를 넘겨 주지 않는다 — 넘기지 않으면 아무도 받지 않은 오류라 서버가 꺼진다
+  source.on('error', (err) => input.destroy(err));
   let buf: Buffer = Buffer.alloc(0);
   let pending: { path: string; size: number; type: string } | null = null;
   let paxPath: string | null = null;
@@ -251,6 +254,7 @@ export async function readTarGz(file: string, onEntry: (entry: TarReadEntry) => 
     throw err;
   } finally {
     input.destroy();
+    source.destroy();
   }
   if (!stop && !ended) {
     if (pending) throw new TarFormatError('백업 묶음이 중간에 끊겼습니다 (파일이 덜 복사됐을 수 있음)');
