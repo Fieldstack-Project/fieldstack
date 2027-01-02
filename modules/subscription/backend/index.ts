@@ -61,7 +61,7 @@ export function createRouter(services: ModuleServices): Router {
     ledgerLinks: () => services.serviceRegistry?.getService<LedgerLinksLike>('ledger.links'),
   });
 
-  // ── Scheduler: 다음 결제일 갱신만 (매시 5분) ─────────────────────
+  // ── Scheduler: 미리 적어 둔 가격 반영 + 다음 결제일 갱신만 (매시 5분) ─────────────────────
   // 예전: 매일 자정 결제일이 된 구독마다 'subscription:payment'(지출 기록용)를 보냈다.
   // 단계 14: 예정일이 됐다는 이유만으로 지출을 만들지 않는다 → 이벤트는 사용자가 "결제됨"을 눌렀을 때만.
   // 청구 시간대가 구독마다 다를 수 있어 매시간 확인한다 (옮길 것이 없으면 아무 일도 안 함).
@@ -69,6 +69,7 @@ export function createRouter(services: ModuleServices): Router {
     name: 'subscription-payment-check',
     cronExpr: '5 * * * *',
     handler: async () => {
+      await service.applyArrived();
       await service.advanceOverdue();
     },
   });
@@ -104,9 +105,12 @@ export function createRouter(services: ModuleServices): Router {
   const api: SubscriptionPaymentsApi = { listOccurrences: (userId, from, to) => payments.listOccurrences(userId, from, to) };
   services.serviceRegistry?.register('subscription.payments', api);
 
-  // 시작할 때: 지난 결제일 옮기기 + 가계부가 받지 못한 확정 결제 다시 보내기 (가계부가 먼저 떠 있도록 조금 뒤에)
+  // 시작할 때: 미리 적어 둔 가격 반영 + 지난 결제일 옮기기 + 가계부가 받지 못한 확정 결제 다시 보내기 (가계부가 먼저 떠 있도록 조금 뒤에)
   const t2 = setTimeout(() => {
-    void service.advanceOverdue().catch(() => undefined);
+    void service
+      .applyArrived()
+      .then(() => service.advanceOverdue())
+      .catch(() => undefined);
     void payments.resendUnrecorded().catch(() => undefined);
   }, 3_000);
   t2.unref?.();

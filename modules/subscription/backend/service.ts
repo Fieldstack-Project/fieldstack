@@ -24,6 +24,7 @@ import {
   dueDatesBetween,
   isValidTimezone,
   occurrences,
+  priceOn,
   serverTimezone,
   todayIn,
   type ScheduleInput,
@@ -60,6 +61,12 @@ function calcNextPaymentDate(
   const from = sub.startedAt > tomorrow ? sub.startedAt : tomorrow;
   // 연 결제도 한 번은 들어오게 넉넉히 2년
   return dueDatesBetween(sub, from, addDays(from, 731))[0]!;
+}
+
+/** 오늘 적용되는 가격 기록 (같은 날이면 나중에 적은 것). 모두 앞날이면 가장 먼저 오는 것 — `history` 는 적용일 차례 */
+function priceNow(history: HistoryEvent[], today: string): HistoryEvent | null {
+  const prices = history.filter((h) => (h.eventType === 'price_change' || h.eventType === 'plan_change') && h.amount !== null);
+  return prices.filter((p) => p.effectiveDate <= today).pop() ?? prices[0] ?? null;
 }
 
 // ── SubscriptionService ───────────────────────────────────────────
@@ -258,11 +265,8 @@ export class SubscriptionService {
     subscriptionId: string,
     dto: CreateHistoryEventDto,
   ): Promise<HistoryEvent> {
-    const owned = await this.db.query<{ id: string }>(
-      `SELECT id FROM subscription_services WHERE id = $1 AND user_id = $2`,
-      [subscriptionId, userId],
-    );
-    if (!owned.length) throw new Error('Forbidden');
+    const sub = await this.findById(userId, subscriptionId);
+    if (!sub) throw new Error('Forbidden');
 
     const isAmountEvent = dto.eventType === 'price_change' || dto.eventType === 'plan_change';
     const rows = await this.db.query<Record<string, unknown>>(
@@ -281,21 +285,14 @@ export class SubscriptionService {
       ],
     );
 
-    // 지난 가격을 뒤늦게 적은 것이면(더 나중 가격이 이미 있음) 지금 금액은 그대로 둔다
+    // 지난 가격을 뒤늦게 적었거나(더 나중 가격이 이미 있음) 앞날의 가격이면(applyArrived 가 그날 반영) 지금 금액은 그대로 둔다
     const added = this.mapHistoryRow(rows[0]);
-    if (isAmountEvent && (await this.latestPrice(subscriptionId))?.effectiveDate === added.effectiveDate) {
-      await this.setCurrentPrice(subscriptionId, added);
+    if (isAmountEvent) {
+      const now = priceNow(await this.getHistory(subscriptionId), todayIn(await this.billingZone(sub)));
+      if (now?.effectiveDate === added.effectiveDate) await this.setCurrentPrice(subscriptionId, added);
     }
 
     return added;
-  }
-
-  /** 가격 이력 중 적용일이 가장 늦은 것 (같은 날이면 나중에 적은 것) */
-  private async latestPrice(subscriptionId: string): Promise<HistoryEvent | null> {
-    const prices = (await this.getHistory(subscriptionId)).filter(
-      (h) => (h.eventType === 'price_change' || h.eventType === 'plan_change') && h.amount !== null,
-    );
-    return prices[prices.length - 1] ?? null;
   }
 
   private async setCurrentPrice(subscriptionId: string, price: HistoryEvent): Promise<void> {
@@ -318,13 +315,11 @@ export class SubscriptionService {
   }
 
   async deleteHistoryEvent(userId: string, subscriptionId: string, historyId: string): Promise<boolean> {
-    const owned = await this.db.query<{ id: string }>(
-      `SELECT id FROM subscription_services WHERE id = $1 AND user_id = $2`,
-      [subscriptionId, userId],
-    );
-    if (!owned.length) throw new Error('Forbidden');
+    const sub = await this.findById(userId, subscriptionId);
+    if (!sub) throw new Error('Forbidden');
 
-    const before = await this.latestPrice(subscriptionId);
+    const today = todayIn(await this.billingZone(sub));
+    const before = priceNow(await this.getHistory(subscriptionId), today);
     const rows = await this.db.query<{ id: string }>(
       `DELETE FROM subscription_price_history
        WHERE id = $1 AND subscription_id = $2
@@ -333,7 +328,7 @@ export class SubscriptionService {
     );
     // 지금 금액을 정한 가격 기록을 지웠으면 바로 앞 가격으로 되돌린다 (남은 가격이 없으면 그대로)
     if (rows.length > 0 && before?.id === historyId) {
-      const left = await this.latestPrice(subscriptionId);
+      const left = priceNow(await this.getHistory(subscriptionId), today);
       if (left) await this.setCurrentPrice(subscriptionId, left);
     }
     return rows.length > 0;
@@ -471,13 +466,14 @@ export class SubscriptionService {
 
     const daysSinceStart = Math.max(diffDays(sub.startedAt, today), 0);
     const activeMonths = Math.max(activeDays / 30, 1);
-    const lastPeriod = periods[periods.length - 1];
+    // 앞날의 가격은 아직 지금 가격이 아니다
+    const currentPeriod = periods.filter((p) => p.effectiveDate <= today).pop() ?? periods[0];
 
     return {
       subscriptionId: id,
       currency: sub.currency,
       totalPaid: roundMoney(totalSub, sub.currency),
-      currentPricePaid: lastPeriod?.periodTotal ?? 0,
+      currentPricePaid: currentPeriod?.periodTotal ?? 0,
       priceChangeCount: Math.max(prices.length - 1, 0),
       averageMonthly: roundMoney(totalSub / activeMonths, sub.currency),
       daysSinceStart,
@@ -554,7 +550,11 @@ export class SubscriptionService {
   // ── 결제 예정 알림용: 사용자 시간대의 오늘부터 days일 뒤까지 결제일인 켜진 구독 ──
   // (날짜는 문자열 YYYY-MM-DD 비교 — PostgreSQL DATE·SQLite TEXT 둘 다 같은 순서)
   // 사람마다 "오늘"이 다르므로 하루씩 넓게 가져온 뒤 사람별로 거른다.
-  async findUpcoming(days: number, from = new Date()): Promise<Array<Subscription & { daysLeft: number; userToday: string }>> {
+  // dueAmount·dueCurrency 는 그 결제일에 적용되는 가격 (그 사이에 가격이 바뀌기로 되어 있으면 지금 금액과 다르다)
+  async findUpcoming(
+    days: number,
+    from = new Date(),
+  ): Promise<Array<Subscription & { daysLeft: number; userToday: string; dueAmount: number; dueCurrency: string }>> {
     const serverToday = todayIn(null, from);
     const rows = await this.db.query<Record<string, unknown>>(
       `SELECT * FROM subscription_services
@@ -562,14 +562,16 @@ export class SubscriptionService {
        ORDER BY next_payment_date, service_name`,
       [addDays(serverToday, -2), addDays(serverToday, days + 2), true],
     );
-    const out: Array<Subscription & { daysLeft: number; userToday: string }> = [];
+    const out: Awaited<ReturnType<SubscriptionService['findUpcoming']>> = [];
     const tzCache = new Map<string, string | null>();
     for (const r of rows) {
       const sub = this.mapRow(r);
       if (!tzCache.has(sub.userId)) tzCache.set(sub.userId, this.tzOf ? await this.tzOf(sub.userId).catch(() => null) : null);
       const userToday = todayIn(tzCache.get(sub.userId), from);
       const daysLeft = diffDays(userToday, sub.nextPaymentDate);
-      if (daysLeft >= 0 && daysLeft <= days) out.push({ ...sub, daysLeft, userToday });
+      if (daysLeft < 0 || daysLeft > days) continue;
+      const due = priceOn(sub.nextPaymentDate, await this.scheduleInput(sub));
+      out.push({ ...sub, daysLeft, userToday, dueAmount: due.amount, dueCurrency: due.currency });
     }
     return out;
   }
@@ -598,6 +600,34 @@ export class SubscriptionService {
       moved += 1;
     }
     return moved;
+  }
+
+  /**
+   * 미리 적어 둔 앞날의 가격이 그날(청구 시간대)이 되면 지금 금액으로 옮긴다 (Scheduler용).
+   * 적용일보다 먼저 적은 기록만 본다 — 그날이나 뒤늦게 적은 것은 적을 때 이미 반영했다.
+   */
+  async applyArrived(now = new Date()): Promise<number> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM subscription_price_history WHERE event_type <> $1 AND effective_date < $2`,
+      // 시간대가 서버보다 하루 앞선 사용자를 위해 하루 넓게 가져온 뒤 구독마다 판단
+      ['memo', addDays(todayIn(null, now), 2)],
+    );
+    const ahead = rows.map((r) => this.mapHistoryRow(r)).filter((h) => new Date(h.createdAt) < new Date(`${addDays(h.effectiveDate, 1)}T00:00:00Z`));
+    let changed = 0;
+    for (const id of new Set(ahead.map((h) => h.subscriptionId))) {
+      const [row] = await this.db.query<Record<string, unknown>>('SELECT * FROM subscription_services WHERE id = $1', [id]);
+      if (!row) continue;
+      const sub = this.mapRow(row);
+      const zone = await this.billingZone(sub);
+      const today = todayIn(zone, now);
+      const recordedAhead = (h: HistoryEvent) => h.effectiveDate <= today && todayIn(zone, new Date(h.createdAt)) < h.effectiveDate;
+      const price = priceNow(await this.getHistory(id), today);
+      if (price && recordedAhead(price) && (price.amount !== sub.currentAmount || price.currency !== sub.currency)) {
+        await this.setCurrentPrice(id, price);
+        changed += 1;
+      }
+    }
+    return changed;
   }
 
   /** @deprecated 단계 14부터 쓰지 않음 (advanceOverdue). 예전 호출용으로 남김 */

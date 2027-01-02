@@ -126,6 +126,43 @@ describe('가격 이력과 지금 금액', () => {
     await svc.deleteHistoryEvent(USER, sub.id, last.id);
     expect(await current(sub.id)).toBe(10000);
   });
+
+  // DB 의 만든 시각은 진짜 시계라, 시험의 "오늘"에 적은 것으로 맞춘다
+  const addToday = async (id: string, event: Parameters<SubscriptionService['addHistoryEvent']>[2]) => {
+    const added = await svc.addHistoryEvent(USER, id, event);
+    await db.query('UPDATE subscription_price_history SET created_at = $1 WHERE id = $2', [new Date().toISOString(), added.id]);
+    return added;
+  };
+
+  it('앞날의 가격은 그날(서울 자정)부터 지금 금액이 된다', async () => {
+    const sub = await svc.create(USER, dto({ currentAmount: 10000, billingCycle: 'monthly' }));
+    await addToday(sub.id, { ...price('2027-01-10', 12), currency: 'USD' });
+    expect(await current(sub.id)).toBe(10000);
+    expect(await svc.getCumulative(USER, sub.id)).toMatchObject({ totalPaid: 100000, currentPricePaid: 100000 });
+
+    // 1월 10일 결제 알림은 바뀔 가격으로
+    vi.setSystemTime(new Date('2027-01-09T14:59:00Z'));
+    expect(await svc.applyArrived()).toBe(0);
+    expect(await svc.findUpcoming(3)).toMatchObject([{ currentAmount: 10000, dueAmount: 12, dueCurrency: 'USD' }]);
+
+    vi.setSystemTime(new Date('2027-01-09T15:05:00Z'));
+    expect(await svc.applyArrived()).toBe(1);
+    expect(await svc.findById(USER, sub.id)).toMatchObject({ currentAmount: 12, currency: 'USD' });
+    expect(await svc.applyArrived()).toBe(0);
+  });
+
+  it('앞날의 가격을 지우면 지금 금액은 그대로이고, 미리 적지 않은 기록은 예약 작업이 건드리지 않는다', async () => {
+    const sub = await svc.create(USER, dto({ currentAmount: 10000 }));
+    const next = await addToday(sub.id, price('2027-01-10', 12000));
+    await svc.deleteHistoryEvent(USER, sub.id, next.id);
+    expect(await current(sub.id)).toBe(10000);
+
+    await addToday(sub.id, price('2026-12-15', 13000));
+    await svc.update(USER, sub.id, { currentAmount: 15000 });
+    vi.setSystemTime(new Date('2027-02-01T03:00:00Z'));
+    expect(await svc.applyArrived()).toBe(0);
+    expect(await current(sub.id)).toBe(15000);
+  });
 });
 
 describe('수정', () => {

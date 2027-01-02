@@ -61,7 +61,7 @@ export async function remindUpcomingPayments(service: SubscriptionService, n: No
       event: PAYMENT_DUE_EVENT,
       level: 'info',
       title: `${sub.serviceName} 결제 예정 — ${when} (${sub.nextPaymentDate})`,
-      body: `${money(sub.currentAmount, sub.currency)} · ${sub.billingCycle === 'yearly' ? '연간' : '월간'} 결제 예정입니다. 예정일 뿐이며 가계부에 지출로 기록하지 않았습니다. 결제가 되면 구독 화면에서 "결제됨"을 눌러 주세요.`,
+      body: `${money(sub.dueAmount, sub.dueCurrency)} · ${sub.billingCycle === 'yearly' ? '연간' : '월간'} 결제 예정입니다. 예정일 뿐이며 가계부에 지출로 기록하지 않았습니다. 결제가 되면 구독 화면에서 "결제됨"을 눌러 주세요.`,
       link: '#subscription',
       dedupeKey: `subscription:${sub.id}:${sub.nextPaymentDate}`,
     });
