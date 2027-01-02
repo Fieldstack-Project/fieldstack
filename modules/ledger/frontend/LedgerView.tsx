@@ -30,6 +30,7 @@ import {
   useDisplayPrefs,
 } from "../../../apps/web/src/lib/displayPrefs";
 
+import { categoriesFor, categoryAfterTypeChange, optionalFields } from "./entryRequest";
 import { t } from "./i18n";
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
@@ -216,6 +217,9 @@ export function EntryModal({ editing, categories, paymentMethods, onClose, onSav
   const set = (field: keyof EntryFormData, value: string) =>
     setForm((prev) => ({ ...prev, [field]: value }));
 
+  const setType = (type: EntryType) =>
+    setForm((prev) => ({ ...prev, type, categoryId: categoryAfterTypeChange(categories, type, prev.categoryId) }));
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -249,9 +253,7 @@ export function EntryModal({ editing, categories, paymentMethods, onClose, onSav
       amount,
       type: form.type,
       description: form.description.trim(),
-      categoryId: form.categoryId || undefined,
-      paymentMethodId: form.paymentMethodId || undefined,
-      notes: form.notes.trim() || undefined,
+      ...optionalFields(form, !!editing),
       currency: form.currency,
       ...settledBody,
     };
@@ -271,7 +273,7 @@ export function EntryModal({ editing, categories, paymentMethods, onClose, onSav
     }
   };
 
-  const filteredCategories = categories.filter((c) => c.type === form.type || c.type === "both");
+  const filteredCategories = categoriesFor(categories, form.type);
 
   return (
     <Modal open onClose={onClose} title={editing ? t("form.editTitle") : t("form.addTitle")} size="md">
@@ -284,9 +286,9 @@ export function EntryModal({ editing, categories, paymentMethods, onClose, onSav
 
         <div className="ledger-type-toggle">
           <button type="button" className={`ledger-type-btn ${form.type === "income" ? "active income" : ""}`}
-            onClick={() => set("type", "income")}>{t("entry.income")}</button>
+            onClick={() => setType("income")}>{t("entry.income")}</button>
           <button type="button" className={`ledger-type-btn ${form.type === "expense" ? "active expense" : ""}`}
-            onClick={() => set("type", "expense")}>{t("entry.expense")}</button>
+            onClick={() => setType("expense")}>{t("entry.expense")}</button>
         </div>
 
         <div className="ledger-form-field">

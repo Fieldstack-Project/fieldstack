@@ -45,6 +45,10 @@ export const CreateEntrySchema = z.object({
 // 수정 요청이 설명을 ''로 지운다. 수정 스키마에서는 기본값을 뺀다.
 export const UpdateEntrySchema = CreateEntrySchema.extend({
   description: z.string().max(200),
+  // null 이면 비운다
+  categoryId: z.string().uuid().nullable(),
+  paymentMethodId: z.string().uuid().nullable(),
+  notes: z.string().max(1000).nullable(),
 }).partial();
 
 // ── 쿼리 파라미터 ─────────────────────────────────────────────

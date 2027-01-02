@@ -101,7 +101,12 @@ export interface CreateEntryDto {
   settledCurrency?: string;
 }
 
-export interface UpdateEntryDto extends Partial<CreateEntryDto> {}
+/** 빠진 칸은 그대로 두고, null 이면 비운다 */
+export interface UpdateEntryDto extends Partial<Omit<CreateEntryDto, 'categoryId' | 'paymentMethodId' | 'notes'>> {
+  categoryId?: string | null;
+  paymentMethodId?: string | null;
+  notes?: string | null;
+}
 
 // ── 통계 ──────────────────────────────────────────────────────
 
