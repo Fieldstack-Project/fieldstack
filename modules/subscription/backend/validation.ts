@@ -3,7 +3,14 @@ import { z } from 'zod';
 const CURRENCIES = ['KRW', 'USD', 'EUR', 'JPY', 'GBP'] as const;
 const BILLING_CYCLES = ['monthly', 'yearly'] as const;
 const EVENT_TYPES = ['price_change', 'cancelled', 'resumed', 'plan_change', 'memo'] as const;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** 'YYYY-MM-DD' — 달력에 있는 날짜만 (2026-02-30 은 PostgreSQL 에서 오류, SQLite 에서는 그대로 저장된다) */
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, '날짜 형식이 올바르지 않습니다 (YYYY-MM-DD)')
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+  }, '없는 날짜입니다.');
 
 function isTimezone(tz: string): boolean {
   try {
@@ -29,7 +36,7 @@ export const createSubscriptionSchema = z.object({
   currency: z.enum(CURRENCIES),
   billingCycle: z.enum(BILLING_CYCLES),
   billingDay: z.number().int().min(1).max(31),
-  startedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  startedAt: isoDate.optional(),
   billingTimezone,
   category: z.string().max(50).optional(),
   description: z.string().max(500).optional(),
@@ -45,7 +52,7 @@ export const updateSubscriptionSchema = createSubscriptionSchema
     description: z.string().max(500).nullable().optional(),
     url: z.string().url().or(z.literal('')).nullable().optional(),
     isActive: z.boolean().optional(),
-    cancelledAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    cancelledAt: isoDate.nullable().optional(),
   });
 
 export const createNoteSchema = z.object({
@@ -56,7 +63,7 @@ export const createHistoryEventSchema = z.discriminatedUnion('eventType', [
   // 금액 변경을 수반하는 이벤트 (price_change, plan_change)
   z.object({
     eventType: z.enum(['price_change', 'plan_change']),
-    effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    effectiveDate: isoDate,
     amount: z.number().nonnegative(),
     currency: z.enum(CURRENCIES),
     reason: z.string().max(200).optional(),
@@ -65,7 +72,7 @@ export const createHistoryEventSchema = z.discriminatedUnion('eventType', [
   // 금액 변경 없는 이벤트
   z.object({
     eventType: z.enum(['cancelled', 'resumed', 'memo']),
-    effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    effectiveDate: isoDate,
     reason: z.string().max(200).optional(),
     note: z.string().max(500).optional(),
   }),
@@ -75,8 +82,8 @@ export const createHistoryEventSchema = z.discriminatedUnion('eventType', [
 
 export const confirmPaymentSchema = z
   .object({
-    dueDate: z.string().regex(DATE),
-    paidDate: z.string().regex(DATE).optional(),
+    dueDate: isoDate,
+    paidDate: isoDate.optional(),
     amount: z.number().positive().optional(),
     currency: z.enum(CURRENCIES).optional(),
     ledger: z.enum(['create', 'link', 'none']).default('create'),
@@ -91,11 +98,11 @@ export const confirmPaymentSchema = z
     path: ['settledCurrency'],
   });
 
-export const dueDateSchema = z.object({ dueDate: z.string().regex(DATE) });
+export const dueDateSchema = z.object({ dueDate: isoDate });
 
 export const rangeQuerySchema = z.object({
-  from: z.string().regex(DATE),
-  to: z.string().regex(DATE),
+  from: isoDate,
+  to: isoDate,
 });
 
 export const monthQuerySchema = z.object({

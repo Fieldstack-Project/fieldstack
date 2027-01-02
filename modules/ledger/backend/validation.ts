@@ -1,6 +1,15 @@
 import { z } from 'zod';
 import type { NextFunction, Request, Response } from 'express';
 
+/** 'YYYY-MM-DD' — 달력에 있는 날짜만 (2026-02-30 은 PostgreSQL 에서 오류, SQLite 에서는 그대로 저장된다) */
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, '날짜 형식이 올바르지 않습니다 (YYYY-MM-DD)')
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+  }, '없는 날짜입니다.');
+
 // ── 카테고리 ──────────────────────────────────────────────────
 
 export const CreateCategorySchema = z.object({
@@ -27,7 +36,7 @@ export const UpdatePaymentMethodSchema = CreatePaymentMethodSchema.partial();
 export const CURRENCIES = ['KRW', 'USD', 'EUR', 'JPY', 'GBP'] as const;
 
 export const CreateEntrySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '날짜 형식이 올바르지 않습니다 (YYYY-MM-DD)'),
+  date: isoDate,
   amount: z.number().positive('금액은 0보다 커야 합니다'),
   currency: z.enum(CURRENCIES).optional(),
   type: z.enum(['income', 'expense']),
@@ -72,7 +81,7 @@ export const SummaryQuerySchema = z.object({
 });
 
 export const CandidatesQuerySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: isoDate,
   amount: z.coerce.number().positive(),
   currency: z.enum(CURRENCIES),
   days: z.coerce.number().int().min(0).max(31).default(5),
