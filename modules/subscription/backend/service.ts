@@ -31,14 +31,6 @@ import {
 
 // ── 날짜 유틸 ────────────────────────────────────────────────────
 
-/** Date → YYYY-MM-DD (로컬 시간 기준, toISOString은 UTC 변환으로 KST에서 하루 밀림) */
-function toDateString(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
 /** DB DATE 컬럼을 YYYY-MM-DD 문자열로 정규화 (Date 객체·문자열 모두 처리) */
 function parseDateField(v: unknown): string {
   if (v instanceof Date) {
@@ -50,51 +42,18 @@ function parseDateField(v: unknown): string {
   return String(v).slice(0, 10);
 }
 
-/** YYYY-MM-DD 문자열을 로컬 자정 Date로 파싱 (UTC 파싱으로 인한 09:00 시차 방지) */
-function parseLocalDate(dateStr: string): Date {
-  const [yRaw, mRaw, dRaw] = dateStr.split('-');
-  const y = Number(yRaw);
-  const m = Number(mRaw);
-  const d = Number(dRaw);
-
-  if (!Number.isNaN(y) && !Number.isNaN(m) && !Number.isNaN(d)) {
-    return new Date(y, m - 1, d);
-  }
-
-  const parsed = new Date(dateStr);
-  parsed.setHours(0, 0, 0, 0);
-  return parsed;
-}
-
-function calcNextPaymentDate(billingDay: number, billingCycle: BillingCycle, from?: string): string {
-  const base = from ? parseLocalDate(from) : new Date();
-  base.setHours(0, 0, 0, 0);
-
-  const year = base.getFullYear();
-  const month = base.getMonth();
-
-  // 이번 달 결제일
-  const thisMonth = new Date(year, month, Math.min(billingDay, daysInMonth(year, month)));
-
-  if (thisMonth > base) {
-    return toDateString(thisMonth);
-  }
-
-  // 다음 결제일 계산
-  if (billingCycle === 'monthly') {
-    const nextM = month + 1;
-    const nextY = nextM > 11 ? year + 1 : year;
-    const nm = nextM > 11 ? 0 : nextM;
-    return toDateString(new Date(nextY, nm, Math.min(billingDay, daysInMonth(nextY, nm))));
-  } else {
-    // yearly: 1년 후
-    const nextY = year + 1;
-    return toDateString(new Date(nextY, month, Math.min(billingDay, daysInMonth(nextY, month))));
-  }
-}
-
-function daysInMonth(year: number, month: number): number {
-  return new Date(year, month + 1, 0).getDate();
+/**
+ * 다음 결제일: `today` 다음 날부터 처음 오는 결제일 (시작일이 아직 안 왔으면 시작일부터).
+ * 연 결제의 달은 시작일의 달 — 등록하거나 고친 날의 달이 아니다 (누적·캘린더가 이 달을 따라간다).
+ */
+function calcNextPaymentDate(
+  sub: { billingDay: number; billingCycle: BillingCycle; startedAt: string },
+  today: string,
+): string {
+  const tomorrow = addDays(today, 1);
+  const from = sub.startedAt > tomorrow ? sub.startedAt : tomorrow;
+  // 연 결제도 한 번은 들어오게 넉넉히 2년
+  return dueDatesBetween(sub, from, addDays(from, 731))[0]!;
 }
 
 // ── SubscriptionService ───────────────────────────────────────────
@@ -119,10 +78,10 @@ export class SubscriptionService {
   // ── 구독 CRUD ─────────────────────────────────────────────────
 
   async create(userId: string, dto: CreateSubscriptionDto): Promise<Subscription> {
-    const nextPaymentDate = calcNextPaymentDate(dto.billingDay, dto.billingCycle);
+    const today = todayIn(await this.zoneFor(userId, dto.billingTimezone));
+    const startedAt = dto.startedAt ?? today;
+    const nextPaymentDate = calcNextPaymentDate({ billingDay: dto.billingDay, billingCycle: dto.billingCycle, startedAt }, today);
     const tags = JSON.stringify(dto.tags ?? []);
-
-    const startedAt = dto.startedAt ?? toDateString(new Date());
 
     const rows = await this.db.query<Record<string, unknown>>(
       `INSERT INTO subscription_services
@@ -188,13 +147,16 @@ export class SubscriptionService {
 
     const billingDay = dto.billingDay ?? existing.billingDay;
     const billingCycle = dto.billingCycle ?? existing.billingCycle;
-    // 다음 결제일 재계산 조건:
+    const billingTimezone = dto.billingTimezone !== undefined ? dto.billingTimezone : existing.billingTimezone;
+    const today = todayIn(await this.zoneFor(userId, billingTimezone));
+    // 다음 결제일 재계산 조건 (수정 창은 안 바꾼 값도 함께 보내므로 값이 정말 바뀌었는지 본다):
     //  1) billingDay / billingCycle 변경
     //  2) 구독 재개 (isActive false → true): 오늘 기준으로 다음 결제일 재산정
     const isResuming = dto.isActive === true && !existing.isActive;
+    const scheduleChanged = billingDay !== existing.billingDay || billingCycle !== existing.billingCycle;
     const nextPaymentDate =
-      (dto.billingDay !== undefined || dto.billingCycle !== undefined || isResuming)
-        ? calcNextPaymentDate(billingDay, billingCycle)
+      scheduleChanged || isResuming
+        ? calcNextPaymentDate({ billingDay, billingCycle, startedAt: existing.startedAt }, today)
         : existing.nextPaymentDate;
 
     // cancelled_at: undefined → 기존 값 유지 / null → 명시적 null 설정 / 날짜 → 업데이트
@@ -236,7 +198,7 @@ export class SubscriptionService {
         dto.url ?? null,
         tags ?? null,
         // undefined → 그대로 / null → 사용자 시간대로 되돌림
-        dto.billingTimezone !== undefined ? dto.billingTimezone : existing.billingTimezone,
+        billingTimezone,
       ],
     );
 
@@ -245,8 +207,8 @@ export class SubscriptionService {
     // isActive 전환 시 상태 이력 기록
     if (updated && dto.isActive !== undefined && dto.isActive !== existing.isActive) {
       const changedAt = dto.isActive === false
-        ? (dto.cancelledAt ?? toDateString(new Date()))
-        : toDateString(new Date());
+        ? (dto.cancelledAt ?? today)
+        : today;
       await this.recordStatusChange(id, dto.isActive ? 'active' : 'cancelled', changedAt);
     }
 
@@ -403,9 +365,11 @@ export class SubscriptionService {
 
   /** 이 구독의 청구 시간대 (구독 → 사용자 → 서버) */
   async billingZone(sub: Subscription): Promise<string> {
-    if (isValidTimezone(sub.billingTimezone)) return sub.billingTimezone;
-    const userTz = this.tzOf ? await this.tzOf(sub.userId).catch(() => null) : null;
-    return isValidTimezone(userTz) ? userTz : serverTimezone();
+    return this.zoneFor(sub.userId, sub.billingTimezone);
+  }
+
+  private async zoneFor(userId: string, billingTimezone: string | null | undefined): Promise<string> {
+    return isValidTimezone(billingTimezone) ? billingTimezone : this.userZone(userId);
   }
 
   // ── 누적 결제 금액 ────────────────────────────────────────────
@@ -593,7 +557,7 @@ export class SubscriptionService {
 
   /** @deprecated 단계 14부터 쓰지 않음 (advanceOverdue). 예전 호출용으로 남김 */
   async findDueToday(): Promise<Subscription[]> {
-    const today = toDateString(new Date());
+    const today = todayIn(null);
     const rows = await this.db.query<Record<string, unknown>>(
       `SELECT * FROM subscription_services
        WHERE next_payment_date = $1 AND is_active = $2`,
@@ -617,7 +581,8 @@ export class SubscriptionService {
     };
 
     // PostgreSQL은 DATE를 Date 객체로, SQLite는 문자열로 돌려준다 → 문자열로 맞춘 뒤 계산
-    const next = calcNextPaymentDate(Number(billing_day), billing_cycle, parseDateField(next_payment_date));
+    const current = parseDateField(next_payment_date);
+    const next = calcNextPaymentDate({ billingDay: Number(billing_day), billingCycle: billing_cycle, startedAt: current }, current);
     await this.db.query(
       `UPDATE subscription_services SET next_payment_date = $1, updated_at = NOW() WHERE id = $2`,
       [next, id],
