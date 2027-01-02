@@ -585,7 +585,7 @@ export function AdminView({ section }: AdminViewProps) {
       });
       const json = await res.json() as { success: boolean; error?: string };
       if (!res.ok || !json.success) {
-        setPinError(json.error ?? t("admin.pin.changeFailed"));
+        setPinError(typeof json.error === "string" ? json.error : t("admin.pin.changeFailed"));
         setCurrentPin("");
         return;
       }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   apiCall,
+  apiErrorText,
   apiFetch,
   clearAdminPinGrant,
   getAdminPinGrant,
@@ -194,5 +195,19 @@ describe('서버에 닿지 못했을 때', () => {
     await expect(apiCall('/api/x')).rejects.toThrow('저장소에 연결할 수 없습니다.');
     reply = () => Promise.reject(new DOMException('aborted', 'AbortError'));
     await expect(apiFetch('/api/x')).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('서버 오류 문장', () => {
+  it('입력 확인 오류를 "[object Object]"가 아니라 이유로 보여 준다', () => {
+    const flat = { formErrors: [], fieldErrors: { amount: ['금액은 0보다 커야 합니다'], settledAmount: ['금액은 0보다 커야 합니다'], date: undefined } };
+    expect(apiErrorText(flat, '실패')).toBe('금액은 0보다 커야 합니다');
+    expect(apiErrorText(JSON.stringify([{ path: ['entryId'], message: '거래를 고르세요.' }]), '실패')).toBe('거래를 고르세요.');
+  });
+
+  it('글자는 그대로, 알 수 없는 것은 정해 준 문장', () => {
+    expect(apiErrorText('권한이 없습니다.', '실패')).toBe('권한이 없습니다.');
+    expect(apiErrorText('[가계부] 오류', '실패')).toBe('[가계부] 오류');
+    for (const e of [undefined, null, {}, '']) expect(apiErrorText(e, '실패')).toBe('실패');
   });
 });

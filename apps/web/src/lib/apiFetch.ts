@@ -5,6 +5,7 @@
 export {
   apiFetch,
   apiCall,
+  apiErrorText,
   setSessionExpiredHandler,
   setAdminPinPromptHandler,
   setMfaSetupRequiredHandler,

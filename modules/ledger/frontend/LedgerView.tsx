@@ -15,7 +15,7 @@ import {
 } from "@fieldstack/controls";
 import type { TableColumn } from "@fieldstack/controls";
 // apiCall: JSON 파싱·토큰 갱신 포함. apiFetch: raw Response 반환 (파일 다운로드용)
-import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiFetch";
+import { apiCall, apiErrorText, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiFetch";
 import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
 import { registerModuleLocale } from "../../../apps/web/src/i18n/registerModuleLocale";
 import {
@@ -1519,7 +1519,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
         body: fileBuffer,
       });
       const json = await res.json() as { success: boolean; data?: ImportPreviewResult; error?: string };
-      if (!json.success) throw new Error(String(json.error ?? t("csv.previewFailed")));
+      if (!json.success) throw new Error(apiErrorText(json.error, t("csv.previewFailed")));
       setPreview(json.data!);
       setMapping(json.data!.detectedMapping);
       setChoices({});
@@ -1574,7 +1574,7 @@ function CsvImportModal({ onClose, onImported }: CsvImportModalProps) {
         body: fileBuffer,
       });
       const json = await res.json() as { success: boolean; data?: ImportCommitResult; error?: string };
-      if (!json.success) throw new Error(String(json.error ?? t("import.error")));
+      if (!json.success) throw new Error(apiErrorText(json.error, t("import.error")));
       setCommitResult(json.data!);
       setStep("done");
       await onImported();

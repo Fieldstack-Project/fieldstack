@@ -66,7 +66,7 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
         return;
       }
       if (!res.ok || !json.success) {
-        setPwError(json.error ?? t('forgotPassword.errors.invalidToken'));
+        setPwError(typeof json.error === 'string' ? json.error : t('forgotPassword.errors.invalidToken'));
         return;
       }
       setStep('token-done');

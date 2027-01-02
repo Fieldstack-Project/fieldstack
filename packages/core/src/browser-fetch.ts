@@ -35,6 +35,28 @@ export async function reachServer<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * 서버 답의 error → 사람이 읽을 문장.
+ * 입력 확인(zod)에 걸리면 글자가 아니라 { formErrors, fieldErrors } 나 이유 목록(JSON 글)이 온다 — 그대로 보이면
+ * "[object Object]"가 된다.
+ */
+export function apiErrorText(error: unknown, fallback: string): string {
+  const join = (list: unknown[]): string =>
+    [...new Set(list.filter((m): m is string => typeof m === 'string' && m !== ''))].join(' ');
+  if (typeof error === 'string') {
+    if (!error.startsWith('[')) return error || fallback;
+    try {
+      const issues = JSON.parse(error) as unknown;
+      return (Array.isArray(issues) && join(issues.map((i: { message?: unknown } | null) => i?.message))) || error;
+    } catch {
+      return error;
+    }
+  }
+  if (typeof error !== 'object' || error === null) return fallback;
+  const { formErrors, fieldErrors } = error as { formErrors?: unknown; fieldErrors?: unknown };
+  return join([formErrors, ...Object.values(fieldErrors ?? {})].flat()) || fallback;
+}
+
 /** 앱이 꺼져 있어 앞단 프록시(Cloudflare 등)가 대신 답한 것. 앱의 502·503 은 JSON 이다 */
 function fromProxyOnly(res: Response): boolean {
   const gateway = (res.status >= 502 && res.status <= 504) || (res.status >= 520 && res.status <= 530);
@@ -265,6 +287,6 @@ export async function apiCall<T>(path: string, init?: RequestInit): Promise<T> {
   const text = await reachServer(() => res.text());
   if (!text) return undefined as T;
   const json = JSON.parse(text) as { success: boolean; data?: T; error?: unknown };
-  if (!json.success) throw new Error(String(json.error ?? 'API error'));
+  if (!json.success) throw new Error(apiErrorText(json.error, 'API error'));
   return json.data as T;
 }
