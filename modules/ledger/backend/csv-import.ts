@@ -162,6 +162,7 @@ function detectOwnExport(hs: string[]): FormatDetection {
       descriptionCol: '내용',
       paymentMethodCol: '결제수단',
       notesCol: '메모',
+      tagsCol: hs.includes('태그') ? '태그' : undefined,
     },
     confidence: 1,
   };
@@ -454,6 +455,9 @@ export function parseImportRows(
     if (mapping.categoryCol) mapped.categoryName = raw[mapping.categoryCol] ?? '';
     if (mapping.paymentMethodCol) mapped.paymentMethodName = raw[mapping.paymentMethodCol] ?? '';
     if (mapping.notesCol) mapped.notes = raw[mapping.notesCol] || undefined;
+    // 내보낼 때 | 로 이어 적는다 (service.ts exportEntriesCsv)
+    const tags = mapping.tagsCol ? (raw[mapping.tagsCol] ?? '').split('|').map((x) => x.trim()).filter(Boolean) : [];
+    if (tags.length > 0) mapped.tags = tags;
 
     return { rowIndex: idx, raw, mapped, parseError, importKey: keys[idx]! };
   });

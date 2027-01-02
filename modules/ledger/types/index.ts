@@ -179,6 +179,7 @@ export interface ImportPreviewRow {
     categoryName?: string;
     paymentMethodName?: string;
     notes?: string;
+    tags?: string[];
   };
   duplicate: boolean;
   parseError?: string;
@@ -200,6 +201,8 @@ export interface ImportMapping {
   categoryCol?: string;
   paymentMethodCol?: string;
   notesCol?: string;
+  /** 태그 열 (앱에서 내보낸 파일 — `|` 로 이어 적음) */
+  tagsCol?: string;
   /** 금액 부호로 수입/지출 구분 (양수=수입, 음수=지출) — fixedType·typeCol이 없을 때 */
   amountSignDeterminesType?: boolean;
   /** 줄마다 통화가 적힌 열 (앱에서 내보낸 파일). 비었거나 모르는 값이면 파일 통화 */

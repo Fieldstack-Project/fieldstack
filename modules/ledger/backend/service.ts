@@ -1033,11 +1033,11 @@ export class LedgerService {
     }
     const ins = await this.db.query<{ id: string }>(
       `INSERT INTO ledger_entries
-         (user_id, date, amount, currency, type, category_id, description, payment_method_id, notes, import_key, source_key)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         (user_id, date, amount, currency, type, category_id, description, payment_method_id, notes, import_key, source_key, tags)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        ON CONFLICT DO NOTHING
        RETURNING id`,
-      [userId, m.date, m.amount, m.currency ?? 'KRW', m.type, categoryId, m.description ?? '', paymentMethodId, notes, importKey, sourceKey],
+      [userId, m.date, m.amount, m.currency ?? 'KRW', m.type, categoryId, m.description ?? '', paymentMethodId, notes, importKey, sourceKey, m.tags?.join(',') ?? null],
     );
     if (ins[0]) return ins[0].id;
     if (sourceKey) {
