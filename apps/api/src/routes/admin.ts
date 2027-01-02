@@ -297,7 +297,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     const targetId = idParse.data;
     try {
       if (targetId === req.auth!.userId) {
-        res.status(400).json({ success: false, error: '본인 패스키는 개인 설정에서 지우세요.' });
+        res.status(400).json({ success: false, error: '본인 패스키는 설정에서 삭제하세요.' });
         return;
       }
       const change = { withoutPasskeysOf: targetId };
@@ -335,7 +335,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     const targetId = idParse.data;
     try {
       if (targetId === req.auth!.userId) {
-        res.status(400).json({ success: false, error: '본인 연결은 개인 설정에서 해제하세요.' });
+        res.status(400).json({ success: false, error: '본인 연결은 설정에서 해제하세요.' });
         return;
       }
       const change = { withoutOidcOf: targetId };

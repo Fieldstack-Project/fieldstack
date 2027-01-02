@@ -27,13 +27,13 @@ describe("구독 창의 금액·통화 칸", () => {
   it("추가 창에서는 적을 수 있다", () => {
     const { html, locked } = draw(false);
     expect(locked).toEqual([false, false]);
-    expect(html).not.toContain("히스토리에서");
+    expect(html).not.toContain("변경 기록에서");
   });
 
-  it("수정 창에서는 두 칸만 막고 히스토리에서 바꾸라고 알린다", () => {
+  it("수정 창에서는 두 칸만 막고 변경 기록에서 바꾸라고 알린다", () => {
     const { html, locked, count } = draw(true);
     expect(locked).toEqual([true, true]);
     expect(count).toBe(2);
-    expect(html).toContain("히스토리에서");
+    expect(html).toContain("변경 기록에서");
   });
 });

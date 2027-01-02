@@ -224,8 +224,8 @@ export class IntegrationService {
       key = this.secrets.decrypt(row.key_ciphertext);
       if (key === null && def.keyMode !== 'none') {
         await this.bump(id, 'blocked');
-        await this.setLast(id, 'key_unreadable', '저장된 키를 풀지 못했습니다 (암호화 키가 바뀜). 키를 다시 넣어 주세요.', false);
-        throw new IntegrationBlockedError('INTEGRATION_KEY_UNREADABLE', id, `${def.name}: 저장된 API 키를 읽지 못했습니다. 관리 화면에서 키를 다시 넣어 주세요.`);
+        await this.setLast(id, 'key_unreadable', '저장된 키를 풀지 못했습니다 (암호화 키가 바뀜). 키를 다시 입력하세요.', false);
+        throw new IntegrationBlockedError('INTEGRATION_KEY_UNREADABLE', id, `${def.name}: 저장한 API 키를 읽지 못했습니다. 관리자 화면에서 키를 다시 입력하세요.`);
       }
     }
     if (row && (row.paused === true || row.paused === 1)) {
@@ -235,7 +235,7 @@ export class IntegrationService {
     if (def.keyMode === 'required' && !key) {
       await this.bump(id, 'blocked');
       await this.setLast(id, 'no_key', 'API 키가 없습니다.', false);
-      throw new IntegrationBlockedError('INTEGRATION_KEY_MISSING', id, `${def.name}: API 키가 없습니다. 관리 화면에서 키를 넣어 주세요.`);
+      throw new IntegrationBlockedError('INTEGRATION_KEY_MISSING', id, `${def.name}: API 키가 없습니다. 관리자 화면에서 키를 입력하세요.`);
     }
     const limit = this.limitOf(def, row);
     if (limit.count !== null) {
@@ -246,7 +246,7 @@ export class IntegrationService {
         throw new IntegrationBlockedError(
           'INTEGRATION_LIMIT',
           id,
-          `${def.name}: ${limit.period === 'day' ? '오늘' : '이번 달'} 요청 한도(${limit.count}회)에 닿아 이 연동만 멈췄습니다. 관리 화면에서 한도를 바꾸거나 다음 기간을 기다리세요.`,
+          `${def.name}: ${limit.period === 'day' ? '오늘' : '이번 달'} 요청 한도(${limit.count}회)에 닿아 이 연동만 멈췄습니다. 관리자 화면에서 한도를 바꾸거나 다음 기간을 기다리세요.`,
         );
       }
     }

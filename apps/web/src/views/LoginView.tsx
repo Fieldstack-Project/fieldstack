@@ -167,11 +167,6 @@ export function LoginView({
         <div className="showcase-kicker">{t('login.showcaseKicker')}</div>
         <h1 className="showcase-title">{t('login.showcaseTitle')}</h1>
         <p className="showcase-copy">{t('login.showcaseCopy')}</p>
-        <ul className="showcase-points">
-          <li>{t('login.showcasePoint1')}</li>
-          <li>{t('login.showcasePoint2')}</li>
-          <li>{t('login.showcasePoint3')}</li>
-        </ul>
       </section>
 
       <section
@@ -202,7 +197,6 @@ export function LoginView({
           <div className="login-panel-body">
             <div className="login-panel-head">
               <h2 className="title">{t('login.welcomeBack')}</h2>
-              <p className="subtitle">{t('login.subtitle')}</p>
             </div>
 
             {/* 잠금 알림 */}
