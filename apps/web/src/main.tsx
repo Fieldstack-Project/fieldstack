@@ -280,12 +280,16 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
     setMfaSetupRequiredHandler(() => markMfaSetupRequired(true));
     // 새로 고침으로 세션이 이어질 때: 관리자 여부·2단계 인증 요구를 서버 기준으로 맞춘다
     void apiFetch("/auth/me")
-      .then((res) => res.json() as Promise<{ success?: boolean; data?: { isAdmin: boolean; mfaSetupRequired: boolean; displayName?: string | null } }>)
+      .then((res) => res.json() as Promise<{ success?: boolean; data?: { email: string; isAdmin: boolean; mfaSetupRequired: boolean; displayName?: string | null } }>)
       .then((json) => {
         if (!json.success || !json.data) return;
         markMfaSetupRequired(json.data.mfaSetupRequired);
         setIsAdmin(json.data.isAdmin);
         setDisplayName(json.data.displayName ?? null);
+        // 로그인 칸에 적은 대소문자 말고 계정에 적힌 이메일로
+        const { email } = json.data;
+        setCurrentUser((prev) => (prev?.email === email ? prev : { email }));
+        authSession.set(SS.email, email);
         if (json.data.isAdmin) authSession.set(SS.admin, "true");
         else authSession.remove(SS.admin);
       })
