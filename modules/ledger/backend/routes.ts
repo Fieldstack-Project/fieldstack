@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import express, { Router } from 'express';
 
 import { isStorageUnavailable } from './file-store.js';
-import { ImportDecisionError, LedgerService } from './service.js';
+import { EntryInputError, ImportDecisionError, LedgerService } from './service.js';
 import {
   CURRENCIES,
   CreateCategorySchema,
@@ -86,6 +86,13 @@ function sendStorageUnavailable(res: Response, err: unknown, what: string): bool
     retryable: true,
     error: `${what}: 저장소 "${err.backendName || err.backendId}"에 연결할 수 없습니다. 잠시 뒤 다시 시도하세요. (관리자는 관리 → 상태에서 이유를 볼 수 있습니다)`,
   });
+  return true;
+}
+
+/** 넣을 수 없는 값이면 400 (보냈으면 true) */
+function sendEntryInputError(res: Response, err: unknown): boolean {
+  if (!(err instanceof EntryInputError)) return false;
+  res.status(400).json({ success: false, code: 'ENTRY_INPUT', error: err.message });
   return true;
 }
 
@@ -264,6 +271,7 @@ export function createLedgerRouter(
       const entry = await service.createEntry(uid(req), req.body);
       res.status(201).json({ success: true, data: { entry } });
     } catch (err) {
+      if (sendEntryInputError(res, err)) return;
       res.status(500).json({ success: false, error: (err as Error).message });
     }
   });
@@ -317,6 +325,7 @@ export function createLedgerRouter(
       }
       res.json({ success: true, data: { entry } });
     } catch (err) {
+      if (sendEntryInputError(res, err)) return;
       res.status(500).json({ success: false, error: (err as Error).message });
     }
   });

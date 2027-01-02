@@ -205,6 +205,14 @@ export class ImportDecisionError extends Error {
   }
 }
 
+/** 거래에 넣을 수 없는 값 (400) */
+export class EntryInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'EntryInputError';
+  }
+}
+
 // ── 서비스 ────────────────────────────────────────────────────
 
 export class LedgerService {
@@ -498,7 +506,20 @@ export class LedgerService {
     return rows[0] ? rowToEntry(rows[0]) : null;
   }
 
+  /** 카테고리·결제 수단은 내 것만 넣을 수 있다 (외래 키가 사용자까지는 막지 않는다) */
+  private async checkOwned(userId: string, categoryId: string | null | undefined, paymentMethodId: string | null | undefined): Promise<void> {
+    const has = async (table: 'ledger_categories' | 'ledger_payment_methods', id: string) =>
+      (await this.db.query<{ id: string }>(`SELECT id FROM ${table} WHERE id = $1 AND user_id = $2`, [id, userId])).length > 0;
+    if (categoryId && !(await has('ledger_categories', categoryId))) {
+      throw new EntryInputError('카테고리를 찾을 수 없습니다. 목록에서 다시 골라 주세요.');
+    }
+    if (paymentMethodId && !(await has('ledger_payment_methods', paymentMethodId))) {
+      throw new EntryInputError('결제 수단을 찾을 수 없습니다. 목록에서 다시 골라 주세요.');
+    }
+  }
+
   async createEntry(userId: string, dto: CreateEntryDto): Promise<LedgerEntry> {
+    await this.checkOwned(userId, dto.categoryId, dto.paymentMethodId);
     const tagsStr = dto.tags && dto.tags.length > 0 ? dto.tags.join(',') : null;
 
     const currency = (dto.currency ?? (await this.defaultCurrency(userId))).toUpperCase();
@@ -536,6 +557,7 @@ export class LedgerService {
   ): Promise<LedgerEntry | null> {
     const existing = await this.getEntry(userId, entryId);
     if (!existing) return null;
+    await this.checkOwned(userId, dto.categoryId, dto.paymentMethodId);
 
     const tagsStr =
       dto.tags !== undefined

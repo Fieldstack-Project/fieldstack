@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { FileMigrationRunner, SqliteProvider, type DbProvider } from '@fieldstack/core';
 
-import { LedgerService } from './service.js';
+import { EntryInputError, LedgerService } from './service.js';
 import { UpdateEntrySchema } from './validation.js';
 import { categoryAfterTypeChange, optionalFields } from '../frontend/entryRequest';
 import { SecretBox } from '../../../apps/api/src/integrations/secret-box';
@@ -70,6 +70,26 @@ describe('거래 수정 창', () => {
     expect(categoryAfterTypeChange(cats, 'income', 'food')).toBe('');
     expect(categoryAfterTypeChange(cats, 'income', 'etc')).toBe('etc');
     expect(categoryAfterTypeChange(cats, 'expense', 'food')).toBe('food');
+  });
+});
+
+describe('다른 사용자의 카테고리·결제 수단', () => {
+  it('거래를 만들거나 고칠 때 넣을 수 없다', async () => {
+    const OTHER = '0b6f1b9e-8888-4222-8333-444455556666';
+    for (const { name, svc } of backends) {
+      const cat = await svc.createCategory(OTHER, { name: '남의 것', type: 'expense' });
+      const card = await svc.createPaymentMethod(OTHER, { name: '남의 카드', type: 'credit_card' });
+      const base = { date: '2026-05-01', amount: 1000, type: 'expense' as const, description: 'x' };
+      await expect(svc.createEntry(USER, { ...base, categoryId: cat.id }), name).rejects.toThrow('카테고리를 찾을 수 없습니다');
+      await expect(svc.createEntry(USER, { ...base, paymentMethodId: card.id }), name).rejects.toThrow('결제 수단을 찾을 수 없습니다');
+
+      const mine = await svc.createEntry(USER, base);
+      await expect(svc.updateEntry(USER, mine.id, { categoryId: cat.id }), name).rejects.toThrow(EntryInputError);
+      await expect(svc.updateEntry(USER, mine.id, { paymentMethodId: card.id }), name).rejects.toThrow(EntryInputError);
+      expect((await svc.listEntries(USER, { year: 2026, month: 5, page: 1, limit: 20 })).items, name).toMatchObject([
+        { id: mine.id, categoryId: null, paymentMethodId: null },
+      ]);
+    }
   });
 });
 
