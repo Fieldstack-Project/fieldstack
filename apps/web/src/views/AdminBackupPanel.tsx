@@ -6,6 +6,7 @@ import { Button, Checkbox, FormField, Input, Modal, PageHeader, Select, Switch }
 
 import i18n from "../i18n";
 import { apiFetch, authSession } from "../lib/apiFetch";
+import { restoreStep } from "../lib/restoreWait";
 import { bytes, Pill, Row, when } from "./AdminStatusPanel";
 
 // ─── 백업·복원 (단계 12) ────────────────────────────────────────────────────────
@@ -99,15 +100,22 @@ function RestoreModal({ name, onClose }: { name: string; onClose: () => void }) 
 
   useEffect(() => { void loadPreview(attachments); }, [attachments, loadPreview]);
 
-  // 복원을 시작하면 서버가 앱을 다시 시작한다 → 준비될 때까지 기다렸다가 다시 로그인
+  // 복원이 끝날 때까지(자동 백업 → 앱 다시 시작) 기다렸다가 다시 로그인. 실패했으면 까닭을 보여 주고 그대로 둔다
   useEffect(() => {
     if (!started) return;
     let stop = false;
     const tick = async () => {
       try {
-        const res = await fetch("/setup/status");
-        const json = (await res.json()) as { data?: { state?: string } };
-        if (json.data?.state === "ready") {
+        const res = await apiFetch("/admin/backups");
+        const json = (await res.json().catch(() => ({}))) as { data?: Overview };
+        const step = restoreStep(res.status, json.data);
+        if (stop) return;
+        if (step.state === "failed") {
+          setStarted(false);
+          setError(step.error || t("adminBackup.failure"));
+          return;
+        }
+        if (step.state === "done") {
           authSession.end();
           sessionStorage.clear();
           window.location.href = "/";
@@ -118,7 +126,7 @@ function RestoreModal({ name, onClose }: { name: string; onClose: () => void }) 
     };
     const handle = window.setTimeout(() => void tick(), 1500);
     return () => { stop = true; window.clearTimeout(handle); };
-  }, [started]);
+  }, [started, t]);
 
   const run = async (e: FormEvent) => {
     e.preventDefault();
