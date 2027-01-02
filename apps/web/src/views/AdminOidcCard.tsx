@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Alert, Button, FormField, Icon, Input, Modal, Switch } from '@fieldstack/controls';
+import { Alert, Button, Card, FormField, Icon, InfoTip, Input } from '@fieldstack/controls';
 import {
   needsPrivateHttp,
   ssoOrigins,
@@ -12,8 +12,8 @@ import {
 import { copyText } from '../lib/copyText';
 import { sameOidcProvider, type AuthPolicy } from '../lib/securityDraft';
 
-// 보안 탭의 "싱글 사인온(OIDC)" 칸 — 켜기·끄기, 공급자 설정, 공급자에 등록할 돌아올 주소 (5부 F5 ③).
-// 저장·PIN·잠김 확인은 AdminSecurityPanel이 한다. 시크릿은 적은 값만 보내고, 저장된 값은 서버가 돌려주지 않는다.
+// 로그인과 보안의 "싱글 사인온(OIDC)" 카드 — 공급자 설정과, 공급자에 등록할 돌아올 주소 (5부 F5 ③).
+// 켜기·끄기는 로그인 방법 카드, 내부망 http 허용과 설정 삭제는 위험 구역 카드, 저장·PIN·잠김 확인은 AdminSecurityPanel이 한다. 시크릿은 적은 값만 보내고, 저장된 값은 서버가 돌려주지 않는다.
 
 /** GET /admin/security의 oidc */
 export interface OidcStatus {
@@ -30,28 +30,23 @@ export interface OidcStatus {
 }
 
 interface AdminOidcCardProps {
+  /** 켰거나 저장한 설정이 있어 칸을 보일지 */
+  open: boolean;
   draft: AuthPolicy;
   saved: AuthPolicy;
   status: OidcStatus;
   /** 새로 적은 시크릿 */
   secret: string;
-  /** 비밀번호 말고 쓸 수 있는 방법이 이미 있는지 (싱글 사인온을 연결했거나 패스키를 등록한 관리자) */
-  usable: boolean;
   issues: OidcFormIssue[];
-  onToggle: (next: boolean) => void;
   onChange: (patch: Partial<AuthPolicy>) => void;
   onSecret: (value: string) => void;
-  onClear: () => void;
 }
 
 export function AdminOidcCard(props: AdminOidcCardProps) {
-  const { draft, saved, status, secret, usable, issues, onChange, onSecret } = props;
+  const { open, draft, saved, status, secret, issues, onChange, onSecret } = props;
   const { t } = useTranslation();
   const [copied, setCopied] = useState<string | null>(null);
-  const [confirmHttp, setConfirmHttp] = useState(false);
 
-  const configured = saved.oidcIssuer !== '' || status.secret !== 'none';
-  const open = draft.oidcLogin || configured || draft.oidcIssuer !== '';
   const uris = ssoRedirectUris(
     ssoOrigins(draft.passkeyOrigins.map((o) => o.trim()), status.defaultOrigins),
     window.location.origin,
@@ -74,7 +69,11 @@ export function AdminOidcCard(props: AdminOidcCardProps) {
     key: 'oidcDisplayName' | 'oidcIssuer' | 'oidcDiscoveryUrl' | 'oidcClientId',
     placeholder: string,
   ) => (
-    <FormField label={t(`adminSecurity.oidc.${field}`)} htmlFor={`sec-oidc-${field}`}>
+    <FormField
+      label={t(`adminSecurity.oidc.${field}`)}
+      htmlFor={`sec-oidc-${field}`}
+      info={t(`adminSecurity.oidc.${field}Help`)}
+    >
       <Input
         id={`sec-oidc-${field}`}
         value={draft[key]}
@@ -85,143 +84,91 @@ export function AdminOidcCard(props: AdminOidcCardProps) {
         spellCheck={false}
         maxLength={1000}
         error={errorOf(field)}
-        helpText={t(`adminSecurity.oidc.${field}Help`)}
       />
     </FormField>
   );
 
   return (
-    <>
-      <p className="admin-panel-sub-title">{t('adminSecurity.oidc.title')}</p>
-      <div className="admin-reset-zone admin-security-card">
-        <div className="admin-security-row">
-          <div className="admin-reset-zone-info">
-            <p className="admin-reset-zone-title">{t('adminSecurity.oidc.login')}</p>
-            <p className="admin-reset-zone-desc">{t('adminSecurity.oidc.loginDesc')}</p>
+    <Card
+      icon="link"
+      title={t('adminSecurity.oidc.title')}
+      description={t('adminSecurity.oidc.desc')}
+    >
+      {!open ? (
+        <p className="admin-help-text">{t('adminSecurity.oidc.closed')}</p>
+      ) : (
+        <div className="admin-card-fields">
+          {text('displayName', 'oidcDisplayName', 'Google')}
+          {text('issuer', 'oidcIssuer', 'https://accounts.google.com')}
+          {text(
+            'discoveryUrl',
+            'oidcDiscoveryUrl',
+            'https://sso.example.com/.well-known/openid-configuration',
+          )}
+          {httpBlocked && (
+            <Alert variant="warning">{t('adminSecurity.oidc.privateHttpBlocked')}</Alert>
+          )}
+          {text('clientId', 'oidcClientId', '')}
+          <FormField label={t('adminSecurity.oidc.clientSecret')} htmlFor="sec-oidc-clientSecret">
+            <Input
+              id="sec-oidc-clientSecret"
+              type="password"
+              value={secret}
+              onChange={(e) => onSecret(e.target.value)}
+              placeholder={status.secret === 'ok' ? t('adminSecurity.oidc.secretSaved') : ''}
+              autoComplete="new-password"
+              maxLength={2000}
+              error={errorOf('clientSecret')}
+              helpText={t(
+                status.secret === 'ok'
+                  ? 'adminSecurity.oidc.secretKeep'
+                  : 'adminSecurity.oidc.secretHelp',
+              )}
+            />
+          </FormField>
+          {status.secret === 'unreadable' && (
+            <Alert variant="warning">{t('adminSecurity.oidc.secretUnreadable')}</Alert>
+          )}
+
+          <div>
+            <div className="switch-row-name">
+              <p className="switch-row-title">{t('adminSecurity.oidc.redirectTitle')}</p>
+              <InfoTip
+                about={t('adminSecurity.oidc.redirectTitle')}
+                text={t('adminSecurity.oidc.redirectInfo')}
+              />
+            </div>
+            <p className="admin-help-text">{t('adminSecurity.oidc.redirectDesc')}</p>
           </div>
-          <Switch
-            id="sec-oidc-login"
-            checked={draft.oidcLogin}
-            onChange={props.onToggle}
-            label={draft.oidcLogin ? t('adminSecurity.on') : t('adminSecurity.off')}
-          />
-        </div>
-        {open && (
-          <>
-            {text('displayName', 'oidcDisplayName', 'Google')}
-            {text('issuer', 'oidcIssuer', 'https://accounts.google.com')}
-            {text(
-              'discoveryUrl',
-              'oidcDiscoveryUrl',
-              'https://sso.example.com/.well-known/openid-configuration',
-            )}
-            <div className="admin-security-row">
-              <div className="admin-reset-zone-info">
-                <p className="admin-reset-zone-title">{t('adminSecurity.oidc.privateHttp')}</p>
-                <p className="admin-reset-zone-desc">{t('adminSecurity.oidc.privateHttpDesc')}</p>
-              </div>
-              <Switch
-                id="sec-oidc-private-http"
-                checked={draft.oidcAllowPrivateHttp}
-                onChange={(next) =>
-                  next ? setConfirmHttp(true) : onChange({ oidcAllowPrivateHttp: false })
-                }
-                label={
-                  draft.oidcAllowPrivateHttp ? t('adminSecurity.on') : t('adminSecurity.off')
-                }
-              />
-            </div>
-            {httpBlocked && (
-              <Alert variant="warning">{t('adminSecurity.oidc.privateHttpBlocked')}</Alert>
-            )}
-            {text('clientId', 'oidcClientId', '')}
-            <FormField label={t('adminSecurity.oidc.clientSecret')} htmlFor="sec-oidc-clientSecret">
-              <Input
-                id="sec-oidc-clientSecret"
-                type="password"
-                value={secret}
-                onChange={(e) => onSecret(e.target.value)}
-                placeholder={status.secret === 'ok' ? t('adminSecurity.oidc.secretSaved') : ''}
-                autoComplete="new-password"
-                maxLength={2000}
-                error={errorOf('clientSecret')}
-                helpText={t(
-                  status.secret === 'ok'
-                    ? 'adminSecurity.oidc.secretKeep'
-                    : 'adminSecurity.oidc.secretHelp',
+          {uris.map((uri) => (
+            <div key={uri} className="admin-security-row">
+              <code className="admin-oidc-uri">{uri}</code>
+              <Button
+                size="sm"
+                type="button"
+                aria-label={t('adminSecurity.oidc.copyUri', { uri })}
+                onClick={() => void copyText(uri).then(() => setCopied(uri))}
+              >
+                {copied === uri ? (
+                  <>
+                    <Icon name="check" /> {t('admin.copied')}
+                  </>
+                ) : (
+                  t('admin.copy')
                 )}
-              />
-            </FormField>
-            {status.secret === 'unreadable' && (
-              <Alert variant="warning">{t('adminSecurity.oidc.secretUnreadable')}</Alert>
-            )}
-
-            <div className="admin-reset-zone-info">
-              <p className="admin-reset-zone-title">{t('adminSecurity.oidc.redirectTitle')}</p>
-              <p className="admin-reset-zone-desc">{t('adminSecurity.oidc.redirectDesc')}</p>
+              </Button>
             </div>
-            {uris.map((uri) => (
-              <div key={uri} className="admin-security-row">
-                <code className="admin-oidc-uri">{uri}</code>
-                <Button
-                  size="sm"
-                  type="button"
-                  aria-label={t('adminSecurity.oidc.copyUri', { uri })}
-                  onClick={() => void copyText(uri).then(() => setCopied(uri))}
-                >
-                  {copied === uri ? <><Icon name="check" /> {t('admin.copied')}</> : t('admin.copy')}
-                </Button>
-              </div>
-            ))}
+          ))}
 
-            {saved.oidcLogin && !savedBlocked && (
-              <p className="admin-help-text">
-                {status.proven
-                  ? t('adminSecurity.oidc.proven', { count: status.linkedUsers })
-                  : t('adminSecurity.oidc.notProven')}
-              </p>
-            )}
-            {draft.passwordLogin && !usable && !savedBlocked && (
-              <p className="admin-help-text">{t('adminSecurity.oidc.needsAdmin')}</p>
-            )}
-            {configured && (
-              <div>
-                <Button size="sm" variant="danger" type="button" onClick={props.onClear}>
-                  {t('adminSecurity.oidc.clear')}
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-
-      <Modal
-        open={confirmHttp}
-        onClose={() => setConfirmHttp(false)}
-        title={t('adminSecurity.oidc.privateHttp')}
-        size="sm"
-        footer={
-          <>
-            <Button type="button" onClick={() => setConfirmHttp(false)}>
-              {t('adminSecurity.oidc.privateHttpCancel')}
-            </Button>
-            <Button
-              variant="danger"
-              type="button"
-              onClick={() => {
-                setConfirmHttp(false);
-                onChange({ oidcAllowPrivateHttp: true });
-              }}
-            >
-              {t('adminSecurity.oidc.privateHttpConfirm')}
-            </Button>
-          </>
-        }
-      >
-        <p className="admin-reset-zone-desc" role="alert">
-          {t('adminSecurity.oidc.privateHttpWarning')}
-        </p>
-      </Modal>
-    </>
+          {saved.oidcLogin && !savedBlocked && (
+            <p className="admin-help-text">
+              {status.proven
+                ? t('adminSecurity.oidc.proven', { count: status.linkedUsers })
+                : t('adminSecurity.oidc.notProven')}
+            </p>
+          )}
+        </div>
+      )}
+    </Card>
   );
 }

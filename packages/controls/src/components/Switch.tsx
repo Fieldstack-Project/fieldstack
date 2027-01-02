@@ -5,6 +5,7 @@ export interface SwitchProps {
   disabled?: boolean;
   id?: string;
   className?: string;
+  'aria-describedby'?: string;
 }
 
 export function Switch({
@@ -14,6 +15,7 @@ export function Switch({
   disabled = false,
   id,
   className = '',
+  'aria-describedby': describedBy,
 }: SwitchProps) {
   return (
     <label className={`fs-switch-wrap ${className}`} htmlFor={id}>
@@ -25,6 +27,7 @@ export function Switch({
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         aria-checked={checked}
+        aria-describedby={describedBy}
       />
       <span className="fs-switch-track" aria-hidden="true">
         <span className="fs-switch-thumb" />

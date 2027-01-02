@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Alert, Button, FormField, Input, Modal, Switch, Textarea } from "@fieldstack/controls";
+import { Alert, Button, Card, FormField, Input, Modal, Textarea } from "@fieldstack/controls";
 import { checkOidcForm, checkPasskeySite, resolvePasskeySite, type PasskeySiteIssue } from "@fieldstack/core/browser";
 
+import { SwitchRow } from "../components/SwitchRow";
 import { apiFetch } from "../lib/apiFetch";
 import { passkeyBlock, passkeyBlockText, passkeySiteText } from "../lib/passkeys";
 import {
@@ -15,9 +16,11 @@ import {
   type AuthPolicy,
 } from "../lib/securityDraft";
 import { AdminOidcCard, type OidcStatus } from "./AdminOidcCard";
+import { AdminPinCard } from "./AdminPinCard";
 import { TotpSetupModal } from "./TotpSetupView";
 
-// 관리 화면 "보안 설정" 위쪽 — 로그인 방법·회원가입·2단계 인증 요구 (5부 F5).
+// 관리자 → 로그인과 보안. 카드마다 한 가지: 로그인 방법 · 가입과 2단계 인증 · 패스키 주소 · 싱글 사인온 · 관리자 PIN · 위험 구역.
+// PIN 카드만 따로 저장하고 나머지는 아래 저장 단추 하나로 함께 저장한다.
 // 저장할 때 서버가 관리자 PIN을 묻고(5분 안에 맞혔으면 안 물음), 바뀐 내용은 감사 로그에 남는다.
 // 마지막 로그인 방법을 끄는 것은 화면도 막고 서버도 거절한다(LAST_LOGIN_METHOD).
 // 패스키는 등록한, 싱글 사인온은 연결한 활성 관리자가 있을 때만 "쓸 수 있는 방법"이다 — 서버의 methods 목록(usable)으로 센다.
@@ -68,6 +71,7 @@ export function AdminSecurityPanel() {
   // 주소 칸의 잘못된 값은 칸을 떠나거나 저장할 때 알린다 (적는 도중에는 조용히)
   const [showSiteIssues, setShowSiteIssues] = useState(false);
   const [confirmSite, setConfirmSite] = useState(false);
+  const [confirmHttp, setConfirmHttp] = useState(false);
   // 다시 읽을 때 "이전 저장값"과 비교하려고 (초안 맞추기)
   const overviewRef = useRef<SecurityOverview | null>(null);
   overviewRef.current = overview;
@@ -100,7 +104,14 @@ export function AdminSecurityPanel() {
     void load();
   }, [load]);
 
-  if (loadError) return <Alert variant="error">{loadError}</Alert>;
+  if (loadError) {
+    return (
+      <div className="admin-security">
+        <Alert variant="error">{loadError}</Alert>
+        <AdminPinCard />
+      </div>
+    );
+  }
   if (!overview || !draft) return <p className="admin-help-text">{t("adminSecurity.loading")}</p>;
 
   const adminHasPasskey = overview.methods.some((m) => m.id === "passkey" && m.usable);
@@ -160,6 +171,19 @@ export function AdminSecurityPanel() {
       return;
     }
     update(patch);
+  };
+
+  const clearOidc = () => {
+    setOidcSecret("");
+    onLoginMethod({
+      oidcLogin: false,
+      oidcTrustMfa: false,
+      oidcAllowPrivateHttp: false,
+      oidcDisplayName: "",
+      oidcIssuer: "",
+      oidcDiscoveryUrl: "",
+      oidcClientId: "",
+    });
   };
 
   const updateSite = (patch: Partial<Pick<AuthPolicy, "passkeyRpId" | "passkeyOrigins">>) => {
@@ -249,205 +273,233 @@ export function AdminSecurityPanel() {
     }
   };
 
+  const oidcOpen = draft.oidcLogin || overview.policy.oidcIssuer !== "" || overview.oidc.secret !== "none" || draft.oidcIssuer !== "";
+  const oidcConfigured = overview.policy.oidcIssuer !== "" || overview.oidc.secret !== "none";
+
   return (
     <div className="admin-security">
-      {/* 로그인 방법 */}
-      <p className="admin-panel-sub-title">{t("adminSecurity.methodsTitle")}</p>
-      <div className="admin-reset-zone admin-security-card">
-        <div className="admin-security-row">
-          <div className="admin-reset-zone-info">
-            <p className="admin-reset-zone-title">{t("adminSecurity.passwordLogin")}</p>
-            <p className="admin-reset-zone-desc">{t("adminSecurity.passwordLoginDesc")}</p>
-          </div>
-          <Switch
-            id="sec-password-login"
-            checked={draft.passwordLogin}
-            onChange={(next) => onLoginMethod({ passwordLogin: next })}
-            label={draft.passwordLogin ? t("adminSecurity.on") : t("adminSecurity.off")}
-          />
-        </div>
-        {!draft.passwordLogin && lockedOutUsers > 0 && (
-          <Alert variant="warning">
-            {t(draft.oidcLogin ? "adminSecurity.oidc.usersWithout" : "adminSecurity.usersWithoutPasskey", { count: lockedOutUsers })}
-          </Alert>
-        )}
-        <div className="admin-security-row">
-          <div className="admin-reset-zone-info">
-            <p className="admin-reset-zone-title">{t("adminSecurity.passkeyLogin")}</p>
-            <p className="admin-reset-zone-desc">{t("adminSecurity.passkeyLoginDesc")}</p>
-          </div>
-          <Switch
-            id="sec-passkey-login"
-            checked={draft.passkeyLogin}
-            onChange={(next) => onLoginMethod({ passkeyLogin: next })}
-            label={draft.passkeyLogin ? t("adminSecurity.on") : t("adminSecurity.off")}
-          />
-        </div>
-        {passkeyProblem && (
-          <Alert variant="warning">{passkeyBlockText(t, passkeyProblem, savedSite)}</Alert>
-        )}
-        <p className="admin-help-text">
-          {siteText
-            ? t("adminSecurity.passkeyAddressPinned", { address: siteText })
-            : t("adminSecurity.passkeyAddressOpen", { host: window.location.hostname })}
-        </p>
-        {draft.passwordLogin && !adminHasPasskey && !oidcMethodUsable && (
-          <p className="admin-help-text">{t("adminSecurity.passkeyNeedsAdmin")}</p>
-        )}
-        <FormField label={t("adminSecurity.passkeySite.rpId")} htmlFor="sec-passkey-rp-id">
-          <Input
-            id="sec-passkey-rp-id"
-            value={draft.passkeyRpId}
-            onChange={(e) => updateSite({ passkeyRpId: e.target.value })}
-            onBlur={() => setShowSiteIssues(true)}
-            placeholder="fieldstack.example.com"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            maxLength={300}
-            error={siteErrors("rpId")[0]}
-            helpText={t("adminSecurity.passkeySite.rpIdHelp")}
-          />
-        </FormField>
-        <FormField label={t("adminSecurity.passkeySite.origins")} htmlFor="sec-passkey-origins">
-          <Textarea
-            id="sec-passkey-origins"
-            rows={3}
-            value={draft.passkeyOrigins.join("\n")}
-            onChange={(e) => updateSite({ passkeyOrigins: e.target.value ? e.target.value.split("\n") : [] })}
-            onBlur={() => setShowSiteIssues(true)}
-            placeholder="https://fieldstack.example.com"
-            autoCapitalize="none"
-            spellCheck={false}
-            error={originErrors.length > 0 ? originErrors.join("\n") : undefined}
-            helpText={t("adminSecurity.passkeySite.originsHelp")}
-          />
-        </FormField>
-        {rpIdChanged && (
-          <Alert variant="warning">
-            {t("adminSecurity.passkeySite.rpIdWarning")}
-            {lostPasskeys > 0 && ` ${t("adminSecurity.passkeySite.lost", { count: lostPasskeys })}`}
-          </Alert>
-        )}
-        {!rpIdChanged && lostPasskeys > 0 && (
-          <Alert variant="warning">{t("adminSecurity.passkeySite.lost", { count: lostPasskeys })}</Alert>
-        )}
-        {blocksThisAddress && (
-          <Alert variant="warning">{t("adminSecurity.passkeySite.thisAddress", { address: window.location.origin })}</Alert>
-        )}
-      </div>
-
-      {/* 싱글 사인온 */}
-      <AdminOidcCard
-        draft={draft}
-        saved={overview.policy}
-        status={overview.oidc}
-        secret={oidcSecret}
-        usable={oidcMethodUsable || adminHasPasskey}
-        issues={showOidcIssues && !oidcCheck.ok ? oidcCheck.issues : []}
-        onToggle={(next) => {
-          setShowOidcIssues(false);
-          onLoginMethod({ oidcLogin: next });
-        }}
-        onChange={update}
-        onSecret={(value) => {
-          setOidcSecret(value);
-          update({});
-        }}
-        onClear={() => {
-          setOidcSecret("");
-          onLoginMethod({
-            oidcLogin: false,
-            oidcTrustMfa: false,
-            oidcAllowPrivateHttp: false,
-            oidcDisplayName: "",
-            oidcIssuer: "",
-            oidcDiscoveryUrl: "",
-            oidcClientId: "",
-          });
-        }}
-      />
-
-      {/* 회원가입 */}
-      <p className="admin-panel-sub-title">{t("adminSecurity.registrationTitle")}</p>
-      <div className="admin-reset-zone admin-security-card">
-        <div className="admin-security-row">
-          <div className="admin-reset-zone-info">
-            <p className="admin-reset-zone-title">{t("adminSecurity.registration")}</p>
-            <p className="admin-reset-zone-desc">{t("adminSecurity.registrationDesc")}</p>
-          </div>
-          <Switch
-            id="sec-registration"
-            checked={draft.registration}
-            onChange={(next) => update({ registration: next })}
-            label={draft.registration ? t("adminSecurity.on") : t("adminSecurity.off")}
-          />
-        </div>
-        {draft.registration && !draft.passwordLogin && !draft.oidcLogin && (
-          <Alert variant="warning">{t("adminSecurity.registrationNeedsPassword")}</Alert>
-        )}
-        {!overview.emailVerificationAvailable && <p className="admin-help-text">{t("adminSecurity.noSmtp")}</p>}
-      </div>
-
-      {/* 2단계 인증 요구 */}
-      <p className="admin-panel-sub-title">{t("adminSecurity.mfaTitle")}</p>
-      <div className="admin-reset-zone admin-security-card">
-        <div className="admin-security-row">
-          <div className="admin-reset-zone-info">
-            <p className="admin-reset-zone-title">{t("adminSecurity.requireMfa")}</p>
-            <p className="admin-reset-zone-desc">{t("adminSecurity.requireMfaDesc")}</p>
-          </div>
-          <Switch
-            id="sec-require-mfa"
-            checked={draft.requireMfa}
-            onChange={(next) => update({ requireMfa: next })}
-            disabled={mfaBlocked}
-            label={draft.requireMfa ? t("adminSecurity.on") : t("adminSecurity.off")}
-          />
-        </div>
-        {(draft.oidcLogin || draft.oidcTrustMfa) && (
-          <div className="admin-security-row">
-            <div className="admin-reset-zone-info">
-              <p className="admin-reset-zone-title">{t("adminSecurity.oidc.trustMfa")}</p>
-              <p className="admin-reset-zone-desc">{t("adminSecurity.oidc.trustMfaDesc")}</p>
+      <div className="admin-columns">
+        <div className="admin-column">
+          <Card icon="log-in" title={t("adminSecurity.methodsTitle")} description={t("adminSecurity.methodsDesc")}>
+            <div className="admin-card-rows">
+              <SwitchRow
+                id="sec-password-login"
+                label={t("adminSecurity.passwordLogin")}
+                hint={t("adminSecurity.passwordLoginDesc")}
+                info={t("adminSecurity.passwordLoginInfo")}
+                checked={draft.passwordLogin}
+                onChange={(next) => onLoginMethod({ passwordLogin: next })}
+              />
+              {!draft.passwordLogin && lockedOutUsers > 0 && (
+                <Alert variant="warning">
+                  {t(draft.oidcLogin ? "adminSecurity.oidc.usersWithout" : "adminSecurity.usersWithoutPasskey", { count: lockedOutUsers })}
+                </Alert>
+              )}
+              <SwitchRow
+                id="sec-passkey-login"
+                label={t("adminSecurity.passkeyLogin")}
+                hint={t("adminSecurity.passkeyLoginDesc")}
+                info={t("adminSecurity.passkeyLoginInfo")}
+                checked={draft.passkeyLogin}
+                onChange={(next) => onLoginMethod({ passkeyLogin: next })}
+              />
+              <SwitchRow
+                id="sec-oidc-login"
+                label={t("adminSecurity.oidc.login")}
+                hint={t("adminSecurity.oidc.loginDesc")}
+                info={t("adminSecurity.oidc.loginInfo")}
+                checked={draft.oidcLogin}
+                onChange={(next) => {
+                  setShowOidcIssues(false);
+                  onLoginMethod({ oidcLogin: next });
+                }}
+              />
             </div>
-            <Switch
-              id="sec-oidc-trust-mfa"
-              checked={draft.oidcTrustMfa}
-              onChange={(next) => update({ oidcTrustMfa: next })}
-              label={draft.oidcTrustMfa ? t("adminSecurity.on") : t("adminSecurity.off")}
-            />
-          </div>
-        )}
-        {selfHasFactor ? (
-          <p className="admin-help-text">
-            {overview.selfTotpEnabled
-              ? t("adminSecurity.selfTotpDone")
-              : overview.selfPasskey && draft.passkeyLogin
-              ? t("adminSecurity.selfPasskeyDone")
-              : t("adminSecurity.oidc.selfDone")}
-          </p>
-        ) : (
-          <div className="admin-security-row">
-            <p className="admin-help-text">{t("adminSecurity.selfTotpNeeded")}</p>
-            <Button size="sm" type="button" onClick={() => setTotpOpen(true)}>
-              {t("adminSecurity.selfTotpSetup")}
-            </Button>
-          </div>
-        )}
+          </Card>
+
+          <Card icon="shield-check" title={t("adminSecurity.accessTitle")} description={t("adminSecurity.accessDesc")}>
+            <div className="admin-card-rows">
+              <SwitchRow
+                id="sec-registration"
+                label={t("adminSecurity.registration")}
+                hint={t("adminSecurity.registrationDesc")}
+                info={[t("adminSecurity.registrationInfo"), ...(overview.emailVerificationAvailable ? [] : [t("adminSecurity.noSmtp")])].join(" ")}
+                checked={draft.registration}
+                onChange={(next) => update({ registration: next })}
+              />
+              {draft.registration && !draft.passwordLogin && !draft.oidcLogin && (
+                <Alert variant="warning">{t("adminSecurity.registrationNeedsPassword")}</Alert>
+              )}
+              <SwitchRow
+                id="sec-require-mfa"
+                label={t("adminSecurity.requireMfa")}
+                hint={t("adminSecurity.requireMfaDesc")}
+                info={t("adminSecurity.requireMfaInfo")}
+                checked={draft.requireMfa}
+                disabled={mfaBlocked}
+                onChange={(next) => update({ requireMfa: next })}
+              />
+              {selfHasFactor ? (
+                <p className="admin-help-text">
+                  {overview.selfTotpEnabled
+                    ? t("adminSecurity.selfTotpDone")
+                    : overview.selfPasskey && draft.passkeyLogin
+                    ? t("adminSecurity.selfPasskeyDone")
+                    : t("adminSecurity.oidc.selfDone")}
+                </p>
+              ) : (
+                <div className="admin-security-row">
+                  <p className="admin-help-text">{t("adminSecurity.selfTotpNeeded")}</p>
+                  <Button size="sm" type="button" onClick={() => setTotpOpen(true)}>
+                    {t("adminSecurity.selfTotpSetup")}
+                  </Button>
+                </div>
+              )}
+              {(draft.oidcLogin || draft.oidcTrustMfa) && (
+                <SwitchRow
+                  id="sec-oidc-trust-mfa"
+                  label={t("adminSecurity.oidc.trustMfa")}
+                  hint={t("adminSecurity.oidc.trustMfaDesc")}
+                  info={t("adminSecurity.oidc.trustMfaInfo")}
+                  checked={draft.oidcTrustMfa}
+                  onChange={(next) => update({ oidcTrustMfa: next })}
+                />
+              )}
+            </div>
+          </Card>
+
+          <Card icon="fingerprint" title={t("adminSecurity.passkeyTitle")} description={t("adminSecurity.passkeyDesc")}>
+            <div className="admin-card-fields">
+              {passkeyProblem ? (
+                <Alert variant="warning">{passkeyBlockText(t, passkeyProblem, savedSite)}</Alert>
+              ) : (
+                <p className="admin-help-text">
+                  {siteText
+                    ? t("adminSecurity.passkeyAddressPinned", { address: siteText })
+                    : t("adminSecurity.passkeyAddressOpen", { host: window.location.hostname })}
+                </p>
+              )}
+              <FormField label={t("adminSecurity.passkeySite.rpId")} htmlFor="sec-passkey-rp-id" info={t("adminSecurity.passkeySite.rpIdInfo")}>
+                <Input
+                  id="sec-passkey-rp-id"
+                  value={draft.passkeyRpId}
+                  onChange={(e) => updateSite({ passkeyRpId: e.target.value })}
+                  onBlur={() => setShowSiteIssues(true)}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  maxLength={300}
+                  error={siteErrors("rpId")[0]}
+                  helpText={t("adminSecurity.passkeySite.rpIdHelp")}
+                />
+              </FormField>
+              <FormField label={t("adminSecurity.passkeySite.origins")} htmlFor="sec-passkey-origins" info={t("adminSecurity.passkeySite.originsInfo")}>
+                <Textarea
+                  id="sec-passkey-origins"
+                  rows={3}
+                  value={draft.passkeyOrigins.join("\n")}
+                  onChange={(e) => updateSite({ passkeyOrigins: e.target.value ? e.target.value.split("\n") : [] })}
+                  onBlur={() => setShowSiteIssues(true)}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  error={originErrors.length > 0 ? originErrors.join("\n") : undefined}
+                  helpText={t("adminSecurity.passkeySite.originsHelp")}
+                />
+              </FormField>
+              {rpIdChanged && (
+                <Alert variant="warning">
+                  {t("adminSecurity.passkeySite.rpIdWarning")}
+                  {lostPasskeys > 0 && ` ${t("adminSecurity.passkeySite.lost", { count: lostPasskeys })}`}
+                </Alert>
+              )}
+              {!rpIdChanged && lostPasskeys > 0 && (
+                <Alert variant="warning">{t("adminSecurity.passkeySite.lost", { count: lostPasskeys })}</Alert>
+              )}
+              {blocksThisAddress && (
+                <Alert variant="warning">{t("adminSecurity.passkeySite.thisAddress", { address: window.location.origin })}</Alert>
+              )}
+            </div>
+          </Card>
+        </div>
+
+        <div className="admin-column">
+          <AdminOidcCard
+            open={oidcOpen}
+            draft={draft}
+            saved={overview.policy}
+            status={overview.oidc}
+            secret={oidcSecret}
+            issues={showOidcIssues && !oidcCheck.ok ? oidcCheck.issues : []}
+            onChange={update}
+            onSecret={(value) => {
+              setOidcSecret(value);
+              update({});
+            }}
+          />
+          <AdminPinCard />
+          <Card icon="triangle-alert" className="admin-danger-card" title={t("adminSecurity.danger.title")} description={t("adminSecurity.danger.desc")}>
+            <div className="admin-card-rows">
+              <SwitchRow
+                id="sec-oidc-private-http"
+                label={t("adminSecurity.oidc.privateHttp")}
+                hint={t("adminSecurity.oidc.privateHttpDesc")}
+                info={t("adminSecurity.oidc.privateHttpInfo")}
+                checked={draft.oidcAllowPrivateHttp}
+                onChange={(next) => (next ? setConfirmHttp(true) : update({ oidcAllowPrivateHttp: false }))}
+              />
+              {oidcConfigured && (
+                <div className="switch-row">
+                  <div className="switch-row-text">
+                    <p className="switch-row-title">{t("adminSecurity.oidc.clear")}</p>
+                    <p>{t("adminSecurity.oidc.clearDesc")}</p>
+                  </div>
+                  <Button size="sm" variant="danger" type="button" onClick={clearOidc}>{t("admin.delete")}</Button>
+                </div>
+              )}
+            </div>
+          </Card>
+        </div>
       </div>
 
       <div className="admin-security-actions">
+        <p className="admin-help-text">{t("adminSecurity.pinNote")}</p>
         {saveError && <p className="admin-pin-error" role="alert">{saveError}</p>}
         {saved && !dirty && <p className="admin-security-saved" role="status">{t("adminSecurity.saved")}</p>}
-        <Button size="sm" type="button" disabled={!dirty || saving} onClick={() => { setDraft(overview.policy); setOidcSecret(""); setShowSiteIssues(false); setShowOidcIssues(false); }}>
-          {t("adminSecurity.revert")}
-        </Button>
-        <Button size="sm" variant="primary" type="button" disabled={!dirty || saving} loading={saving} onClick={requestSave}>
-          {t("adminSecurity.save")}
-        </Button>
+        <div className="admin-security-buttons">
+          <Button size="sm" type="button" disabled={!dirty || saving} onClick={() => { setDraft(overview.policy); setOidcSecret(""); setShowSiteIssues(false); setShowOidcIssues(false); }}>
+            {t("adminSecurity.revert")}
+          </Button>
+          <Button size="sm" variant="primary" type="button" disabled={!dirty || saving} loading={saving} onClick={requestSave}>
+            {t("adminSecurity.save")}
+          </Button>
+        </div>
       </div>
-      <p className="admin-help-text">{t("adminSecurity.pinNote")}</p>
+
+      <Modal
+        open={confirmHttp}
+        onClose={() => setConfirmHttp(false)}
+        title={t("adminSecurity.oidc.privateHttp")}
+        size="sm"
+        footer={
+          <>
+            <Button type="button" onClick={() => setConfirmHttp(false)}>
+              {t("adminSecurity.oidc.privateHttpCancel")}
+            </Button>
+            <Button
+              variant="danger"
+              type="button"
+              onClick={() => {
+                setConfirmHttp(false);
+                update({ oidcAllowPrivateHttp: true });
+              }}
+            >
+              {t("adminSecurity.oidc.privateHttpConfirm")}
+            </Button>
+          </>
+        }
+      >
+        <p className="admin-reset-zone-desc" role="alert">{t("adminSecurity.oidc.privateHttpWarning")}</p>
+      </Modal>
 
       <Modal
         open={lastMethodAlert}
@@ -460,7 +512,10 @@ export function AdminSecurityPanel() {
           </Button>
         }
       >
-        <p className="admin-reset-zone-desc" role="alert">{t("adminSecurity.lastLoginMethod")}</p>
+        <div className="admin-card-fields">
+          <p className="admin-reset-zone-desc" role="alert">{t("adminSecurity.lastLoginMethod")}</p>
+          <p className="admin-reset-zone-desc">{t("adminSecurity.passwordLoginInfo")}</p>
+        </div>
       </Modal>
 
       <Modal

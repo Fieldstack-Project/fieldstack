@@ -12,6 +12,8 @@ export interface PinInputProps {
   /** 창을 열면 바로 칠 수 있게. 확인하느라 잠깐 꺼졌다 켜질 때도 초점을 돌려준다 */
   autoFocus?: boolean;
   className?: string;
+  /** FormField 의 htmlFor 와 같은 값 — 주면 그 이름으로 읽힌다 */
+  id?: string;
 }
 
 export function PinInput({
@@ -22,6 +24,7 @@ export function PinInput({
   disabled = false,
   autoFocus = false,
   className = '',
+  id,
 }: PinInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -39,6 +42,7 @@ export function PinInput({
     <div className={`fs-pin-wrap ${className}`}>
       <input
         ref={inputRef}
+        id={id}
         type="password"
         inputMode="numeric"
         className={['fs-pin-input', error ? 'fs-pin-input-error' : ''].filter(Boolean).join(' ')}
@@ -48,7 +52,7 @@ export function PinInput({
         disabled={disabled}
         autoFocus={autoFocus}
         autoComplete="off"
-        aria-label={controlLabels().pinInput}
+        aria-label={id ? undefined : controlLabels().pinInput}
         aria-invalid={error ? true : undefined}
       />
       {error && (

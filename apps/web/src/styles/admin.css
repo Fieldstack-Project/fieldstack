@@ -1057,15 +1057,51 @@ details.admin-status-card > summary {
   color: var(--text-muted);
 }
 
-/* ── 보안 설정: 로그인 방법·회원가입·2단계 인증 요구 (5부 F5) ── */
-.admin-security {
+/* ── 카드 두 줄 (로그인과 보안 · 외부 API) ─────────────────────
+   넓은 화면은 한 줄에 카드 둘, 좁으면 한 줄로 쌓는다. 높이가 다른 카드 사이에 빈 자리가 생기지 않게 두 기둥으로 나눈다 */
+.admin-columns {
   display: grid;
-  gap: 10px;
-  margin-bottom: 20px;
+  gap: var(--space-5);
+  align-items: start;
 }
 
-.admin-security-card {
-  gap: 10px;
+.admin-column {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .admin-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.admin-card-rows,
+.admin-card-fields {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* 줄과 줄 사이 선 */
+.admin-card-rows > .switch-row + .switch-row {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.admin-danger-card {
+  border-color: var(--err-border);
+}
+
+.admin-danger-card .fs-card-icon,
+.admin-danger-card .fs-card-title {
+  color: var(--err);
+}
+
+/* ── 로그인과 보안 ─────────────────────────────────────────── */
+.admin-security {
+  display: grid;
+  gap: var(--space-5);
 }
 
 .admin-security-row {
@@ -1077,13 +1113,8 @@ details.admin-status-card > summary {
 }
 
 .admin-security #sec-passkey-origins-error {
-  /* 틀린 오리진마다 한 줄 */
+  /* 틀린 주소마다 한 줄 */
   white-space: pre-line;
-}
-
-/* 설명이 길어도 켜기·끄기는 오른쪽에 */
-.admin-security-row > .admin-reset-zone-info {
-  flex: 1 1 240px;
 }
 
 .admin-oidc-uri {
@@ -1092,12 +1123,28 @@ details.admin-status-card > summary {
   overflow-wrap: anywhere;
 }
 
+/* 화면이 길어 저장 단추는 늘 아래에 붙어 보인다 */
 .admin-security-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2) var(--space-4);
   flex-wrap: wrap;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.admin-security-actions > .admin-help-text {
+  flex: 1 1 240px;
+}
+
+.admin-security-buttons {
+  display: flex;
+  gap: var(--space-2);
 }
 
 .admin-security-saved {

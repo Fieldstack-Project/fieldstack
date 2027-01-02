@@ -1,0 +1,42 @@
+/* ── 켜고 끄는 항목 한 줄 (components/SwitchRow.tsx) ───────────── */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.switch-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.switch-row-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.switch-row-name label,
+.switch-row-title {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.switch-row-text p:not(.switch-row-title) {
+  margin: 2px 0 0;
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-body);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* 손가락으로 누르기 좋게 스위치 둘레까지 */
+@media (pointer: coarse) {
+  .switch-row .fs-switch-wrap {
+    min-height: 44px;
+  }
+}

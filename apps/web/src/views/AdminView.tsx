@@ -2,8 +2,7 @@ import { useState, useEffect, useCallback, useRef, type ChangeEvent, type FormEv
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { Badge, Button, Checkbox, FormField, Icon, Input, Modal, PageHeader, PinInput, Select } from "@fieldstack/controls";
-import { ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/core/browser";
+import { Badge, Button, Checkbox, FormField, Icon, Input, Modal, PageHeader, Select } from "@fieldstack/controls";
 
 import "../styles/admin.css";
 
@@ -110,13 +109,6 @@ export function AdminView({ section }: AdminViewProps) {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
 
-  // PIN 변경 폼
-  const [currentPin, setCurrentPin] = useState("");
-  const [newPin, setNewPin] = useState("");
-  const [confirmPin, setConfirmPin] = useState("");
-  const [pinError, setPinError] = useState("");
-  const [pinSuccess, setPinSuccess] = useState(false);
-
   // 터널
   const [tunnelRunning, setTunnelRunning] = useState(false);
   const [tunnelUrl, setTunnelUrl] = useState<string | null>(null);
@@ -133,7 +125,6 @@ export function AdminView({ section }: AdminViewProps) {
   const [resetPhase, setResetPhase] = useState<ResetPhase>("idle");
   const [resetPinError, setResetPinError] = useState("");
   const [isResetting, setIsResetting] = useState(false);
-  const [isPinChanging, setIsPinChanging] = useState(false);
 
   // 모듈 목록 조회
   const fetchModules = useCallback(async () => {
@@ -211,9 +202,8 @@ export function AdminView({ section }: AdminViewProps) {
     })();
   }, [section]);
 
-  // 다른 화면으로 옮기면 적던 PIN과 초기화 단계를 비운다
+  // 다른 화면으로 옮기면 초기화 단계를 비운다
   useEffect(() => {
-    if (section !== "security") resetPinForm();
     if (section !== "reset") resetResetFlow();
   }, [section]);
 
@@ -301,14 +291,6 @@ export function AdminView({ section }: AdminViewProps) {
     } finally {
       setReloading(false);
     }
-  };
-
-  const resetPinForm = () => {
-    setCurrentPin("");
-    setNewPin("");
-    setConfirmPin("");
-    setPinError("");
-    setPinSuccess(false);
   };
 
   const resetResetFlow = () => {
@@ -565,35 +547,6 @@ export function AdminView({ section }: AdminViewProps) {
       setResetPinError(t("admin.err.server"));
     } finally {
       setIsResetting(false);
-    }
-  };
-
-  const handlePinChange = async (e: FormEvent) => {
-    e.preventDefault();
-    if (isPinChanging) return;
-    const newPinProblem = checkNewAdminPin(newPin);
-    if (newPinProblem === "format") { setPinError(t("adminPin.format", { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength })); return; }
-    if (newPinProblem === "easy") { setPinError(t("adminPin.easy")); return; }
-    if (newPin !== confirmPin) { setPinError(t("admin.pin.mismatch")); setConfirmPin(""); return; }
-    setIsPinChanging(true);
-    setPinError("");
-    try {
-      const res = await apiFetch("/admin/change-pin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPin, newPin }),
-      });
-      const json = await res.json() as { success: boolean; error?: string };
-      if (!res.ok || !json.success) {
-        setPinError(typeof json.error === "string" ? json.error : t("admin.pin.changeFailed"));
-        setCurrentPin("");
-        return;
-      }
-      setPinSuccess(true);
-    } catch {
-      setPinError(t("admin.err.server"));
-    } finally {
-      setIsPinChanging(false);
     }
   };
 
@@ -1114,47 +1067,11 @@ export function AdminView({ section }: AdminViewProps) {
         </>
       )}
 
-      {/* 보안 설정 */}
+      {/* 로그인과 보안 */}
       {section === "security" && (
         <>
           <PageHeader title={t("admin.sections.security")} />
           <AdminSecurityPanel />
-          <p className="admin-panel-sub-title">{t("admin.pin.title")}</p>
-
-          {pinSuccess ? (
-            <div className="admin-pin-success">
-              <Icon name="circle-check" size="xl" className="admin-pin-success-icon" />
-              <p className="admin-pin-success-title">{t("admin.pin.changed")}</p>
-              <p className="admin-pin-success-desc">
-                {t("admin.pin.changedDesc")}
-              </p>
-              <Button size="sm" type="button" onClick={resetPinForm}>{t("admin.pin.again")}</Button>
-            </div>
-          ) : (
-            <form className="admin-pin-form" onSubmit={handlePinChange} noValidate>
-              <FormField label={t("admin.pin.current")} htmlFor="pin-current">
-                <PinInput length={ADMIN_PIN_POLICY.legacyMaxLength} value={currentPin}
-                  onChange={(val: string) => { setCurrentPin(val); setPinError(""); }} />
-              </FormField>
-              <FormField label={t("admin.pin.new")} htmlFor="pin-new">
-                <PinInput length={ADMIN_PIN_POLICY.maxLength} value={newPin}
-                  onChange={(val: string) => { setNewPin(val); setPinError(""); }} />
-              </FormField>
-              {newPin.length >= ADMIN_PIN_POLICY.minLength && isEasyAdminPin(newPin)
-                ? <p className="admin-pin-error" role="alert">{t("adminPin.easy")}</p>
-                : <p className="admin-pin-hint">{t("adminPin.hint", { min: ADMIN_PIN_POLICY.minLength, max: ADMIN_PIN_POLICY.maxLength })} {t("admin.pin.lockNote")}</p>}
-              <FormField label={t("admin.pin.confirm")} htmlFor="pin-confirm">
-                <PinInput length={ADMIN_PIN_POLICY.maxLength} value={confirmPin}
-                  onChange={(val: string) => { setConfirmPin(val); setPinError(""); }} />
-              </FormField>
-              {pinError && <p className="admin-pin-error" role="alert">{pinError}</p>}
-              <Button variant="primary" type="submit"
-                disabled={currentPin.length < ADMIN_PIN_POLICY.minLength || newPin.length < ADMIN_PIN_POLICY.minLength || confirmPin.length < ADMIN_PIN_POLICY.minLength || isPinChanging}
-                loading={isPinChanging}>
-                {t("admin.pin.submit")}
-              </Button>
-            </form>
-          )}
         </>
       )}
 
