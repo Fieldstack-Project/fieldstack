@@ -67,6 +67,7 @@
     "addTitle": "구독 추가",
     "editTitle": "구독 수정",
     "amount": "금액",
+    "priceLocked": "가격과 통화 변경은 히스토리에서 \"가격 변경\"으로 추가하세요.",
     "currency": "통화",
     "service": "서비스명",
     "day": "결제일",

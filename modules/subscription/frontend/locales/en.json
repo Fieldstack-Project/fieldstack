@@ -67,6 +67,7 @@
     "addTitle": "Add subscription",
     "editTitle": "Edit subscription",
     "amount": "Amount",
+    "priceLocked": "To change the price or currency, add a \"Price change\" in the history.",
     "currency": "Currency",
     "service": "Service",
     "day": "Billing day",

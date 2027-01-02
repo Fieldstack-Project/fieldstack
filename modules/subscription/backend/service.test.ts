@@ -130,7 +130,7 @@ describe('가격 이력과 지금 금액', () => {
 
 describe('수정', () => {
   const form = {
-    serviceName: '클라우드', currency: 'KRW', billingCycle: 'yearly', startedAt: '2026-03-10',
+    serviceName: '클라우드', billingCycle: 'yearly', startedAt: '2026-03-10',
     category: '업무', url: 'https://example.com/', billingTimezone: '',
   };
   /** 수정 창이 보내는 그대로: 본문 → 검증 → 저장 */
@@ -154,6 +154,14 @@ describe('수정', () => {
     expect([cum?.expectedCount, cum?.totalPaid]).toEqual([3, 357000]);
     expect(cum?.periods.map((p) => [p.effectiveDate, p.paymentCount])).toEqual([['2024-06-10', 3]]);
     expect((await svc.getStatusHistory(sub.id)).map((h) => h.changedAt)).toEqual(['2024-06-10']);
+  });
+
+  it('수정 창은 금액과 통화를 보내지 않는다 (가격 기록으로만 바뀐다)', async () => {
+    expect(Object.keys(editRequestBody(form, 10))).not.toEqual(expect.arrayContaining(['currency']));
+    expect(Object.keys(editRequestBody(form, 10))).not.toEqual(expect.arrayContaining(['currentAmount']));
+    const sub = await svc.create(USER, dto());
+    const saved = await save(sub.id, { serviceName: '새 이름' });
+    expect([saved?.serviceName, saved?.currentAmount, saved?.currency]).toEqual(['새 이름', 119000, 'KRW']);
   });
 
   it('예전에 틀린 달로 저장된 연 결제는 수정 창에서 저장할 때만 시작한 달로 맞춘다', async () => {

@@ -1014,7 +1014,7 @@ export function SubscriptionView() {
           </>
         }
       >
-        <SubscriptionForm form={form} onChange={setForm} error={formError} />
+        <SubscriptionForm form={form} onChange={setForm} error={formError} priceLocked />
       </Modal>
 
       {/* ── 히스토리 추가 모달 ───────────────────────── */}
@@ -1230,14 +1230,17 @@ export function SubscriptionView() {
 
 type FormState = ReturnType<typeof emptyForm>;
 
-function SubscriptionForm({
+export function SubscriptionForm({
   form,
   onChange,
   error,
+  priceLocked = false,
 }: {
   form: FormState;
   onChange: (f: FormState) => void;
   error: string | null;
+  /** 수정 창: 금액·통화는 보기만 (가격 이력으로 바꾼다) */
+  priceLocked?: boolean;
 }) {
   const set = (key: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement>) =>
     onChange({ ...form, [key]: e.target.value });
@@ -1253,11 +1256,12 @@ function SubscriptionForm({
         />
       </FormField>
       <div className="sub-form-row">
-        <FormField label={t("form.amount")} required>
+        <FormField label={t("form.amount")} required={!priceLocked} helpText={priceLocked ? t("form.priceLocked") : undefined}>
           <Input
             type="number"
             min={0}
             step={amountStep(form.currency)}
+            disabled={priceLocked}
             value={form.currentAmount}
             onChange={set("currentAmount")}
           />
@@ -1265,6 +1269,7 @@ function SubscriptionForm({
         <FormField label={t("form.currency")}>
           <Select
             options={CURRENCY_OPTIONS}
+            disabled={priceLocked}
             value={form.currency}
             onChange={(e) => onChange({ ...form, currency: e.target.value as Currency })}
           />
