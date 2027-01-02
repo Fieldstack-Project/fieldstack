@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./ledger.css";
 
@@ -32,6 +32,7 @@ import {
 
 import { categoriesFor, categoryAfterTypeChange, optionalFields } from "./entryRequest";
 import { t } from "./i18n";
+import { FETCH_SIZE, fetchAll } from "./monthEntries";
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
 
@@ -1817,7 +1818,6 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
 
   const [entries, setEntries] = useState<EntryRow[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
   const [summary, setSummary] = useState<LedgerSummary | null>(null);
   const [categories, setCategories] = useState<LedgerCategory[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<LedgerPaymentMethod[]>([]);
@@ -1852,48 +1852,50 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
 
   // ── 항목 목록 로드 ───────────────────────────────────────────
 
-  const loadEntries = useCallback(async () => {
-    setLoadingEntries(true);
+  // 달·필터를 빨리 바꾸면 앞 요청의 답이 늦게 올 수 있다 — 마지막 요청의 답만 쓴다
+  const entriesRequest = useRef(0);
+  const summaryRequest = useRef(0);
+
+  /** quiet: 저장·삭제 뒤 다시 받을 때 — 표를 그대로 두어 보던 쪽이 유지된다 */
+  const loadEntries = useCallback(async (quiet = false) => {
+    const request = ++entriesRequest.current;
+    if (!quiet) setLoadingEntries(true);
     setViewError(null);
     try {
-      const params = new URLSearchParams({
-        year: String(year),
-        month: String(month),
-        page: String(page),
-        limit: String(PAGE_SIZE),
-      });
+      const params = new URLSearchParams({ year: String(year), month: String(month), limit: String(FETCH_SIZE) });
       if (filterType !== "all") params.set("type", filterType);
       params.set("currency", displayCurrency);
-      const data = await apiFetch<{ items: LedgerEntry[]; total: number }>(
-        `/api/ledger/entries?${params}`,
+      const data = await fetchAll((page) =>
+        apiFetch<{ items: LedgerEntry[]; total: number }>(`/api/ledger/entries?${params}&page=${page}`),
       );
+      if (request !== entriesRequest.current) return;
       setEntries(data.items as EntryRow[]);
       setTotal(data.total);
+      // 열려 있는 상세도 새 값으로 (이 달 목록에 없으면 그대로 둔다)
+      setDetailEntry((open) => (open ? data.items.find((e) => e.id === open.id) ?? open : open));
     } catch (err) {
-      setViewError((err as Error).message);
+      if (request === entriesRequest.current) setViewError((err as Error).message);
     } finally {
-      setLoadingEntries(false);
+      if (request === entriesRequest.current) setLoadingEntries(false);
     }
-  }, [year, month, page, filterType, displayCurrency]);
+  }, [year, month, filterType, displayCurrency]);
 
   // ── 요약 로드 ────────────────────────────────────────────────
 
   const loadSummary = useCallback(async () => {
+    const request = ++summaryRequest.current;
     setLoadingSummary(true);
     try {
       const data = await apiFetch<{ summary: LedgerSummary }>(
         `/api/ledger/summary?year=${year}&month=${month}&currency=${displayCurrency}`,
       );
-      setSummary(data.summary);
+      if (request === summaryRequest.current) setSummary(data.summary);
     } catch {
-      setSummary(null);
+      if (request === summaryRequest.current) setSummary(null);
     } finally {
-      setLoadingSummary(false);
+      if (request === summaryRequest.current) setLoadingSummary(false);
     }
   }, [year, month, displayCurrency]);
-
-  // 월/필터 변경 시 페이지 초기화
-  useEffect(() => { setPage(1); }, [year, month, filterType]);
 
   useEffect(() => { void loadEntries(); void loadSummary(); }, [loadEntries, loadSummary]);
 
@@ -1906,7 +1908,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
       await apiFetch(`/api/ledger/entries/${entry.id}`, { method: "DELETE" });
       // 상세 패널이 열려 있던 항목이면 닫기
       if (detailEntry?.id === entry.id) setDetailEntry(null);
-      await loadEntries();
+      await loadEntries(true);
       await loadSummary();
     } catch (err) {
       setViewError((err as Error).message);
@@ -1964,7 +1966,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
   const closeModal = () => { setModalOpen(false); setEditingEntry(null); };
   const handleSaved = async () => {
     closeModal();
-    await loadEntries();
+    await loadEntries(true);
     await loadSummary();
   };
 
@@ -2192,7 +2194,10 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
           categories={categories}
           paymentMethods={paymentMethods}
           onClose={() => setManageOpen(false)}
-          onChanged={loadMeta}
+          onChanged={async () => {
+            // 이름을 바꾸거나 지우면 목록·통계에 보이는 이름도 달라진다
+            await Promise.all([loadMeta(), loadEntries(true), loadSummary()]);
+          }}
         />
       )}
 
@@ -2216,9 +2221,11 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
           onEdit={openEdit}
           onDelete={handleDelete}
           onEntryUpdated={(updated) => {
-            setDetailEntry(updated);
+            // 영수증만 바뀐 답에는 환산값이 없다 — 있던 것을 그대로 쓴다
+            const row = { ...updated, converted: detailEntry.converted };
+            setDetailEntry(row);
             setEntries((prev) =>
-              prev.map((e) => (e.id === updated.id ? (updated as EntryRow) : e)),
+              prev.map((e) => (e.id === updated.id ? (row as EntryRow) : e)),
             );
           }}
         />
