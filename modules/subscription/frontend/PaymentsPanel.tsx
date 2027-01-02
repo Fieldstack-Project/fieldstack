@@ -14,6 +14,7 @@ import {
 } from "../../../apps/web/src/lib/displayPrefs";
 
 import { t } from "./i18n";
+import { readCandidates, type CandidatesResponse, type LedgerCandidate } from "./ledgerCandidates";
 
 // ── 결제 (단계 14): 예정과 실제 지출을 나눈다 ──────────────────────────
 // 예정일이 되어도 가계부에 지출이 생기지 않는다. 사용자가 "결제됨"을 누르거나 가계부 CSV 가져오기에서
@@ -58,15 +59,6 @@ interface CalendarData {
   today: string;
   occurrences: PaymentOccurrence[];
   totals: { expected: MoneyTotal; paid: MoneyTotal; counts: Record<OccurrenceStatus, number> };
-}
-
-interface LedgerCandidate {
-  entryId: string;
-  date: string;
-  amount: number;
-  currency: string;
-  description: string;
-  sourceKey: string | null;
 }
 
 interface ConfirmResult {
@@ -315,12 +307,13 @@ export function ConfirmPaymentModal({
     if (!occurrence || mode !== "link") return;
     let cancelled = false;
     const q = new URLSearchParams({ dueDate: occurrence.dueDate, amount, currency, date: paidDate });
-    apiCall<LedgerCandidate[]>(`/api/subscription/services/${occurrence.subscriptionId}/payments/candidates?${q.toString()}`)
-      .then((list) => {
+    apiCall<CandidatesResponse>(`/api/subscription/services/${occurrence.subscriptionId}/payments/candidates?${q.toString()}`)
+      .then((res) => {
         if (cancelled) return;
-        setCandidates(list ?? []);
-        const free = (list ?? []).filter((c) => !c.sourceKey);
-        setEntryId((prev) => prev ?? (free.length === 1 ? free[0]!.entryId : null));
+        const { list, only } = readCandidates(res);
+        setCandidates(list);
+        // 금액·날짜를 바꿔 후보가 달라졌으면 보이지 않는 거래가 골라진 채 남지 않게
+        setEntryId((prev) => (prev && list.some((c) => c.entryId === prev) ? prev : only));
       })
       .catch(() => { if (!cancelled) setCandidates([]); });
     return () => { cancelled = true; };

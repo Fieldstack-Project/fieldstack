@@ -251,6 +251,17 @@ async function scenario(h: Harness) {
   expect(commit.json.data).toMatchObject({ inserted: 3, linked: 1, skippedDuplicates: 1, subscriptionMatched: 1, errors: 0 });
   expect(await expenseOf(h, D)).toBe(13900 + 13900 + 4500 + 4500);
 
+  // 결제 확인 창의 "기존 거래에 연결" 후보 (화면은 frontend/ledgerCandidates.ts 가 이 모양으로 읽는다)
+  const cand = await h.call<{ available: boolean; candidates: { entryId: string; sourceKey: string | null }[] }>(
+    'GET', `/api/subscription/services/${subId}/payments/candidates?dueDate=${Dprev}&amount=13900&currency=KRW&date=${D}`,
+  );
+  const friend = (await entriesOf(h)).find((e) => e.description === '친구 송금')!;
+  expect(cand.json.data!.available).toBe(true);
+  expect(Object.fromEntries(cand.json.data!.candidates.map((c) => [c.entryId, c.sourceKey]))).toEqual({
+    [friend.id]: null,
+    [netflixEntryId]: `subscription:${subId}:${D}`,
+  });
+
   // ── 4. 같은 CSV 다시 → 모두 "이미 가져옴", 하나도 안 늘어남 ──
   const preview2 = await h.csv('preview', csv);
   expect(preview2.json.data!.rows!.map((r) => r.status)).toEqual(['imported', 'imported', 'imported', 'imported']);
