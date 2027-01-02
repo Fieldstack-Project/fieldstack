@@ -40,6 +40,10 @@ export const createSubscriptionSchema = z.object({
 export const updateSubscriptionSchema = createSubscriptionSchema
   .partial()
   .extend({
+    // null 이면 비운다
+    category: z.string().max(50).nullable().optional(),
+    description: z.string().max(500).nullable().optional(),
+    url: z.string().url().or(z.literal('')).nullable().optional(),
     isActive: z.boolean().optional(),
     cancelledAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   });

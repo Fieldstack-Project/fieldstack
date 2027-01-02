@@ -45,7 +45,12 @@ export interface CreateSubscriptionDto {
   tags?: string[];
 }
 
-export interface UpdateSubscriptionDto extends Partial<CreateSubscriptionDto> {
+/** 빠진 칸은 그대로 두고, null(또는 빈 글)이면 비운다 */
+export interface UpdateSubscriptionDto
+  extends Partial<Omit<CreateSubscriptionDto, 'category' | 'description' | 'url'>> {
+  category?: string | null;
+  description?: string | null;
+  url?: string | null;
   isActive?: boolean;
   cancelledAt?: string | null;
 }

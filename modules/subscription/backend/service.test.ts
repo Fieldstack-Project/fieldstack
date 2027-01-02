@@ -8,6 +8,8 @@ import { FileMigrationRunner, SqliteProvider } from '@fieldstack/core';
 
 import { occurrences } from './schedule.js';
 import { SubscriptionService } from './service.js';
+import { updateSubscriptionSchema } from './validation.js';
+import { editRequestBody } from '../frontend/editRequest.js';
 import type { CreateSubscriptionDto } from '../types/index.js';
 
 // 구독 서비스 규칙 (SQLite). "오늘"은 서울 시각 2026-12-15 낮으로 고정한다.
@@ -123,5 +125,34 @@ describe('가격 이력과 지금 금액', () => {
     expect(await current(sub.id)).toBe(17000);
     await svc.deleteHistoryEvent(USER, sub.id, last.id);
     expect(await current(sub.id)).toBe(10000);
+  });
+});
+
+describe('수정', () => {
+  const form = {
+    serviceName: '클라우드', currency: 'KRW', billingCycle: 'yearly', startedAt: '2026-03-10',
+    category: '업무', url: 'https://example.com/', billingTimezone: '',
+  };
+  /** 수정 창이 보내는 그대로: 본문 → 검증 → 저장 */
+  const save = (id: string, over: Partial<typeof form>) =>
+    svc.update(USER, id, updateSubscriptionSchema.parse(JSON.parse(JSON.stringify(editRequestBody({ ...form, ...over }, 10)))));
+
+  it('카테고리와 주소를 비우면 지워지고, 보내지 않은 칸은 그대로다', async () => {
+    const sub = await svc.create(USER, dto({ category: '업무', url: 'https://example.com/', description: '설명' }));
+    const kept = await svc.update(USER, sub.id, { serviceName: '새 이름' });
+    expect([kept?.category, kept?.url, kept?.description]).toEqual(['업무', 'https://example.com/', '설명']);
+    const cleared = await save(sub.id, { category: '', url: '' });
+    expect([cleared?.category, cleared?.url, cleared?.description]).toEqual([null, null, '설명']);
+  });
+
+  it('시작일을 고치면 저장되고 다음 결제일·누적도 새 시작일로 센다', async () => {
+    const sub = await svc.create(USER, dto());
+    const edited = await save(sub.id, { startedAt: '2024-06-10' });
+    expect([edited?.startedAt, edited?.nextPaymentDate]).toEqual(['2024-06-10', '2027-06-10']);
+
+    const cum = await svc.getCumulative(USER, sub.id);
+    expect([cum?.expectedCount, cum?.totalPaid]).toEqual([3, 357000]);
+    expect(cum?.periods.map((p) => [p.effectiveDate, p.paymentCount])).toEqual([['2024-06-10', 3]]);
+    expect((await svc.getStatusHistory(sub.id)).map((h) => h.changedAt)).toEqual(['2024-06-10']);
   });
 });

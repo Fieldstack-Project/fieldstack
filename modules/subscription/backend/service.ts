@@ -147,16 +147,18 @@ export class SubscriptionService {
 
     const billingDay = dto.billingDay ?? existing.billingDay;
     const billingCycle = dto.billingCycle ?? existing.billingCycle;
+    const startedAt = dto.startedAt ?? existing.startedAt;
     const billingTimezone = dto.billingTimezone !== undefined ? dto.billingTimezone : existing.billingTimezone;
     const today = todayIn(await this.zoneFor(userId, billingTimezone));
     // 다음 결제일 재계산 조건 (수정 창은 안 바꾼 값도 함께 보내므로 값이 정말 바뀌었는지 본다):
-    //  1) billingDay / billingCycle 변경
+    //  1) billingDay / billingCycle / startedAt 변경
     //  2) 구독 재개 (isActive false → true): 오늘 기준으로 다음 결제일 재산정
     const isResuming = dto.isActive === true && !existing.isActive;
-    const scheduleChanged = billingDay !== existing.billingDay || billingCycle !== existing.billingCycle;
+    const scheduleChanged =
+      billingDay !== existing.billingDay || billingCycle !== existing.billingCycle || startedAt !== existing.startedAt;
     const nextPaymentDate =
       scheduleChanged || isResuming
-        ? calcNextPaymentDate({ billingDay, billingCycle, startedAt: existing.startedAt }, today)
+        ? calcNextPaymentDate({ billingDay, billingCycle, startedAt }, today)
         : existing.nextPaymentDate;
 
     // cancelled_at: undefined → 기존 값 유지 / null → 명시적 null 설정 / 날짜 → 업데이트
@@ -174,11 +176,12 @@ export class SubscriptionService {
          next_payment_date = $8,
          is_active         = COALESCE($9, is_active),
          cancelled_at      = $10,
-         category          = COALESCE($11, category),
-         description       = COALESCE($12, description),
-         url               = COALESCE($13, url),
+         category          = $11,
+         description       = $12,
+         url               = $13,
          tags              = COALESCE($14, tags),
          billing_timezone  = $15,
+         started_at        = $16,
          updated_at        = NOW()
        WHERE id = $1 AND user_id = $2
        RETURNING *`,
@@ -193,14 +196,17 @@ export class SubscriptionService {
         nextPaymentDate,
         dto.isActive ?? null,
         cancelledAt,
-        dto.category ?? null,
-        dto.description ?? null,
-        dto.url ?? null,
+        // undefined → 그대로 / null·빈 글 → 비움
+        dto.category !== undefined ? dto.category || null : existing.category,
+        dto.description !== undefined ? dto.description || null : existing.description,
+        dto.url !== undefined ? dto.url || null : existing.url,
         tags ?? null,
         // undefined → 그대로 / null → 사용자 시간대로 되돌림
         billingTimezone,
+        startedAt,
       ],
     );
+    if (startedAt !== existing.startedAt) await this.moveStartRecords(id, existing.startedAt, startedAt);
 
     const updated = rows.length ? this.mapRow(rows[0]) : null;
 
@@ -213,6 +219,18 @@ export class SubscriptionService {
     }
 
     return updated;
+  }
+
+  /** 시작일을 고치면 등록할 때 시작일로 적어 둔 첫 가격·첫 상태 기록도 함께 옮긴다 (누적 비용이 첫 가격부터 세므로) */
+  private async moveStartRecords(id: string, from: string, to: string): Promise<void> {
+    const [firstPrice] = (await this.getHistory(id)).filter((h) => h.eventType === 'price_change');
+    if (firstPrice?.effectiveDate === from) {
+      await this.db.query('UPDATE subscription_price_history SET effective_date = $1 WHERE id = $2', [to, firstPrice.id]);
+    }
+    const [firstStatus] = await this.getStatusHistory(id);
+    if (firstStatus?.status === 'active' && firstStatus.changedAt === from) {
+      await this.db.query('UPDATE subscription_status_history SET changed_at = $1 WHERE id = $2', [to, firstStatus.id]);
+    }
   }
 
   async delete(userId: string, id: string): Promise<boolean> {

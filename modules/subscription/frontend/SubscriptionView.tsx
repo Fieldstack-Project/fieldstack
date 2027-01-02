@@ -28,6 +28,7 @@ import {
   useDisplayPrefs,
 } from "../../../apps/web/src/lib/displayPrefs";
 
+import { editRequestBody } from "./editRequest";
 import { t } from "./i18n";
 import { ConfirmPaymentModal, PaymentCalendar, PendingPayments, type PaymentOccurrence } from "./PaymentsPanel";
 import koLocale from "./locales/ko.json";
@@ -318,7 +319,8 @@ export function SubscriptionView() {
     try {
       const [histData, cumData, notesData] = await Promise.all([
         apiCall<HistoryEvent[]>(`/api/subscription/services/${sub.id}/history`),
-        apiCall<CumulativeResult>(`/api/subscription/services/${sub.id}/cumulative`),
+        // 가격 기록이 하나도 없으면 누적은 없다(404) — 이력·메모는 그대로 보인다
+        apiCall<CumulativeResult>(`/api/subscription/services/${sub.id}/cumulative`).catch(() => null),
         apiCall<SubscriptionNote[]>(`/api/subscription/services/${sub.id}/notes`),
       ]);
       setHistory(histData ?? []);
@@ -327,6 +329,11 @@ export function SubscriptionView() {
     } finally {
       setDetailLoading(false);
     }
+  }
+
+  /** 바꾼 뒤 열려 있는 상세를 서버 값으로 다시 (지금 금액·누적·이력) */
+  async function reloadDetail(sub: Subscription) {
+    await loadDetail((await apiCall<Subscription>(`/api/subscription/services/${sub.id}`)) ?? sub);
   }
 
   async function handleAddNote() {
@@ -347,7 +354,7 @@ export function SubscriptionView() {
   async function handleDeleteHistory(historyId: string) {
     if (!selected) return;
     await apiCall(`/api/subscription/services/${selected.id}/history/${historyId}`, { method: "DELETE" });
-    setHistory((prev) => prev.filter((h) => h.id !== historyId));
+    await Promise.all([loadAll(), reloadDetail(selected)]);
   }
 
   async function handleDeleteNote(noteId: string) {
@@ -492,20 +499,10 @@ export function SubscriptionView() {
     try {
       await apiCall(`/api/subscription/services/${selected.id}`, {
         method: "PUT",
-        body: JSON.stringify({
-          serviceName: form.serviceName.trim() || undefined,
-          currency: form.currency,
-          billingCycle: form.billingCycle,
-          billingDay: day,
-          category: form.category || undefined,
-          url: form.url || undefined,
-          billingTimezone: form.billingTimezone || null,
-        }),
+        body: JSON.stringify(editRequestBody(form, day)),
       });
       setEditOpen(false);
-      await loadAll();
-      const updated = await apiCall<Subscription>(`/api/subscription/services/${selected.id}`);
-      if (updated) setSelected(updated);
+      await Promise.all([loadAll(), reloadDetail(selected)]);
     } catch {
       setFormError(t("form.saveFailed"));
     } finally {
@@ -575,8 +572,7 @@ export function SubscriptionView() {
         }),
       });
       setHistoryOpen(false);
-      await loadAll();
-      await loadDetail(selected);
+      await Promise.all([loadAll(), reloadDetail(selected)]);
     } catch {
       setFormError(t("form.saveFailed"));
     } finally {
