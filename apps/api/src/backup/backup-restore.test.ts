@@ -816,6 +816,19 @@ describe('백업 실패와 보관 규칙 (SQLite)', () => {
     expect(readHistory(src.env.paths)[0]!.pruned.length).toBeGreaterThan(0);
   }, 60_000);
 
+  it('화면에서 한 복원이 실패해도 복원 직전 자동 백업의 파일 이름이 기록에 남는다', async () => {
+    const good = await manager.runBackup('manual');
+    manager.setMaintenanceRunner({ runMaintenance: () => Promise.reject(new Error('시험: 멈추지 못함')) });
+    const { plan, done } = await manager.startRestore(good.file!, 'auto');
+    expect(plan.needsPreBackup).toBe(true);
+    const entry = await done;
+    expect(entry).toMatchObject({ type: 'restore', status: 'failed', file: good.file });
+    const pre = (entry.detail as { preRestoreBackup: string | null }).preRestoreBackup;
+    expect(pre).not.toBe(good.file);
+    expect(listBackups(src.backupDir).find((b) => b.name === pre)?.sidecar?.trigger).toBe('pre-restore');
+    expect(readHistory(src.env.paths)[0]!.detail).toMatchObject({ preRestoreBackup: pre });
+  }, 60_000);
+
   it('jwt.key는 secret.key와 같은 규칙: 기본은 빼고 지문만, 켜면 넣고, 복원 때 되살린다', async () => {
     const jwtFile = src.env.paths.jwtKeyFile;
     const settings = loadSettings({ env: { FIELDSTACK_DATA_DIR: src.env.paths.root }, cwd: tmp, projectRoot: tmp, home: tmp });

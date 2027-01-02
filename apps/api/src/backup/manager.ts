@@ -269,8 +269,9 @@ export class BackupManager {
     this.job = { kind: 'restore', trigger: 'admin-restore', startedAt, step: 'pre-backup', file: name };
     const runner = this.runner;
     const done = (async (): Promise<HistoryEntry> => {
+      // 복원이 실패해도 기록에 남게 try 밖에 둔다 (되돌릴 때 쓸 백업이 무엇인지)
+      let preBackup: string | null = null;
       try {
-        let preBackup: string | null = null;
         if (plan.needsPreBackup) {
           const pre = await this.backupNow('pre-restore', startedAt, by);
           if (pre.status !== 'ok') {
@@ -304,7 +305,7 @@ export class BackupManager {
         log.success('backup', `복원 완료: ${name} (표 ${result.tables}개·행 ${result.rows}개, 첨부 새로 씀 ${result.files.written}개)`);
         return entry;
       } catch (err) {
-        return this.restoreFailed(name, err, startedAt, null, by);
+        return this.restoreFailed(name, err, startedAt, preBackup, by);
       } finally {
         this.job = null;
       }
