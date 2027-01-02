@@ -265,6 +265,24 @@ describe('parseSubscriptionFile — CSV 세부 동작', () => {
     ]);
   });
 
+  it('통화·결제 주기를 여러 표기로 읽고, 모르는 값은 원화·월 결제로 넣지 않고 오류로 알린다', async () => {
+    const result = await parseSubscriptionFile(
+      csv('서비스명,금액,통화,결제주기\nA,1,$,매년\nB,1,원,1년\nC,1,유로,매월\nD,1,,\nE,1,CAD,월간\nF,1,USD,주간\n'),
+      'csv',
+    );
+    expect(result.rows.map((r) => [r.serviceName, r.currency, r.billingCycle])).toEqual([
+      ['A', 'USD', 'yearly'], ['B', 'KRW', 'yearly'], ['C', 'EUR', 'monthly'], ['D', 'KRW', 'monthly'],
+    ]);
+    expect(result.errors.map((e) => e.row)).toEqual([6, 7]);
+    expect(result.errors[0]!.message).toContain('"CAD"');
+    expect(result.errors[1]!.message).toContain('"주간"');
+  });
+
+  it('통화 칸이 없으면 금액에 적힌 기호를 통화로 읽는다', async () => {
+    const result = await parseSubscriptionFile(csv('서비스명,금액\nA,"$10.99"\nB,"17,000원"\nC,9 EUR\nD,5\n'), 'csv');
+    expect(result.rows.map((r) => [r.currentAmount, r.currency])).toEqual([[10.99, 'USD'], [17000, 'KRW'], [9, 'EUR'], [5, 'KRW']]);
+  });
+
   it('헤더만 있거나 빈 파일이면 결과도 비어 있음', async () => {
     expect(await parseSubscriptionFile(csv('서비스명,금액,결제일\n'), 'csv')).toEqual({
       rows: [],

@@ -76,16 +76,29 @@ function findCol(headers: string[], field: keyof ImportRow): string | undefined 
 
 // ── 값 파싱 ────────────────────────────────────────────────────
 
-function normalizeCurrency(raw: string): Currency {
-  const v = raw.trim().toUpperCase();
-  const valid: Currency[] = ['KRW', 'USD', 'EUR', 'JPY', 'GBP'];
-  return valid.includes(v as Currency) ? (v as Currency) : 'KRW';
+const CURRENCY_ALIASES: Record<Currency, string[]> = {
+  KRW: ['krw', '₩', '원', '원화'],
+  USD: ['usd', '$', 'us$', '달러'],
+  EUR: ['eur', '€', '유로'],
+  JPY: ['jpy', '¥', '엔', '엔화'],
+  GBP: ['gbp', '£', '파운드'],
+};
+
+const CYCLE_ALIASES: Record<BillingCycle, string[]> = {
+  monthly: ['monthly', 'month', '월간', '월', '매월', '매달', '월결제', '1개월', '한달'],
+  yearly: ['yearly', 'year', 'annual', 'annually', '연간', '년간', '연', '년', '매년', '연결제', '년결제', '1년', '12개월'],
+};
+
+/** 아는 이름이면 그 값, 모르면 null — 조용히 원화·월 결제로 넣지 않고 그 행을 오류로 알린다 */
+function lookup<K extends string>(aliases: Record<K, string[]>, raw: string): K | null {
+  const v = raw.replace(/\s/g, '').toLowerCase();
+  return (Object.keys(aliases) as K[]).find((k) => aliases[k].includes(v)) ?? null;
 }
 
-function normalizeCycle(raw: string): BillingCycle {
-  const v = raw.trim().toLowerCase();
-  if (v === 'yearly' || v === '연간' || v === 'annual') return 'yearly';
-  return 'monthly';
+/** 금액 칸에 함께 적힌 통화: "$10.99" · "9,900원" · "10.99 USD" (없으면 null) */
+function currencyInAmount(raw: Cell | undefined): Currency | null {
+  const mark = String(raw ?? '').replace(/[\d.,\s+-]/g, '');
+  return mark ? lookup(CURRENCY_ALIASES, mark) : null;
 }
 
 function parseAmount(raw: Cell | undefined): number | null {
@@ -309,13 +322,19 @@ export async function parseSubscriptionFile(buf: Buffer, ext: string): Promise<I
       continue;
     }
 
-    const currency = colMap.currency
-      ? normalizeCurrency(String(raw[colMap.currency] ?? 'KRW'))
-      : 'KRW';
+    const currencyRaw = String(raw[colMap.currency ?? ''] ?? '').trim();
+    const currency = currencyRaw ? lookup(CURRENCY_ALIASES, currencyRaw) : (currencyInAmount(amountRaw) ?? 'KRW');
+    if (currency === null) {
+      result.errors.push({ row: rowNum, message: `통화를 알 수 없음: "${currencyRaw}" — KRW, USD, EUR, JPY, GBP 중 하나로 적어 주세요` });
+      continue;
+    }
 
-    const cycle = colMap.billingCycle
-      ? normalizeCycle(String(raw[colMap.billingCycle] ?? 'monthly'))
-      : 'monthly';
+    const cycleRaw = String(raw[colMap.billingCycle ?? ''] ?? '').trim();
+    const cycle = cycleRaw ? lookup(CYCLE_ALIASES, cycleRaw) : 'monthly';
+    if (cycle === null) {
+      result.errors.push({ row: rowNum, message: `결제 주기를 알 수 없음: "${cycleRaw}" — 월간(monthly)이나 연간(yearly)만 읽습니다` });
+      continue;
+    }
 
     const startedRaw = colMap.startedAt ? raw[colMap.startedAt] : undefined;
     const startedError = startDateError(startedRaw);
