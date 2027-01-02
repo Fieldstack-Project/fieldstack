@@ -29,6 +29,7 @@ import {
   useDisplayPrefs,
 } from "../../../apps/web/src/lib/displayPrefs";
 
+import { dDay, yearlyDate } from "./dateText";
 import { editRequestBody } from "./editRequest";
 import { t } from "./i18n";
 import { ConfirmPaymentModal, PaymentCalendar, PendingPayments, type PaymentOccurrence } from "./PaymentsPanel";
@@ -696,7 +697,7 @@ export function SubscriptionView() {
             <div className="sub-stat-card">
               <div className="stat-label">{t("nextPayment")}</div>
               <div className="stat-value">
-                {summary.nextPaymentDate ? `D-${daysUntil(summary.nextPaymentDate)}` : "—"}
+                {summary.nextPaymentDate ? dDay(daysUntil(summary.nextPaymentDate)) : "—"}
               </div>
               <div className="stat-sub">
                 {summary.nextPaymentServices.slice(0, 2).join(", ") || "—"}
@@ -751,7 +752,7 @@ export function SubscriptionView() {
                   <div className="sub-card-meta">
                     {sub.category && <span>{sub.category}</span>}
                     <span className={days <= 3 ? "next-date" : ""}>
-                      {t("nextPaymentOn", { date: formatDate(sub.nextPaymentDate) })} {sub.isActive ? `(D-${days})` : ""}
+                      {t("nextPaymentOn", { date: formatDate(sub.nextPaymentDate) })} {sub.isActive ? `(${dDay(days)})` : ""}
                     </span>
                   </div>
                 </div>
@@ -792,7 +793,11 @@ export function SubscriptionView() {
                   </div>
                   <div className="sub-detail-item">
                     <div className="di-label">{t("form.cycle")}</div>
-                    <div className="di-value">{CYCLE_LABELS[selected.billingCycle]} · {t("detail.everyDay", { day: selected.billingDay })}</div>
+                    <div className="di-value">
+                      {CYCLE_LABELS[selected.billingCycle]} · {selected.billingCycle === "yearly"
+                        ? t("detail.everyYear", { date: formatDate(yearlyDate(selected.nextPaymentDate, selected.billingDay), { year: undefined, month: "long", day: "numeric" }) })
+                        : t("detail.everyDay", { day: selected.billingDay })}
+                    </div>
                   </div>
                   <div className="sub-detail-item">
                     <div className="di-label">{t("nextPayment")}</div>

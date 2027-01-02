@@ -116,6 +116,7 @@
     "basic": "Details",
     "currentAmount": "Current amount",
     "everyDay": "day {{day}}",
+    "everyYear": "every {{date}}",
     "description": "Description",
     "cumulative": "Totals",
     "totalCumulative": "Total to date",

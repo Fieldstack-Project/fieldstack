@@ -116,6 +116,7 @@
     "basic": "기본 정보",
     "currentAmount": "현재 금액",
     "everyDay": "매 {{day}}일",
+    "everyYear": "매년 {{date}}",
     "description": "비고",
     "cumulative": "누적 통계",
     "totalCumulative": "전체 누적",
