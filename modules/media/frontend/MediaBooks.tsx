@@ -182,14 +182,19 @@ export function MediaBooks() {
   const [error, setError] = useState<string | null>(null);
   const [edit, setEdit] = useState<MediaBook | "new" | null>(null);
 
+  // 늦게 온 앞 검색의 답은 버린다
+  const turn = useRef(0);
+
   const load = useCallback(async () => {
+    const mine = ++turn.current;
     try {
       const [list, all] = await Promise.all([mediaApi.listBooks(sort, query || undefined), mediaApi.listWorks()]);
+      if (mine !== turn.current) return;
       setBooks(list);
       setWorks(all.map((w) => ({ id: w.id, title: mainTitle(w) })));
       setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      if (mine === turn.current) setError((e as Error).message);
     }
   }, [query, sort]);
 

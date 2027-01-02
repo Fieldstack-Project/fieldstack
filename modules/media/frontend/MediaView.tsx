@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./media.css";
 
@@ -47,7 +47,8 @@ export function MediaView({ subRoute }: { subRoute: string }) {
   // 언어를 바꾸면 모듈 화면 전체를 다시 그린다 (아래 화면들은 ./i18n의 t를 씀)
   useTranslation("media");
   const workId = UUID.test(subRoute) ? subRoute : null;
-  if (workId) return <MediaDetail workId={workId} onBack={() => (window.location.hash = "#media")} />;
+  // key: 다른 작품으로 옮기면(시리즈 카드의 링크) 열어 둔 창·쓰던 후기·"없는 작품" 표시가 따라가지 않게 새로 연다
+  if (workId) return <MediaDetail key={workId} workId={workId} onBack={() => (window.location.hash = "#media")} />;
   if (subRoute === "import") return <MediaImport onBack={() => (window.location.hash = "#media")} />;
   if (subRoute === "books") return <MediaBooks />;
   if (subRoute === "info") return <MediaInfoBulk onBack={() => (window.location.hash = "#media")} />;
@@ -72,17 +73,22 @@ function MediaList() {
   const [sort, setSort] = useState<WorkSort>(() => loadSort(WORK_SORT_KEY, WORK_SORTS));
   const [view, setView] = useState<MediaViewMode>(loadViewMode);
 
+  // 검색·거르기를 빠르게 바꾸면 앞 요청의 답이 나중에 올 수 있다 — 마지막 것만 보여 준다
+  const turn = useRef(0);
+
   const load = useCallback(async () => {
+    const mine = ++turn.current;
     try {
       const [list, cats] = await Promise.all([
         mediaApi.listWorks({ q: query || undefined, status: status === "all" ? undefined : status, kind: kind === "all" ? undefined : kind, sort }),
         mediaApi.listCategories(),
       ]);
+      if (mine !== turn.current) return;
       setWorks(list);
       setCategories(cats);
       setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      if (mine === turn.current) setError((e as Error).message);
     }
   }, [query, status, kind, sort]);
 

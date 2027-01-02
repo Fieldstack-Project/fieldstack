@@ -41,10 +41,16 @@ export function FormModal({
   children: ReactNode;
 }) {
   const [saving, setSaving] = useState(false);
+  /** 지우기가 실패한 까닭 (저장이 실패한 까닭은 부르는 쪽이 error 로 준다) */
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => setFailed(null), [open]);
   const run = async (fn: () => Promise<void>) => {
     setSaving(true);
+    setFailed(null);
     try {
       await fn();
+    } catch (e) {
+      setFailed((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -72,7 +78,7 @@ export function FormModal({
       }
     >
       <div className="media-form">
-        {error && <Alert variant="error">{error}</Alert>}
+        {(failed ?? error) && <Alert variant="error">{failed ?? error}</Alert>}
         {children}
       </div>
     </Modal>

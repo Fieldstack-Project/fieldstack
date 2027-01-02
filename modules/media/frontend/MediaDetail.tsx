@@ -608,20 +608,24 @@ function ReviewEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const save = async () => {
-    if (!body.trim() && !memo.trim()) {
-      setError(t("detail.reviewEmpty"));
-      return;
-    }
+  const run = async (fn: () => Promise<void>) => {
     setSaving(true);
     setError(null);
     try {
-      await onSave({ entryId: entryId || null, body, memo });
+      await fn();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setSaving(false);
     }
+  };
+
+  const save = async () => {
+    if (!body.trim() && !memo.trim()) {
+      setError(t("detail.reviewEmpty"));
+      return;
+    }
+    await run(() => onSave({ entryId: entryId || null, body, memo }));
   };
 
   return (
@@ -637,7 +641,7 @@ function ReviewEditor({
       <Textarea aria-label={t("form.memo")} placeholder={t("detail.memoPlaceholder")} rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} />
       <div className="media-editor-actions">
         {onDelete && (
-          <Button variant="danger" size="sm" disabled={saving} onClick={() => void onDelete()}>
+          <Button variant="danger" size="sm" disabled={saving} onClick={() => void run(onDelete)}>
             {t("delete")}
           </Button>
         )}
