@@ -69,6 +69,30 @@ function priceNow(history: HistoryEvent[], today: string): HistoryEvent | null {
   return prices.filter((p) => p.effectiveDate <= today).pop() ?? prices[0] ?? null;
 }
 
+interface StatusRecord {
+  /** 이력(price_history)에 적은 것이면 그 기록 */
+  event: HistoryEvent | null;
+  date: string;
+  status: SubscriptionStatus;
+}
+
+/**
+ * 해지/재개 기록 (날짜 차례, 같은 날이면 적은 차례). 두 곳에 남는다: 이력(price_history 의 cancelled/resumed — 화면이 직접 추가,
+ * 예전 기록은 여기만)과 상태 이력(subscription_status_history — PUT 으로 isActive 를 바꾸면 서버가 남김).
+ * 켜고 끄기 단추는 둘 다 남기지만 같은 상태가 이어지는 것이라 계산에는 영향이 없다.
+ */
+function statusRecords(history: HistoryEvent[], statuses: StatusHistoryEntry[]): StatusRecord[] {
+  const all = [
+    ...statuses.map((s) => ({ event: null, date: s.changedAt, status: s.status, at: s.createdAt })),
+    ...history
+      .filter((h) => h.eventType === 'cancelled' || h.eventType === 'resumed')
+      .map((h) => ({ event: h, date: h.effectiveDate, status: h.eventType === 'cancelled' ? ('cancelled' as const) : ('active' as const), at: h.createdAt })),
+  ];
+  return all
+    .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : new Date(a.at).getTime() - new Date(b.at).getTime()))
+    .map(({ event, date, status }) => ({ event, date, status }));
+}
+
 // ── SubscriptionService ───────────────────────────────────────────
 
 /** 환율 환산 (Core services.exchangeRates — 덕 타이핑) */
@@ -287,12 +311,35 @@ export class SubscriptionService {
 
     // 지난 가격을 뒤늦게 적었거나(더 나중 가격이 이미 있음) 앞날의 가격이면(applyArrived 가 그날 반영) 지금 금액은 그대로 둔다
     const added = this.mapHistoryRow(rows[0]);
+    const today = todayIn(await this.billingZone(sub));
     if (isAmountEvent) {
-      const now = priceNow(await this.getHistory(subscriptionId), todayIn(await this.billingZone(sub)));
+      const now = priceNow(await this.getHistory(subscriptionId), today);
       if (now?.effectiveDate === added.effectiveDate) await this.setCurrentPrice(subscriptionId, added);
     }
+    // 해지·재개도 같은 규칙: 지금 상태를 정하는 마지막 기록일 때만 구독을 끄거나 켠다
+    const last = await this.statusNow(subscriptionId, today);
+    if (last?.event?.id === added.id) await this.setActive(sub, last, today);
 
     return added;
+  }
+
+  /** 오늘까지의 해지/재개 기록 중 마지막 것 */
+  private async statusNow(subscriptionId: string, today: string): Promise<StatusRecord | null> {
+    const all = statusRecords(await this.getHistory(subscriptionId), await this.getStatusHistory(subscriptionId));
+    return all.filter((s) => s.date <= today).pop() ?? null;
+  }
+
+  /** 기록에 맞춰 구독을 끄거나 켠다 (이미 그 상태면 그대로). 바꿨는지 돌려준다 */
+  private async setActive(sub: Subscription, to: StatusRecord, today: string): Promise<boolean> {
+    const active = to.status === 'active';
+    if (active === sub.isActive) return false;
+    await this.db.query(
+      `UPDATE subscription_services
+       SET is_active = $1, cancelled_at = $2, next_payment_date = $3, updated_at = NOW()
+       WHERE id = $4`,
+      [active, active ? null : to.date, active ? calcNextPaymentDate(sub, today) : sub.nextPaymentDate, sub.id],
+    );
+    return true;
   }
 
   private async setCurrentPrice(subscriptionId: string, price: HistoryEvent): Promise<void> {
@@ -320,6 +367,7 @@ export class SubscriptionService {
 
     const today = todayIn(await this.billingZone(sub));
     const before = priceNow(await this.getHistory(subscriptionId), today);
+    const statusBefore = await this.statusNow(subscriptionId, today);
     const rows = await this.db.query<{ id: string }>(
       `DELETE FROM subscription_price_history
        WHERE id = $1 AND subscription_id = $2
@@ -330,6 +378,11 @@ export class SubscriptionService {
     if (rows.length > 0 && before?.id === historyId) {
       const left = priceNow(await this.getHistory(subscriptionId), today);
       if (left) await this.setCurrentPrice(subscriptionId, left);
+    }
+    // 지금 상태를 정한 해지·재개 기록을 지웠으면 바로 앞 상태로 되돌린다 (단추로 끈 구독은 상태 이력이 따로 남아 그대로)
+    if (rows.length > 0 && statusBefore?.event?.id === historyId) {
+      const left = await this.statusNow(subscriptionId, today);
+      if (left) await this.setActive(sub, left, today);
     }
     return rows.length > 0;
   }
@@ -369,21 +422,6 @@ export class SubscriptionService {
 
   async scheduleInput(sub: Subscription, history?: HistoryEvent[]): Promise<ScheduleInput> {
     const all = history ?? (await this.getHistory(sub.id));
-    // 해지/재개는 두 곳에 남는다: 이력(price_history 의 cancelled/resumed — 화면이 직접 추가, 예전 기록은 여기만)과
-    // 상태 이력(subscription_status_history — PUT 으로 isActive 를 바꾸면 서버가 남김). 둘을 합치고 겹치는 것은 하나로.
-    // (단계 14 전에는 이력만 읽어서, 화면 밖에서 PUT 만 한 해지는 누적 비용에서 빠지지 않았음)
-    const seen = new Set<string>();
-    const statuses: ScheduleInput['statuses'] = [];
-    const push = (date: string, status: 'active' | 'cancelled') => {
-      const key = `${date}|${status}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      statuses.push({ date, status });
-    };
-    for (const h of all) {
-      if (h.eventType === 'cancelled' || h.eventType === 'resumed') push(h.effectiveDate, h.eventType === 'cancelled' ? 'cancelled' : 'active');
-    }
-    for (const st of await this.getStatusHistory(sub.id)) push(st.changedAt, st.status);
     return {
       billingDay: sub.billingDay,
       billingCycle: sub.billingCycle,
@@ -396,7 +434,7 @@ export class SubscriptionService {
       prices: all
         .filter((h) => (h.eventType === 'price_change' || h.eventType === 'plan_change') && h.amount !== null)
         .map((h) => ({ effectiveDate: h.effectiveDate, amount: h.amount ?? 0, currency: h.currency ?? sub.currency })),
-      statuses,
+      statuses: statusRecords(all, await this.getStatusHistory(sub.id)),
     };
   }
 
@@ -570,7 +608,10 @@ export class SubscriptionService {
       const userToday = todayIn(tzCache.get(sub.userId), from);
       const daysLeft = diffDays(userToday, sub.nextPaymentDate);
       if (daysLeft < 0 || daysLeft > days) continue;
-      const due = priceOn(sub.nextPaymentDate, await this.scheduleInput(sub));
+      const input = await this.scheduleInput(sub);
+      // 그 전에 해지하기로 적어 둔 구독은 결제가 없다
+      if (!activeWindows(input).some((w) => sub.nextPaymentDate >= w.from && (w.to === null || sub.nextPaymentDate < w.to))) continue;
+      const due = priceOn(sub.nextPaymentDate, input);
       out.push({ ...sub, daysLeft, userToday, dueAmount: due.amount, dueCurrency: due.currency });
     }
     return out;
@@ -603,7 +644,7 @@ export class SubscriptionService {
   }
 
   /**
-   * 미리 적어 둔 앞날의 가격이 그날(청구 시간대)이 되면 지금 금액으로 옮긴다 (Scheduler용).
+   * 미리 적어 둔 앞날의 가격·해지·재개가 그날(청구 시간대)이 되면 구독에 반영한다 (Scheduler용).
    * 적용일보다 먼저 적은 기록만 본다 — 그날이나 뒤늦게 적은 것은 적을 때 이미 반영했다.
    */
   async applyArrived(now = new Date()): Promise<number> {
@@ -626,6 +667,8 @@ export class SubscriptionService {
         await this.setCurrentPrice(id, price);
         changed += 1;
       }
+      const last = await this.statusNow(id, today);
+      if (last?.event && recordedAhead(last.event) && (await this.setActive(sub, last, today))) changed += 1;
     }
     return changed;
   }

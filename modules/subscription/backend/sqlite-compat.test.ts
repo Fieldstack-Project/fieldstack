@@ -71,6 +71,17 @@ async function subscriptionScenario(db: DbProvider) {
   const cum = await svc.getCumulative(USER, sub.id, new Date('2026-12-24T03:00:00Z'));
   const cumulative = cum && { totalPaid: cum.totalPaid, expectedCount: cum.expectedCount, periods: cum.periods.map((p) => [p.amount, p.paymentCount]) };
   const dueToday = await svc.findDueToday();
+  // 미리 적어 둔 가격·해지가 그날 반영되는 것
+  const ahead = await svc.create(USER, { serviceName: '앞날', currentAmount: 5, currency: 'USD', billingCycle: 'monthly', billingDay: 5, startedAt: '2026-01-05' });
+  await svc.addHistoryEvent(USER, ahead.id, { eventType: 'price_change', effectiveDate: '2099-03-01', amount: 7.5, currency: 'EUR' });
+  await svc.addHistoryEvent(USER, ahead.id, { eventType: 'cancelled', effectiveDate: '2099-03-02' });
+  const arrived = [];
+  for (const at of ['2099-02-01', '2099-03-01', '2099-03-03']) {
+    const changed = await svc.applyArrived(new Date(`${at}T03:00:00Z`));
+    const s = await svc.findById(USER, ahead.id);
+    arrived.push([changed, s?.currentAmount, s?.currency, s?.isActive, s?.cancelledAt]);
+  }
+  await svc.delete(USER, ahead.id);
   await svc.advanceNextPaymentDate(sub.id);
   const advanced = await svc.findById(USER, sub.id);
   const deletedNote = await svc.deleteNote(sub.id, note.id);
@@ -90,6 +101,7 @@ async function subscriptionScenario(db: DbProvider) {
     cumulativeOk,
     cumulative,
     dueTodayIsArray: Array.isArray(dueToday),
+    arrived,
     advancedType: typeof advanced?.nextPaymentDate,
     deletedNote,
     otherCannotSee,
@@ -137,6 +149,7 @@ describe('SQLite에서 구독', () => {
     const sqlite = results['sqlite']!;
     expect(strip(sqlite)).toEqual(strip(results['postgres']));
     expect(sqlite.sub.isActive).toBe(true);
+    expect(sqlite.arrived).toEqual([[0, 5, 'USD', true, null], [1, 7.5, 'EUR', true, null], [1, 7.5, 'EUR', false, '2099-03-02']]);
     expect(sqlite.cancelled).toEqual({ isActive: false, cancelledAt: '2026-09-10' });
     expect(sqlite.resumed).toEqual({ isActive: true });
     // 1~5월 13,900 × 5 + 6~9월 17,000 × 4 (9월 10일 해지 → 10·11·12월 결제 없음)

@@ -105,6 +105,69 @@ describe('새 구독의 다음 결제일', () => {
   });
 });
 
+/** 히스토리에 적기. DB 의 만든 시각은 진짜 시계라, 시험의 "오늘"에 적은 것으로 맞춘다 */
+async function addToday(id: string, event: Parameters<SubscriptionService['addHistoryEvent']>[2]) {
+  const added = await svc.addHistoryEvent(USER, id, event);
+  await db.query('UPDATE subscription_price_history SET created_at = $1 WHERE id = $2', [new Date().toISOString(), added.id]);
+  return added;
+}
+
+describe('히스토리의 해지·재개와 구독 상태', () => {
+  const monthly = () => svc.create(USER, dto({ billingCycle: 'monthly' }));
+  const state = async (id: string) => {
+    const s = await svc.findById(USER, id);
+    return [s?.isActive, s?.cancelledAt];
+  };
+
+  it('해지를 적으면 구독이 꺼지고, 재개를 적으면 다시 켜진다', async () => {
+    const sub = await monthly();
+    await svc.addHistoryEvent(USER, sub.id, { eventType: 'cancelled', effectiveDate: '2026-11-20' });
+    expect(await state(sub.id)).toEqual([false, '2026-11-20']);
+    expect((await svc.getSummary(USER)).activeCount).toBe(0);
+
+    await svc.addHistoryEvent(USER, sub.id, { eventType: 'resumed', effectiveDate: '2026-12-12' });
+    expect(await state(sub.id)).toEqual([true, null]);
+    expect((await svc.findById(USER, sub.id))?.nextPaymentDate).toBe('2027-01-10');
+    // 꺼져 있던 12월 10일 결제는 세지 않는다 (3월~11월 9번)
+    expect((await svc.getCumulative(USER, sub.id))?.expectedCount).toBe(9);
+  });
+
+  it('지난 해지를 뒤늦게 적어도 그 뒤에 다시 켠 구독은 켜진 채다', async () => {
+    const sub = await monthly();
+    await svc.addHistoryEvent(USER, sub.id, { eventType: 'resumed', effectiveDate: '2026-10-01' });
+    await svc.addHistoryEvent(USER, sub.id, { eventType: 'cancelled', effectiveDate: '2026-08-01' });
+    expect(await state(sub.id)).toEqual([true, null]);
+  });
+
+  it('잘못 적은 해지를 지우면 다시 켜지고, 해지 단추로 끈 구독은 기록을 지워도 꺼진 채다', async () => {
+    const sub = await monthly();
+    const wrong = await svc.addHistoryEvent(USER, sub.id, { eventType: 'cancelled', effectiveDate: '2026-12-15' });
+    await svc.deleteHistoryEvent(USER, sub.id, wrong.id);
+    expect(await state(sub.id)).toEqual([true, null]);
+
+    // 단추: PUT 뒤에 같은 날 히스토리를 적는다
+    await svc.update(USER, sub.id, { isActive: false, cancelledAt: '2026-12-15' });
+    const byButton = await svc.addHistoryEvent(USER, sub.id, { eventType: 'cancelled', effectiveDate: '2026-12-15' });
+    expect(await state(sub.id)).toEqual([false, '2026-12-15']);
+    await svc.deleteHistoryEvent(USER, sub.id, byButton.id);
+    expect(await state(sub.id)).toEqual([false, '2026-12-15']);
+  });
+
+  it('앞날의 해지는 그날 꺼지고, 그 뒤 결제는 미리 알리지 않는다', async () => {
+    const sub = await monthly();
+    await addToday(sub.id, { eventType: 'cancelled', effectiveDate: '2027-01-09' });
+    expect(await state(sub.id)).toEqual([true, null]);
+    vi.setSystemTime(new Date('2027-01-08T03:00:00Z'));
+    expect([await svc.applyArrived(), (await svc.findUpcoming(3)).length]).toEqual([0, 0]);
+    vi.setSystemTime(new Date('2027-01-09T03:00:00Z'));
+    expect(await svc.applyArrived()).toBe(1);
+    expect(await state(sub.id)).toEqual([false, '2027-01-09']);
+    // 그 뒤 사용자가 다시 켜면 예약 작업이 또 끄지 않는다
+    await svc.update(USER, sub.id, { isActive: true, cancelledAt: null });
+    expect([await svc.applyArrived(), ...(await state(sub.id))]).toEqual([0, true, null]);
+  });
+});
+
 describe('가격 이력과 지금 금액', () => {
   const price = (effectiveDate: string, amount: number) => ({ eventType: 'price_change' as const, effectiveDate, amount, currency: 'KRW' as const });
   const current = async (id: string) => (await svc.findById(USER, id))?.currentAmount;
@@ -126,13 +189,6 @@ describe('가격 이력과 지금 금액', () => {
     await svc.deleteHistoryEvent(USER, sub.id, last.id);
     expect(await current(sub.id)).toBe(10000);
   });
-
-  // DB 의 만든 시각은 진짜 시계라, 시험의 "오늘"에 적은 것으로 맞춘다
-  const addToday = async (id: string, event: Parameters<SubscriptionService['addHistoryEvent']>[2]) => {
-    const added = await svc.addHistoryEvent(USER, id, event);
-    await db.query('UPDATE subscription_price_history SET created_at = $1 WHERE id = $2', [new Date().toISOString(), added.id]);
-    return added;
-  };
 
   it('앞날의 가격은 그날(서울 자정)부터 지금 금액이 된다', async () => {
     const sub = await svc.create(USER, dto({ currentAmount: 10000, billingCycle: 'monthly' }));
