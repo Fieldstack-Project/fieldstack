@@ -113,25 +113,22 @@
     }
   },
   "settings": {
-    "title": "Personal settings",
-    "subtitle": "Language, time zone, display currency, theme and notifications. Saved to this account, so every device shows the same.",
+    "title": "Settings",
+    "subtitle": "Changes are saved right away to this account, so they are the same on every device.",
     "tabs": {
       "general": "General",
+      "account": "Account and sign-in",
+      "modules": "Modules",
       "notifications": "Notifications",
-      "modules": "Modules"
+      "about": "About"
     },
     "preference": {
-      "label": "Display",
       "language": "Language",
       "theme": "Theme",
       "startupRoute": "Startup screen",
       "themeLight": "Light",
       "themeDark": "Dark",
       "themeSystem": "Follow system",
-      "contrast": "Contrast",
-      "contrastHint": "High contrast makes text and borders stronger.",
-      "contrastDefault": "Standard",
-      "contrastHigh": "High contrast",
       "startupHome": "Home",
       "startupMarketplace": "Marketplace",
       "timezone": "Time zone",
@@ -140,28 +137,43 @@
       "currency": "Display currency",
       "currencyHint": "Ledger amounts are stored without a currency and are shown in this one. Numbers are not converted. New subscriptions default to it too.",
       "preview": "Preview",
-      "startupLabel": "Start"
+      "display": "Display",
+      "displayDesc": "Brightness, colors and the first screen after signing in.",
+      "mode": "Mode",
+      "themeHint": "High contrast makes text and borders stronger.",
+      "themeHighContrast": "High contrast",
+      "region": "Language and region",
+      "regionDesc": "The language, and how dates, times and amounts are shown."
     },
     "modules": {
-      "label": "Module activation",
-      "enable": "Enable",
-      "disable": "Disable"
+      "label": "Modules",
+      "use": "Use {{name}}",
+      "none": "No modules installed."
     },
     "moduleOrder": {
-      "label": "Module order",
-      "hint": "The order in the sidebar and on Home. Drag, or use the up and down buttons, then press Save. Newly enabled modules go to the bottom.",
+      "hint": "The sidebar and home use this order. Drag, or use the up and down buttons. A module you turn off leaves the order, and goes to the bottom when you turn it back on.",
       "up": "Move {{name}} up",
       "down": "Move {{name}} down",
       "moved": "{{name}}: position {{position}} of {{total}}"
     },
-    "save": "Save",
-    "cancel": "Cancel",
-    "unsavedChanges": "You have unsaved changes. Close anyway?",
     "saveFailed": "Could not save: {{error}}",
     "account": {
       "label": "Account",
       "changePassword": "Change password",
-      "changePasswordHint": "Verify your current password, then set a new one. You can sign out your other devices at the same time."
+      "changePasswordHint": "Verify your current password, then set a new one. You can sign out your other devices at the same time.",
+      "desc": "You sign in with this email.",
+      "admin": "Administrator",
+      "user": "User",
+      "password": "Password"
+    },
+    "saved": "Saved",
+    "about": {
+      "desc": "A personal app you host yourself.",
+      "version": "Version",
+      "licenses": "Open source licenses",
+      "licensesDesc": "Fonts, icons and colors included in the app.",
+      "view": "View",
+      "viewNamed": "View the {{name}} license (new tab)"
     }
   },
   "forgotPassword": {
@@ -262,7 +274,6 @@
     "adminBadge": "Admin",
     "unreadBadge": "{{count}} new",
     "loadFailed": "Could not load notifications.",
-    "prefsTitle": "Per-event notifications",
     "prefsHint": "Turned-off events create no new notifications. Existing ones stay.",
     "prefsAdmin": "Admin notifications",
     "prefsUser": "Personal notifications",
@@ -755,8 +766,7 @@
       "passwordChangedRevoked_other": "Password changed. Signed out {{count}} other devices.",
       "otpDone": "Two-step verification complete.",
       "passwordRecovered": "Password recovered. Sign in with your new password.",
-      "totpEnrolled": "Two-step verification is set up.",
-      "settingsSaved": "Settings saved."
+      "totpEnrolled": "Two-step verification is set up."
     },
     "otp": {
       "tooMany": "Too many attempts. Please try again later.",

@@ -13,10 +13,11 @@ import {
   type PasskeyOverview,
 } from '../lib/passkeys';
 import { PasskeyForm } from './PasskeyForm';
+import { SettingsSection } from './SettingsSection';
 
 import '../styles/passkeys.css';
 
-// 개인 설정의 패스키 — 목록, 추가, 이름 바꾸기, 지우기 (5부 F5 ②).
+// 설정 → 계정과 로그인의 패스키 — 목록, 추가, 이름 바꾸기, 지우기 (5부 F5 ②).
 // 관리자가 패스키 로그인을 켜지 않았고 등록한 것도 없으면 아무것도 보이지 않는다.
 
 type Editing = { kind: 'add' } | { kind: 'rename' | 'delete'; id: string } | null;
@@ -27,7 +28,6 @@ export function PasskeySection() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [editing, setEditing] = useState<Editing>(null);
   const [notice, setNotice] = useState('');
-
 
   const load = useCallback(async () => {
     try {
@@ -60,11 +60,8 @@ export function PasskeySection() {
   };
 
   return (
-    <section className="settings-section" aria-labelledby="settings-passkeys">
-      <p className="settings-section-label" id="settings-passkeys">
-        {t('passkeys.title')}
-      </p>
-      <p className="passkey-note">{t('passkeys.desc')}</p>
+    <SettingsSection id="passkeys" title={t('passkeys.title')} description={t('passkeys.desc')}>
+      <div className="settings-card settings-card-padded">
       {!overview.enabled && <Alert variant="info">{t('passkeys.disabledNote')}</Alert>}
       {overview.enabled && block && (
         <Alert variant="warning">{passkeyBlockText(t, block, overview.site)}</Alert>
@@ -149,7 +146,8 @@ export function PasskeySection() {
           </div>
         )
       )}
-    </section>
+      </div>
+    </SettingsSection>
   );
 }
 

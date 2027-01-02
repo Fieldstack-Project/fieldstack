@@ -34,6 +34,8 @@ interface ModuleDefinition {
   load: () => Promise<unknown>;
   component: LazyExoticComponent<ModuleViewComponent>;
   subNav: ModuleSubRoute[];
+  /** 설정 → 앱 정보에 보일 것 (정보를 주는 곳의 약관이 정한 표시 등) */
+  about?: LazyExoticComponent<ComponentType>;
   /** 카드가 많은 화면만 넓게 (기본 normal) */
   width?: PageWidth;
   locale: {
@@ -92,6 +94,7 @@ export const MODULE_REGISTRY: Record<string, ModuleDefinition> = {
     component: MediaModuleView,
     subNav: [],
     width: "wide",
+    about: lazy(async () => ({ default: (await import("../../../modules/media/frontend/MediaAbout")).MediaAbout })),
     locale: {
       ko: mediaKoLocale,
       en: mediaEnLocale,

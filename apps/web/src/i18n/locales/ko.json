@@ -113,25 +113,22 @@
     }
   },
   "settings": {
-    "title": "개인 설정",
-    "subtitle": "언어·시간대·표시 통화·테마와 알림을 정합니다. 이 계정에 저장되어 다른 기기에서도 같습니다.",
+    "title": "설정",
+    "subtitle": "바꾸면 바로 저장됩니다. 이 계정에 저장되어 다른 기기에서도 같습니다.",
     "tabs": {
       "general": "일반",
+      "account": "계정과 로그인",
+      "modules": "모듈",
       "notifications": "알림",
-      "modules": "모듈"
+      "about": "앱 정보"
     },
     "preference": {
-      "label": "표시",
       "language": "언어",
       "theme": "테마",
       "startupRoute": "로그인 후 첫 화면",
       "themeLight": "라이트",
       "themeDark": "다크",
       "themeSystem": "시스템 따르기",
-      "contrast": "대비",
-      "contrastHint": "고대비는 글자와 테두리를 더 진하게 보여 줍니다.",
-      "contrastDefault": "기본",
-      "contrastHigh": "고대비",
       "startupHome": "홈 화면",
       "startupMarketplace": "마켓플레이스",
       "timezone": "시간대",
@@ -140,28 +137,43 @@
       "currency": "표시 통화",
       "currencyHint": "가계부 금액은 통화 없이 저장돼 이 통화로 보입니다. 숫자를 환산하지 않습니다. 새 구독의 기본 통화도 이 값입니다.",
       "preview": "미리보기",
-      "startupLabel": "시작"
+      "display": "화면",
+      "displayDesc": "밝기와 색, 로그인한 뒤 처음 열 화면을 정합니다.",
+      "mode": "모드",
+      "themeHint": "고대비는 글자와 테두리를 더 진하게 보여 줍니다.",
+      "themeHighContrast": "고대비",
+      "region": "언어와 지역",
+      "regionDesc": "언어와, 날짜·시각·금액을 어떻게 보여 줄지 정합니다."
     },
     "modules": {
-      "label": "모듈 활성화",
-      "enable": "활성화",
-      "disable": "비활성화"
+      "label": "모듈",
+      "use": "{{name}} 사용",
+      "none": "설치한 모듈이 없습니다."
     },
     "moduleOrder": {
-      "label": "모듈 순서",
-      "hint": "사이드바와 홈에 보이는 순서입니다. 끌어서 놓거나 위·아래 단추로 옮긴 뒤 저장을 누르세요. 새로 켠 모듈은 맨 아래에 붙습니다.",
+      "hint": "사이드바와 홈에 이 순서로 나옵니다. 끌어서 놓거나 위·아래 단추로 옮기세요. 끈 모듈은 순서에서 빠지고, 다시 켜면 맨 아래에 붙습니다.",
       "up": "{{name}} 위로",
       "down": "{{name}} 아래로",
       "moved": "{{name}}: {{total}}개 중 {{position}}번째"
     },
-    "save": "저장",
-    "cancel": "취소",
-    "unsavedChanges": "저장하지 않은 변경사항이 있습니다. 닫으시겠습니까?",
     "saveFailed": "저장하지 못했습니다: {{error}}",
     "account": {
       "label": "계정",
       "changePassword": "비밀번호 바꾸기",
-      "changePasswordHint": "지금 비밀번호를 확인한 뒤 새 비밀번호로 바꿉니다. 다른 기기의 로그인을 함께 끊을 수 있습니다."
+      "changePasswordHint": "지금 비밀번호를 확인한 뒤 새 비밀번호로 바꿉니다. 다른 기기의 로그인을 함께 끊을 수 있습니다.",
+      "desc": "이메일은 로그인할 때 씁니다.",
+      "admin": "관리자",
+      "user": "일반 사용자",
+      "password": "비밀번호"
+    },
+    "saved": "저장했습니다",
+    "about": {
+      "desc": "직접 운영하는 개인용 앱입니다.",
+      "version": "버전",
+      "licenses": "오픈소스 라이선스",
+      "licensesDesc": "함께 담은 글꼴, 아이콘, 색입니다.",
+      "view": "보기",
+      "viewNamed": "{{name}} 라이선스 보기 (새 탭)"
     }
   },
   "forgotPassword": {
@@ -262,7 +274,6 @@
     "adminBadge": "관리자",
     "unreadBadge": "새 알림 {{count}}개",
     "loadFailed": "알림을 불러오지 못했습니다.",
-    "prefsTitle": "이벤트별 알림",
     "prefsHint": "끈 이벤트는 새 알림을 만들지 않습니다. 이미 받은 알림은 그대로 남습니다.",
     "prefsAdmin": "관리자 알림",
     "prefsUser": "개인 알림",
@@ -755,8 +766,7 @@
       "passwordChangedRevoked_other": "비밀번호를 바꿨습니다. 다른 기기 {{count}}곳의 로그인을 끊었습니다.",
       "otpDone": "2단계 인증을 마쳤습니다.",
       "passwordRecovered": "비밀번호를 되찾았습니다. 새 비밀번호로 로그인하세요.",
-      "totpEnrolled": "2단계 인증을 등록했습니다.",
-      "settingsSaved": "설정을 저장했습니다."
+      "totpEnrolled": "2단계 인증을 등록했습니다."
     },
     "otp": {
       "tooMany": "시도가 너무 많습니다. 잠시 뒤에 다시 시도하세요.",

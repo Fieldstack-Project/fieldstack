@@ -121,7 +121,7 @@ Compose file), create the admin, and install. After installing, you land on the 
   use `postgres:16-alpine`). Other versions are untested.
 - SQLite notes: run one app container per data volume, keep the volume on a local disk (not a network share), and
   there is no tool yet to move data between SQLite and PostgreSQL.
-- Cloudflare Tunnel: the image has no `cloudflared` binary, so starting a tunnel from the admin screen fails for now.
+- Cloudflare Tunnel: the image has no `cloudflared` binary, so starting a tunnel from Admin → Reverse proxy fails for now.
 
 #### Update and restore with Docker
 
@@ -305,7 +305,8 @@ connection, migrations per module), recent backups (last success and failure, sc
 JWT keys, API keys, tunnel token, setup code) are never shown — only "set" / "not set".
 
 - **External APIs**: each external API the server calls (Frankfurter exchange rates and Wikidata without a key; TMDB and
-  MyAnimeList only after you enter a key) has a request count, an optional daily/monthly limit and a pause switch. Over the limit only that integration stops
+  MyAnimeList only after you enter a key) has a request count, an optional daily/monthly limit and a pause switch
+  (change them in Admin → **External APIs**). Over the limit only that integration stops
   (HTTP 429); cached values keep working. API keys, for integrations that need one, are stored encrypted and never
   shown again (only the last few characters). The encryption key is `ENCRYPTION_KEY` or, if unset,
   `<data folder>/secret.key` — back it up with the data folder; without it saved keys can't be read and must be entered
@@ -474,8 +475,8 @@ and does not write the URL into the settings file.
   (subscription payment due in 3 days, CSV import results) and admin notices (backup failed, with what to do) are
   shown in separate tabs; users never see admin notices. Each event can be turned on/off in Settings → Notifications.
   Mark as read, clear one or clear all read.
-- **Personal settings** (⚙ Settings): language, time zone (default: this device), display currency, theme, the
-  first screen after sign-in and the order of your modules (sidebar and Home) are saved to your account, so they follow you to other devices. Times (created,
+- **Settings** (`#settings`): language, time zone (default: this device), display currency, theme, the
+  first screen after sign-in and the order of your modules (sidebar and Home) are saved to your account as soon as you change them, so they follow you to other devices. Password, passkeys and single sign-on are under Settings → Account and sign-in. Times (created,
   backups, notices) use the time zone; dates such as an entry date or a payment date are never shifted. Ledger
   entries keep their own currency; totals are converted to the display currency (see below).
 - **Add to home screen (PWA):** the app can be installed from the browser menu. The service worker caches only the
@@ -495,7 +496,7 @@ and does not write the URL into the settings file.
   in the CSV preview and never merged automatically (linking is the default only when the description matches or the
   subscription name matches; you can change each row).
 - **Currency:** entries and subscriptions keep their original currency (older entries were filled with the user's display
-  currency on update). Ledger totals use the ECB rate of the entry date (Frankfurter, Admin → Integrations), subscription
+  currency on update). Ledger totals use the ECB rate of the entry date (Frankfurter, Admin → External APIs), subscription
   monthly totals the latest rate; the rate and its date are shown. Amounts that could not be converted are listed
   separately, not added. Budget limits are not converted (display currency).
 - **Time zone:** each subscription can have a billing time zone (default: your personal time zone); payment-due notices
@@ -515,8 +516,8 @@ and does not write the URL into the settings file.
   (new, possible duplicate, conflict, not understood) and pick what to import. Importing the same file again adds nothing, and
   reviews you edited in the app are not overwritten. Dates and counts missing from the source stay empty.
 - **Work information** (optional): the server asks TMDB, MyAnimeList or Wikidata only when you press "find" or type in the
-  search box for adding a title (aliases you wrote are never sent), and you choose what to link. TMDB and MyAnimeList need your own API key (Admin → Integrations); without keys the module works as a plain log.
-  What you typed is never overwritten. For a MyAnimeList title the Korean title is looked up on Wikidata by the title's MyAnimeList number (on by default; pause "MyAnimeList 한국어 제목 (Wikidata)" in Admin → Status to stop it).
+  search box for adding a title (aliases you wrote are never sent), and you choose what to link. TMDB and MyAnimeList need your own API key (Admin → External APIs); without keys the module works as a plain log.
+  What you typed is never overwritten. For a MyAnimeList title the Korean title is looked up on Wikidata by the title's MyAnimeList number (on by default; pause "MyAnimeList 한국어 제목 (Wikidata)" in Admin → External APIs to stop it).
 
 ### Network access (default: this computer only)
 

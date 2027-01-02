@@ -31,7 +31,7 @@ export function Select({
         id={id}
         className={classes}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={error ? `${id}-error` : props['aria-describedby']}
       >
         {placeholder && (
           <option value="" disabled>

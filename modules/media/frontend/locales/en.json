@@ -654,5 +654,17 @@
     }
   },
   "markSeen": "Watched",
-  "markSeenLabel": "Mark {{name}} as watched"
+  "markSeenLabel": "Mark {{name}} as watched",
+  "about": {
+    "title": "Media info sources",
+    "desc": "Title info comes from the services below. The only things sent out are the title you press Search for, the text you type when adding a title, and MyAnimeList title numbers.",
+    "terms": "Terms",
+    "termsNamed": "{{name}} terms (new tab)",
+    "site": "Website",
+    "siteNamed": "{{name}} website (new tab)",
+    "tmdb": "Fetched info is refreshed or deleted within 6 months.",
+    "mal": "Synopses are not fetched. Fetched info is refreshed every 30 days and deleted if it is gone from the source.",
+    "wikidata": "Used for original and Korean titles, source works and series relations. Its content is CC0.",
+    "justwatch": "The source of where-to-watch info, received through TMDB."
+  }
 }

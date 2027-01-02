@@ -398,6 +398,7 @@ a.media-row-main { color: var(--accent); }
 .media-info-box .media-info-credits { margin-top: 0; }
 .media-info-tmdb { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
 .media-info-tmdb img { height: 9px; width: auto; }
+.media-about-tmdb { display: block; height: 12px; width: auto; }
 .media-info-states ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .media-info-states li { font-size: 0.75rem; border: 1px solid var(--border); border-radius: 999px; padding: 0.1rem 0.55rem; color: var(--text-muted); }
 .media-info-states li.on { border-color: var(--ok); color: var(--ok); }

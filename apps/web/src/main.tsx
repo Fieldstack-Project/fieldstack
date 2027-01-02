@@ -2,7 +2,7 @@ import { Suspense, type FormEvent, useEffect, useMemo, useRef, useState } from "
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 
-import { ToastProvider } from "@fieldstack/controls";
+import { ToastProvider, useToast } from "@fieldstack/controls";
 
 import {
   apiFetch,
@@ -18,9 +18,10 @@ import type { PasskeySession } from "./lib/passkeys";
 import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
 import { finishSso, takeSsoReturn, type SsoLogin, type SsoNotice } from "./lib/sso";
 import { toAdminSection } from "./lib/adminSections";
+import { PrefsSaver } from "./lib/prefsSaver";
 import { settingsSubRoute, toSettingsTab, type SettingsTab } from "./lib/settingsTabs";
 import { applyLook, loadLook, type Look } from "./lib/theme";
-import { detectLanguage, fetchPrefs, migrateLocalPrefs, type ServerPrefs } from "./lib/userPrefs";
+import { detectLanguage, fetchPrefs, migrateLocalPrefs, savePrefs, type PrefsPatch, type ServerPrefs } from "./lib/userPrefs";
 
 // i18n 초기화 — 다른 import보다 먼저 로드되어야 함
 import './i18n/index';
@@ -116,6 +117,7 @@ function loadStartupRoute(): StartupRoute {
 /** justInstalled: 설치 마법사를 막 마치고 들어왔는지 (첫 방문 안내를 보여 준다) */
 function App({ justInstalled = false }: { justInstalled?: boolean }) {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const [look, setLook] = useState<Look>(loadLook);
 
   const handleLookChange = (next: Look) => {
@@ -335,14 +337,36 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
 
   const ActiveModuleView = getModuleView(effectiveRoute);
   const settingsTab = toSettingsTab(subRoute);
+  /** 서버 값을 아직 못 받았으면 지금 화면에 쓰는 값으로 */
+  const shownPrefs: ServerPrefs = prefs ?? { language: "ko", timezone: null, currency: null, ...look, startupRoute, moduleOrder: null, saved: false };
+
+  // 싱글 사인온 결과는 설정 화면(또는 2단계 인증 등록)에서만 보인다 — 떠나면 지운다
+  useEffect(() => {
+    if (effectiveRoute !== "settings" && !mfaSetupRequired) setSsoNotice(null);
+  }, [effectiveRoute, mfaSetupRequired]);
 
   // 서버 개인 설정을 화면에 반영 (언어·시간대·표시 통화·테마·첫 화면)
-  const applyServerPrefs = async (next: ServerPrefs): Promise<void> => {
+  const showPrefs = async (next: ServerPrefs): Promise<void> => {
     setPrefs(next);
     setDisplayPrefs({ language: next.language, timezone: next.timezone, currency: next.currency });
     handleLookChange({ theme: next.theme ?? "system", themeName: next.themeName ?? "fieldstack" });
     await changeLanguage(next.language);
   };
+
+  // 설정 화면에서 고른 것을 바로 저장 — 그 화면을 떠나도 이어지게 여기에 둔다
+  const prefsHandlers = {
+    onChange: (next: ServerPrefs) => void showPrefs(next),
+    onFailed: (error: Error) => toast({ variant: "error", message: t("settings.saveFailed", { error: error.message }) }),
+  };
+  const latestPrefsHandlers = useRef(prefsHandlers);
+  latestPrefsHandlers.current = prefsHandlers;
+  const prefsSaverRef = useRef<PrefsSaver<ServerPrefs, PrefsPatch> | null>(null);
+  prefsSaverRef.current ??= new PrefsSaver<ServerPrefs, PrefsPatch>({
+    save: savePrefs,
+    onChange: (next) => latestPrefsHandlers.current.onChange(next),
+    onFailed: (error) => latestPrefsHandlers.current.onFailed(error),
+  });
+  const prefsSaver = prefsSaverRef.current;
 
   /**
    * 로그인 직후·새로 고침 뒤: 서버 개인 설정을 불러온다.
@@ -373,7 +397,8 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         try { localStorage.removeItem(LS.startupRoute); } catch { /* ignore */ }
       } catch { /* ignore */ }
     }
-    try { await applyServerPrefs(next); } catch { /* ignore */ }
+    prefsSaver.setSaved(next);
+    try { await showPrefs(next); } catch { /* ignore */ }
     return next;
   };
 
@@ -604,6 +629,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
   }, []);
 
   const onPasswordChanged = (revokedSessions: number) => {
+    const forced = mustChangePassword;
     setMustChangePassword(false);
     authSession.remove(SS.mustChangePw);
     setNotice(
@@ -611,7 +637,8 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         ? t("app.notice.passwordChangedRevoked", { count: revokedSessions })
         : t("app.notice.passwordChanged"),
     );
-    navigate("home");
+    if (forced) navigate("home");
+    else openSettings("account");
   };
 
   const onOtpVerified = async (code: string) => {
@@ -692,6 +719,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
     setNotice(expired ? "" : t("app.notice.signedOut"));
     // 이 사람의 개인 설정 캐시·알림 수를 지우고, 서비스 워커에 앱 껍데기 말고 남은 캐시가 있으면 지운다
     setPrefs(null);
+    prefsSaver.reset();
     setUnreadCount(0);
     clearDisplayPrefsCache();
     void purgePrivateCaches();
@@ -782,7 +810,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
       <ChangePasswordView
         isFirstLogin={mustChangePassword}
         onChanged={onPasswordChanged}
-        onCancel={() => navigate("home")}
+        onCancel={() => openSettings("account")}
       />
     );
   }
@@ -844,21 +872,21 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
         )}
         {effectiveRoute === "settings" && (
           <SettingsView
-            prefs={prefs ?? { language: "ko", timezone: null, currency: null, ...look, startupRoute, moduleOrder: null, saved: false }}
-            initialTab={settingsTab === "account" || settingsTab === "about" ? "general" : settingsTab}
-            modulesRevision={modulesRevision}
-            onPreviewLook={handleLookChange}
-            ssoNotice={ssoNotice}
-            onClose={() => {
+            tab={settingsTab}
+            onTabChange={(tab) => {
               setSsoNotice(null);
-              navigate("home");
+              setSubRoute(settingsSubRoute(tab)); // 주소는 그 자리에서 바뀐다 (탭마다 뒤로 가기가 쌓이지 않게)
             }}
+            prefs={shownPrefs}
+            onChangePrefs={(patch) => {
+              if (!prefsSaver.ready) prefsSaver.setSaved(shownPrefs);
+              return prefsSaver.push(patch);
+            }}
+            modulesRevision={modulesRevision}
+            onModulesChanged={() => setModulesRevision((n) => n + 1)}
+            account={{ email: currentUser?.email ?? "", name: displayName, isAdmin }}
             onChangePassword={() => navigate("change-password")}
-            onSaved={(next) => {
-              void applyServerPrefs(next);
-              setModulesRevision((n) => n + 1);
-              setNotice(t("app.notice.settingsSaved"));
-            }}
+            ssoNotice={ssoNotice}
           />
         )}
       </AppShell>

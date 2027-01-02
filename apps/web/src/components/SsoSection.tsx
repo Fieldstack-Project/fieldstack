@@ -8,10 +8,11 @@ import { formatDate, formatDateTime } from '../lib/displayPrefs';
 import { originQuery } from '../lib/passkeys';
 import { leaveForSso, unlinkSso, type SsoNotice, type SsoOverview } from '../lib/sso';
 import { IdentityFields, useIdentityConfirm } from './IdentityConfirm';
+import { SettingsSection } from './SettingsSection';
 
 import '../styles/passkeys.css';
 
-// 개인 설정의 싱글 사인온 — 내 계정에 공급자 계정을 연결·해제 (5부 F5 ③).
+// 설정 → 계정과 로그인의 싱글 사인온 — 내 계정에 공급자 계정을 연결·해제 (5부 F5 ③).
 // 관리자가 싱글 사인온을 켜지 않았고 연결한 것도 없으면 아무것도 보이지 않는다.
 
 export function SsoSection({ notice }: { notice: SsoNotice | null }) {
@@ -36,7 +37,7 @@ export function SsoSection({ notice }: { notice: SsoNotice | null }) {
     void load();
   }, [load]);
 
-  // 공급자 화면에서 돌아왔으면 결과가 보이게 이 칸으로 내린다 (설정 창에서 맨 아래라)
+  // 공급자 화면에서 돌아왔으면 결과가 보이게 이 칸으로 내린다 (맨 아래라)
   const section = useRef<HTMLElement>(null);
   const loaded = overview !== null;
   useEffect(() => {
@@ -58,11 +59,13 @@ export function SsoSection({ notice }: { notice: SsoNotice | null }) {
   };
 
   return (
-    <section ref={section} className="settings-section" aria-labelledby="settings-sso">
-      <p className="settings-section-label" id="settings-sso">
-        {t('sso.title')}
-      </p>
-      <p className="passkey-note">{t('sso.desc', { name: overview.displayName })}</p>
+    <SettingsSection
+      ref={section}
+      id="sso"
+      title={t('sso.title')}
+      description={t('sso.desc', { name: overview.displayName })}
+    >
+      <div className="settings-card settings-card-padded">
       {!overview.enabled && <Alert variant="info">{t('sso.disabledNote')}</Alert>}
       {overview.issue && <Alert variant="warning">{t('sso.block.otherAddress')}</Alert>}
 
@@ -104,7 +107,8 @@ export function SsoSection({ notice }: { notice: SsoNotice | null }) {
           onCancel={() => edit(false)}
         />
       )}
-    </section>
+      </div>
+    </SettingsSection>
   );
 }
 

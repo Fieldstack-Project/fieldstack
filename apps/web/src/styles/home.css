@@ -403,6 +403,7 @@
 @media (max-width: 860px) {
   .home-body {
     flex-direction: column;
+    align-items: stretch;
   }
 
   .home-sidebar {
