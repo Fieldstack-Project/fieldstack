@@ -13,3 +13,15 @@ export async function fetchAll<T>(fetchPage: (page: number) => Promise<{ items: 
     if (res.items.length === 0 || items.length >= res.total) return { items, total: res.total };
   }
 }
+
+export interface YearMonth {
+  year: number;
+  month: number;
+}
+
+/** 다음 달로 넘길 수 있는지: 이번 달까지는 늘, 그 뒤로는 앞날 거래(`latestDate`)가 있는 달까지 */
+export function canGoNext(shown: YearMonth, now: YearMonth, latestDate: string | null): boolean {
+  const at = shown.year * 12 + shown.month;
+  if (at < now.year * 12 + now.month) return true;
+  return latestDate !== null && at < Number(latestDate.slice(0, 4)) * 12 + Number(latestDate.slice(5, 7));
+}

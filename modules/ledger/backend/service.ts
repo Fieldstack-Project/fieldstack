@@ -1258,6 +1258,8 @@ export class LedgerService {
       [userId, from, to],
     );
 
+    const [latest] = await this.db.query<{ date: string | Date | null }>('SELECT MAX(date) AS date FROM ledger_entries WHERE user_id = $1', [userId]);
+
     let totalIncome = 0;
     let totalExpense = 0;
     const cats = new Map<string, CategoryStat>();
@@ -1345,6 +1347,7 @@ export class LedgerService {
       conversions: [...conv.values()],
       settled: [...settledStats.values()].map((x) => ({ ...x, original: roundMoney(x.original, x.from), amount: round(x.amount) })),
       unconverted: [...unconverted.values()],
+      latestDate: latest?.date ? normalizeDate(latest.date) : null,
     };
   }
 }

@@ -112,6 +112,19 @@ describe('지운 카테고리', () => {
   });
 });
 
+describe('가장 늦은 거래 날짜', () => {
+  it('보고 있는 달과 상관없이 내 거래에서만 찾는다', async () => {
+    const ME = '0b6f1b9e-6666-4222-8333-444455556666';
+    for (const { name, svc } of backends) {
+      expect((await svc.getSummary(ME, 2026, 9)).latestDate, name).toBeNull();
+      await svc.createEntry(ME, { date: '2026-09-10', amount: 1, type: 'expense', description: 'x' });
+      await svc.createEntry(ME, { date: '2027-03-31', amount: 1, type: 'expense', description: 'x' });
+      await svc.createEntry(USER, { date: '2028-01-01', amount: 1, type: 'expense', description: 'x' });
+      expect((await svc.getSummary(ME, 2026, 9)).latestDate, name).toBe('2027-03-31');
+    }
+  });
+});
+
 describe('목록 쪽 나누기', () => {
   it('같은 날 같은 시각에 들어온 거래(가져오기)도 쪽마다 겹치거나 빠지지 않는다', async () => {
     for (const { name, db, svc } of backends) {

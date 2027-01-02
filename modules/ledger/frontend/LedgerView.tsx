@@ -32,7 +32,7 @@ import {
 
 import { categoriesFor, categoryAfterTypeChange, optionalFields } from "./entryRequest";
 import { t } from "./i18n";
-import { FETCH_SIZE, fetchAll } from "./monthEntries";
+import { canGoNext, FETCH_SIZE, fetchAll } from "./monthEntries";
 import koLocale from "./locales/ko.json";
 import enLocale from "./locales/en.json";
 
@@ -118,6 +118,8 @@ interface LedgerSummary {
   /** 실제 청구 금액을 그대로 쓴 거래 (원통화별) */
   settled?: { from: string; to: string; count: number; original: number; amount: number }[];
   unconverted: { currency: string; income: number; expense: number; count: number }[];
+  /** 가장 늦은 거래 날짜 */
+  latestDate: string | null;
 }
 
 // DataTable row 타입 (Record<string, unknown> 충족)
@@ -1821,6 +1823,8 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
   const [entries, setEntries] = useState<EntryRow[]>([]);
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState<LedgerSummary | null>(null);
+  // 넘기는 중에도 남게 요약과 따로 둔다
+  const [latestDate, setLatestDate] = useState<string | null>(null);
   const [categories, setCategories] = useState<LedgerCategory[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<LedgerPaymentMethod[]>([]);
 
@@ -1891,7 +1895,9 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
       const data = await apiFetch<{ summary: LedgerSummary }>(
         `/api/ledger/summary?year=${year}&month=${month}&currency=${displayCurrency}`,
       );
-      if (request === summaryRequest.current) setSummary(data.summary);
+      if (request !== summaryRequest.current) return;
+      setSummary(data.summary);
+      setLatestDate(data.summary.latestDate);
     } catch {
       if (request === summaryRequest.current) setSummary(null);
     } finally {
@@ -1929,10 +1935,6 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
     if (month === 12) { setYear((y) => y + 1); setMonth(1); }
     else setMonth((m) => m + 1);
   };
-  const isCurrentMonth = useMemo(() => {
-    const now = getCurrentYearMonth();
-    return now.year === year && now.month === month;
-  }, [year, month]);
 
   // ── CSV 내보내기 ─────────────────────────────────────────────
 
@@ -2107,7 +2109,7 @@ export function LedgerView({ subRoute: _subRoute = "" }: { subRoute?: string }) 
           <button type="button" className="ledger-month-btn" onClick={prevMonth} aria-label={t("list.prevMonth")}><Icon name="chevron-left" /></button>
           <span className="ledger-month-label">{t("list.monthTitle", { year, month })}</span>
           <button type="button" className="ledger-month-btn" onClick={nextMonth}
-            aria-label={t("list.nextMonth")} disabled={isCurrentMonth}><Icon name="chevron-right" /></button>
+            aria-label={t("list.nextMonth")} disabled={!canGoNext({ year, month }, getCurrentYearMonth(), latestDate)}><Icon name="chevron-right" /></button>
         </div>
       </div>
 

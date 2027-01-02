@@ -128,6 +128,8 @@ export interface LedgerSummary {
   settled: Array<{ from: string; to: string; count: number; original: number; amount: number }>;
   /** 환산하지 못해 합계에 넣지 않은 거래 (원통화별) */
   unconverted: Array<{ currency: string; income: number; expense: number; count: number }>;
+  /** 이 달과 상관없이 가장 늦은 거래 날짜 (없으면 null) — 앞날 거래가 있는 달까지 넘겨 볼 수 있게 */
+  latestDate: string | null;
 }
 
 export interface CategoryStat {
