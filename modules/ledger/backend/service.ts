@@ -420,7 +420,7 @@ export class LedgerService {
        LEFT JOIN ledger_categories      c  ON c.id  = e.category_id
        LEFT JOIN ledger_payment_methods pm ON pm.id = e.payment_method_id
        WHERE ${where}
-       ORDER BY e.date DESC, e.created_at DESC
+       ORDER BY e.date DESC, e.created_at DESC, e.id
        LIMIT $${idx} OFFSET $${idx + 1}`,
       [...params, opts.limit, offset],
     );
@@ -654,7 +654,7 @@ export class LedgerService {
        LEFT JOIN ledger_categories      c  ON c.id  = e.category_id
        LEFT JOIN ledger_payment_methods pm ON pm.id = e.payment_method_id
        WHERE ${where}
-       ORDER BY e.date DESC, e.created_at DESC`,
+       ORDER BY e.date DESC, e.created_at DESC, e.id`,
       params,
     );
 

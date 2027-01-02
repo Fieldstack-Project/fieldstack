@@ -91,3 +91,20 @@ describe('지운 카테고리', () => {
     }
   });
 });
+
+describe('목록 쪽 나누기', () => {
+  it('같은 날 같은 시각에 들어온 거래(가져오기)도 쪽마다 겹치거나 빠지지 않는다', async () => {
+    for (const { name, db, svc } of backends) {
+      const ids: string[] = [];
+      for (let i = 0; i < 9; i++) {
+        ids.push((await svc.createEntry(USER, { date: '2026-08-01', amount: i + 1, type: 'expense', description: `${i}` })).id);
+      }
+      await db.query('UPDATE ledger_entries SET created_at = $1 WHERE date = $2', ['2026-08-01T00:00:00.000Z', '2026-08-01']);
+      const seen: string[] = [];
+      for (let page = 1; page <= 3; page++) {
+        seen.push(...(await svc.listEntries(USER, { year: 2026, month: 8, page, limit: 3 })).items.map((e) => e.id));
+      }
+      expect(seen, name).toEqual([...ids].sort());
+    }
+  });
+});
