@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./subscription.css";
 
@@ -14,6 +14,7 @@ import {
   Skeleton,
   Spinner,
   Textarea,
+  useToast,
 } from "@fieldstack/controls";
 import { apiCall, apiFetch as apiFetchRaw } from "../../../apps/web/src/lib/apiFetch";
 import { translatedLabels } from "../../../apps/web/src/i18n/moduleT";
@@ -244,6 +245,7 @@ export function SubscriptionView() {
   useTranslation("subscription");
   // 표시 설정(언어·시간대·통화)이 바뀌면 다시 그린다
   const displayCurrency = effectiveCurrency(useDisplayPrefs());
+  const { toast } = useToast();
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -284,6 +286,11 @@ export function SubscriptionView() {
   const [payMessage, setPayMessage] = useState<string | null>(null);
   const [calendarKey, setCalendarKey] = useState(0);
 
+  /** 창 밖에서 누르는 일(끄기·지우기·메모)이 실패하면 알린다 */
+  function notifyFailure() {
+    toast({ variant: "error", message: t("form.saveFailed") });
+  }
+
   // ── 데이터 로드 ──────────────────────────────────────────────
 
   async function loadAll() {
@@ -309,7 +316,11 @@ export function SubscriptionView() {
   // 표시 통화가 바뀌면 요약을 그 통화로 다시 받는다
   useEffect(() => { void loadAll(); }, [displayCurrency]);
 
+  // 구독을 잇달아 누르면 늦게 온 앞 구독의 답이 지금 상세를 덮지 않게
+  const detailRequest = useRef(0);
+
   async function loadDetail(sub: Subscription) {
+    const request = ++detailRequest.current;
     setSelected(sub);
     setHistory([]);
     setCumulative(null);
@@ -323,11 +334,14 @@ export function SubscriptionView() {
         apiCall<CumulativeResult>(`/api/subscription/services/${sub.id}/cumulative`).catch(() => null),
         apiCall<SubscriptionNote[]>(`/api/subscription/services/${sub.id}/notes`),
       ]);
+      if (request !== detailRequest.current) return;
       setHistory(histData ?? []);
       setCumulative(cumData ?? null);
       setNotes(notesData ?? []);
+    } catch {
+      if (request === detailRequest.current) toast({ variant: "error", message: t("loadFailed") });
     } finally {
-      setDetailLoading(false);
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   }
 
@@ -346,6 +360,8 @@ export function SubscriptionView() {
       });
       if (note) setNotes((prev) => [note, ...prev]);
       setNoteInput("");
+    } catch {
+      notifyFailure();
     } finally {
       setNoteSaving(false);
     }
@@ -353,14 +369,22 @@ export function SubscriptionView() {
 
   async function handleDeleteHistory(historyId: string) {
     if (!selected) return;
-    await apiCall(`/api/subscription/services/${selected.id}/history/${historyId}`, { method: "DELETE" });
-    await Promise.all([loadAll(), reloadDetail(selected)]);
+    try {
+      await apiCall(`/api/subscription/services/${selected.id}/history/${historyId}`, { method: "DELETE" });
+      await Promise.all([loadAll(), reloadDetail(selected)]);
+    } catch {
+      notifyFailure();
+    }
   }
 
   async function handleDeleteNote(noteId: string) {
     if (!selected) return;
-    await apiCall(`/api/subscription/services/${selected.id}/notes/${noteId}`, { method: "DELETE" });
-    setNotes((prev) => prev.filter((n) => n.id !== noteId));
+    try {
+      await apiCall(`/api/subscription/services/${selected.id}/notes/${noteId}`, { method: "DELETE" });
+      setNotes((prev) => prev.filter((n) => n.id !== noteId));
+    } catch {
+      notifyFailure();
+    }
   }
 
   // ── 파일 가져오기 ─────────────────────────────────────────────
@@ -396,6 +420,8 @@ export function SubscriptionView() {
       const json = await res.json() as { success: boolean; data?: ImportPreview; error?: string };
       if (json.success && json.data) setImportPreview(json.data);
       else setImportResult(`${t("import.errorPrefix")} ${json.error ?? t("import.readFailed")}`);
+    } catch {
+      setImportResult(`${t("import.errorPrefix")} ${t("import.readFailed")}`);
     } finally {
       setImportLoading(false);
     }
@@ -424,6 +450,8 @@ export function SubscriptionView() {
       } else {
         setImportResult(`${t("import.errorPrefix")} ${json.error ?? t("import.unknownError")}`);
       }
+    } catch {
+      setImportResult(`${t("import.errorPrefix")} ${t("import.unknownError")}`);
     } finally {
       setImportLoading(false);
     }
@@ -515,22 +543,26 @@ export function SubscriptionView() {
   async function handleToggleActive() {
     if (!selected) return;
     const nowActive = selected.isActive;
-    await apiCall(`/api/subscription/services/${selected.id}`, {
-      method: "PUT",
-      body: JSON.stringify({
-        isActive: !nowActive,
-        cancelledAt: nowActive ? todayStr() : null,
-      }),
-    });
-    // 히스토리 자동 기록
-    await apiCall(`/api/subscription/services/${selected.id}/history`, {
-      method: "POST",
-      body: JSON.stringify({
-        eventType: nowActive ? "cancelled" : "resumed",
-        effectiveDate: todayStr(),
-      }),
-    });
-    setSelected(null);
+    try {
+      await apiCall(`/api/subscription/services/${selected.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          isActive: !nowActive,
+          cancelledAt: nowActive ? todayStr() : null,
+        }),
+      });
+      setSelected(null);
+      // 히스토리 자동 기록
+      await apiCall(`/api/subscription/services/${selected.id}/history`, {
+        method: "POST",
+        body: JSON.stringify({
+          eventType: nowActive ? "cancelled" : "resumed",
+          effectiveDate: todayStr(),
+        }),
+      });
+    } catch {
+      notifyFailure();
+    }
     await loadAll();
   }
 
@@ -590,6 +622,8 @@ export function SubscriptionView() {
       setDeleteOpen(false);
       setSelected(null);
       await loadAll();
+    } catch {
+      notifyFailure();
     } finally {
       setSaving(false);
     }
