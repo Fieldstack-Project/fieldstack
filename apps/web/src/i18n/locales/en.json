@@ -130,7 +130,7 @@
       "timezoneDevice": "Same as this device ({{tz}})",
       "timezoneHint": "Times are shown in this time zone.",
       "currency": "Currency",
-      "currencyHint": "Amounts are shown in this currency.",
+      "currencyHint": "Totals are shown in this currency.",
       "preview": "Preview",
       "display": "Display",
       "displayDesc": "Brightness, colors and the first screen after signing in.",
@@ -140,7 +140,7 @@
       "region": "Language and region",
       "regionDesc": "The language, and how dates, times and amounts are shown.",
       "timezoneInfo": "Applies to created, backup and notification times. Plain dates such as transaction or billing dates do not change.",
-      "currencyInfo": "Ledger amounts are stored without a currency, and numbers are not converted. New subscriptions also start with this currency."
+      "currencyInfo": "Entries keep the currency they were entered in. Entries in other currencies are converted at that day's reference rate (ECB) for totals. New entries and subscriptions also start with this currency."
     },
     "modules": {
       "label": "Modules",
@@ -753,7 +753,8 @@
       "position": "Step {{current}} of {{total}}",
       "done": "(done)",
       "current": "(current)"
-    }
+    },
+    "info": "About {{about}}"
   },
   "app": {
     "serverError": "Could not reach the server. Try again in a moment.",

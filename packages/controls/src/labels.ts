@@ -9,6 +9,8 @@ export interface ControlLabels {
   loading: string;
   /** 점 세 개 메뉴 단추 */
   more: string;
+  /** 이름 옆 (i) 단추 */
+  info: (about: string) => string;
   pinInput: string;
   otpDigit: (position: number) => string;
   showPassword: string;
@@ -41,6 +43,7 @@ const DEFAULT_LABELS: ControlLabels = {
   clearSearch: '검색어 지우기',
   loading: '불러오는 중',
   more: '더 보기',
+  info: (about) => `${about} 설명`,
   pinInput: 'PIN 입력',
   otpDigit: (n) => `OTP ${n}번째 자리`,
   showPassword: '비밀번호 표시',

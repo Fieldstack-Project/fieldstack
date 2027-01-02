@@ -80,6 +80,8 @@ export type { PageHeaderProps } from './PageHeader.js';
 export { Menu } from './Menu.js';
 export type { MenuProps, MenuItem } from './Menu.js';
 
+export { InfoTip } from './InfoTip.js';
+export type { InfoTipProps } from './InfoTip.js';
 export { Tooltip } from './Tooltip.js';
 export type { TooltipProps } from './Tooltip.js';
 

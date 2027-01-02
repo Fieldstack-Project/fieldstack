@@ -256,7 +256,7 @@ function GeneralTab({ prefs, onChange }: { prefs: ServerPrefs; onChange: (patch:
               ]}
             />
           </SettingsRow>
-          <SettingsRow label={t("settings.preference.timezone")} htmlFor="settings-timezone" hint={t("settings.preference.timezoneHint")}>
+          <SettingsRow label={t("settings.preference.timezone")} htmlFor="settings-timezone" info={t("settings.preference.timezoneInfo")} hint={t("settings.preference.timezoneHint")}>
             <Select
               id="settings-timezone" aria-describedby="settings-timezone-hint"
               value={prefs.timezone ?? ""}
@@ -267,7 +267,7 @@ function GeneralTab({ prefs, onChange }: { prefs: ServerPrefs; onChange: (patch:
               ]}
             />
           </SettingsRow>
-          <SettingsRow label={t("settings.preference.currency")} htmlFor="settings-currency" hint={t("settings.preference.currencyHint")}>
+          <SettingsRow label={t("settings.preference.currency")} htmlFor="settings-currency" info={t("settings.preference.currencyInfo")} hint={t("settings.preference.currencyHint")}>
             <Select
               id="settings-currency" aria-describedby="settings-currency-hint"
               value={currency}
@@ -358,7 +358,12 @@ function ModulesTab({ revision, onChanged, onSaved, onFailed }: SaveSigns & { re
 
   if (!modules) return loadError ? <Alert variant="error">{loadError}</Alert> : <Spinner />;
   return (
-    <SettingsSection id="modules" title={t("settings.modules.label")} description={t("settings.moduleOrder.hint")}>
+    <SettingsSection
+      id="modules"
+      title={t("settings.modules.label")}
+      info={{ about: t("settings.moduleOrder.infoAbout"), text: t("settings.moduleOrder.info") }}
+      description={t("settings.moduleOrder.hint")}
+    >
       {modules.length === 0 ? (
         <p className="settings-empty">{t("settings.modules.none")}</p>
       ) : (

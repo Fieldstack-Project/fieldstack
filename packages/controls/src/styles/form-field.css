@@ -7,6 +7,11 @@
   font-weight: var(--font-weight-semibold);
   color: var(--text-muted);
 }
+/* 이름 옆에 (i) 가 있을 때 — 누르는 자리가 커도 줄 높이는 그대로 */
+.fs-field-name {
+  display: flex;
+  align-items: center;
+}
 .fs-field-required {
   color: var(--err);
   margin-left: 3px;

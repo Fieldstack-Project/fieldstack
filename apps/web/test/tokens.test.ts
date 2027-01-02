@@ -63,6 +63,7 @@ const TEXT_PAIRS: [string, string][] = [
   ["--on-accent", "--accent-solid"],
   ["--on-accent", "--accent-solid-hover"],
   ["--on-err", "--err-solid"],
+  ["--on-tooltip", "--bg-tooltip"],
 ];
 
 // 글자가 아닌 것(초점 표시·채운 면)은 3 이상이면 된다 (WCAG 1.4.11)

@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import { Drawer } from './Drawer.js';
 import { EmptyState } from './EmptyState.js';
+import { FormField } from './FormField.js';
 import { Icon } from './Icon.js';
+import { InfoTip } from './InfoTip.js';
 import { Menu } from './Menu.js';
 import { Tabs } from './Tabs.js';
 import { Tooltip } from './Tooltip.js';
@@ -58,6 +60,23 @@ describe('메뉴·도움말·서랍', () => {
     );
     const id = /role="tooltip"/.test(html) ? / id="([^"]+)"/.exec(html)?.[1] : undefined;
     expect(html).toContain(`aria-describedby="other ${id}"`);
+  });
+
+  it('(i) 는 무엇의 설명인지 이름이 있고, 설명 글과 이어져 있다', () => {
+    const html = renderToStaticMarkup(<InfoTip about="시간대" text="시각에만 적용됩니다." />);
+    const button = /<button[^>]*>/.exec(html)?.[0] ?? '';
+    expect(button).toContain('type="button"');
+    expect(button).toContain('aria-label="시간대 설명"');
+    const tip = /<span[^>]*role="tooltip"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(/aria-describedby="([^"]+)"/.exec(button)?.[1]).toBe(/ id="([^"]+)"/.exec(tip)?.[1]);
+    expect(html).toContain('시각에만 적용됩니다.');
+  });
+
+  it('입력 칸 이름 옆의 (i) 는 <label> 밖에 있다 (눌러도 칸으로 초점이 가지 않게)', () => {
+    const html = renderToStaticMarkup(<FormField label="주소" htmlFor="a" info="설명"><input id="a" /></FormField>);
+    expect(/<label[^>]*>(.*?)<\/label>/.exec(html)?.[1]).toBe('주소');
+    expect(html).toContain('aria-label="주소 설명"');
+    expect(renderToStaticMarkup(<FormField label="주소"><input /></FormField>)).not.toContain('<button');
   });
 
   it('서랍은 닫혀 있으면 아무것도 그리지 않고, 열면 이름 있는 창이다', () => {
