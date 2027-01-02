@@ -161,7 +161,7 @@ function IntegrationCard({ item, onChanged }: { item: IntegrationStatus; onChang
           {item.paused ? t("adminStatus.int.resume") : t("adminStatus.int.pause")}
         </Button>
         {item.keyMode !== "none" && (
-          <Button size="sm" type="button" disabled={busy} onClick={() => { setKeyValue(""); setKeyOpen(true); }}>
+          <Button size="sm" type="button" disabled={busy} onClick={() => { setKeyValue(""); setError(null); setKeyOpen(true); }}>
             {item.key.set ? t("adminStatus.int.changeKey") : t("adminStatus.int.addKey")}
           </Button>
         )}
@@ -181,13 +181,14 @@ function IntegrationCard({ item, onChanged }: { item: IntegrationStatus; onChang
         {item.homepage && <a className="admin-status-link" href={item.homepage} target="_blank" rel="noreferrer">{t("adminStatus.int.homepage")} <Icon name="external-link" size="sm" /></a>}
       </div>
       {message && <p className="admin-status-ok-text" role="status">{message}</p>}
-      {error && <p className="admin-status-err-text" role="alert">{error}</p>}
+      {error && !keyOpen && <p className="admin-status-err-text" role="alert">{error}</p>}
 
       <Modal open={keyOpen} onClose={() => { setKeyOpen(false); setKeyValue(""); }} title={t("adminStatus.int.keyModalTitle", { name: item.name })} size="sm">
         <form onSubmit={(e) => void saveKey(e)} style={{ display: "grid", gap: 12 }}>
           <FormField label={t("adminStatus.int.newKey")} helpText={t("adminStatus.int.newKeyHelp")}>
             <Input type="password" autoComplete="off" value={keyValue} onChange={(e) => setKeyValue(e.target.value)} autoFocus />
           </FormField>
+          {error && <p className="admin-status-err-text" role="alert">{error}</p>}
           <div className="admin-modal-actions">
             <Button size="sm" type="button" onClick={() => { setKeyOpen(false); setKeyValue(""); }}>{t("adminStatus.cancel")}</Button>
             <Button size="sm" variant="primary" type="submit" disabled={busy || keyValue.trim() === ""} loading={busy}>{t("adminStatus.save")}</Button>

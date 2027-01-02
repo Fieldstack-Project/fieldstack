@@ -6,6 +6,7 @@ import { Button, Checkbox, FormField, Icon, Input, Modal, PageHeader, Select } f
 
 import i18n from "../i18n";
 import { apiFetch } from "../lib/apiFetch";
+import { storageCardKey } from "../lib/storageCard";
 import { bytes, Pill, Row, storageKindText, storageState, when, type StorageBackendInfo } from "./AdminStatusPanel";
 
 /** "어디에서 → 어디로"의 화살표 */
@@ -141,11 +142,11 @@ function BackendCard({ b, onChanged }: { b: StorageBackendInfo; onChanged: (o: O
       <div className="admin-status-actions">
         <Button size="sm" type="button" disabled={busy} loading={busy} onClick={() => void doTest()}>{t("adminStorage.test")}</Button>
         {!b.isDefault && <Button size="sm" type="button" disabled={busy} onClick={() => void makeDefault()}>{t("adminStorage.makeDefault")}</Button>}
-        {!b.builtin && <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => setEditOpen(true)}>{t("adminStorage.edit")}</Button>}
+        {!b.builtin && <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => { setError(null); setEditOpen(true); }}>{t("adminStorage.edit")}</Button>}
         {!b.builtin && <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>{t("adminStorage.delete")}</Button>}
       </div>
       {test && <TestSteps test={test} />}
-      {error && <p className="admin-status-err-text" role="alert">{error}</p>}
+      {error && !editOpen && <p className="admin-status-err-text" role="alert">{error}</p>}
 
       <Modal open={editOpen} onClose={() => { setEditOpen(false); setForm((f) => ({ ...f, accessKeyId: "", secretAccessKey: "" })); }} title={t("adminStorage.editTitle", { name: b.name })} size="sm">
         <form onSubmit={save} className="admin-storage-form">
@@ -166,6 +167,7 @@ function BackendCard({ b, onChanged }: { b: StorageBackendInfo; onChanged: (o: O
               <FormField label={t("adminStorage.newSecretKey")} helpText={t("adminStorage.newSecretKeyHelp")}><Input type="password" autoComplete="off" value={form.secretAccessKey} onChange={(e) => setForm({ ...form, secretAccessKey: e.target.value })} /></FormField>
             </>
           )}
+          {error && <p className="admin-status-err-text" role="alert">{error}</p>}
           <div className="admin-modal-actions">
             <Button size="sm" type="button" onClick={() => setEditOpen(false)}>{t("adminStatus.cancel")}</Button>
             <Button size="sm" variant="primary" type="submit" disabled={busy} loading={busy}>{t("adminStatus.save")}</Button>
@@ -352,7 +354,7 @@ export function AdminStoragePanel() {
 
       <section aria-label={t("adminStorage.listLabel")} className="admin-status-section">
         <ul className="admin-status-integrations">
-          {o.backends.map((b) => <BackendCard key={`${b.id}-${b.lastCheckedAt ?? ""}-${b.name}`} b={b} onChanged={setO} />)}
+          {o.backends.map((b) => <BackendCard key={storageCardKey(b)} b={b} onChanged={setO} />)}
         </ul>
       </section>
 
