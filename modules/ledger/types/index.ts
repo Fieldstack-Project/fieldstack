@@ -192,16 +192,18 @@ export interface ImportMapping {
   outAmountCol?: string;
   /** 수입/지출 구분 열. 없으면 fixedType 사용 */
   typeCol?: string;
-  /** typeCol의 값 중 수입으로 판정할 값들 */
+  /** typeCol의 값 중 수입으로 판정할 값들 (없으면 입금·수입·CR·income) */
   incomeValues?: string[];
-  /** typeCol 없을 때 전체 고정 타입 */
+  /** 전체 고정 타입 — 있으면 다른 판정보다 먼저 */
   fixedType?: EntryType;
   descriptionCol?: string;
   categoryCol?: string;
   paymentMethodCol?: string;
   notesCol?: string;
-  /** 금액 부호로 수입/지출 구분 (양수=수입, 음수=지출) */
+  /** 금액 부호로 수입/지출 구분 (양수=수입, 음수=지출) — fixedType·typeCol이 없을 때 */
   amountSignDeterminesType?: boolean;
+  /** 줄마다 통화가 적힌 열 (앱에서 내보낸 파일). 비었거나 모르는 값이면 파일 통화 */
+  currencyCol?: string;
   /** 파일 전체 통화 (없으면 표시 통화 → KRW) */
   currency?: string;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { dateError, detectFormat, importKeys, parseCsv, parseDate, parseImportRows } from './csv-import.js';
+import type { ImportMapping } from '../types/index.js';
 
 // ── CSV 가져오기 (단계 14 점검) ──
 
@@ -39,6 +40,20 @@ describe('CSV 가져오기', () => {
   it('금액 0 은 파싱 오류', () => {
     const parsed = parseImportRows([['2026-12-01', '0', 'x']], ['날짜', '금액', '내용'], { dateCol: '날짜', amountCol: '금액', descriptionCol: '내용', amountSignDeterminesType: true }, 'KRW');
     expect(parsed[0]!.parseError).toContain('금액');
+  });
+});
+
+describe('CSV 수입·지출 판정', () => {
+  const headers = ['날짜', '금액', '내용', '구분'];
+  const rows = [['2026-12-01', '5000', 'a', '출금'], ['2026-12-02', '7000', 'b', '입금']];
+  const types = (over: Partial<ImportMapping>) =>
+    parseImportRows(rows, headers, { ...detectFormat(headers), ...over }, 'KRW').map((r) => r.mapped.type);
+
+  it('열 맞추기에서 고른 유형·구분 열이 금액 부호보다 먼저다', () => {
+    expect(detectFormat(headers).amountSignDeterminesType).toBe(true);
+    expect(types({})).toEqual(['income', 'income']); // 고르기 전: 부호로 판정
+    expect(types({ typeCol: '구분' })).toEqual(['expense', 'income']);
+    expect(types({ fixedType: 'expense' })).toEqual(['expense', 'expense']);
   });
 });
 

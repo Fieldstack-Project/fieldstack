@@ -99,6 +99,7 @@ export const ImportMappingSchema = z.object({
   paymentMethodCol: z.string().optional(),
   notesCol: z.string().optional(),
   amountSignDeterminesType: z.boolean().optional(),
+  currencyCol: z.string().optional(),
   currency: z.enum(CURRENCIES).optional(),
 });
 

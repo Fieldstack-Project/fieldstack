@@ -9,6 +9,7 @@
 
 import { createHash } from 'node:crypto';
 
+import { CURRENCIES } from './validation.js';
 import type { EntryType, ImportMapping, ImportPreviewRow } from '../types/index.js';
 
 // ── CSV 기본 파서 ─────────────────────────────────────────────
@@ -125,6 +126,7 @@ export function detectFormat(headers: string[]): ImportMapping {
   const hs = headers.map((h) => h.trim());
 
   const detections: FormatDetection[] = [
+    detectOwnExport(hs), // 이름이 겹치는 은행 형식보다 먼저 (같은 점수면 앞의 것)
     detectKbBank(hs),
     detectShinhanBank(hs),
     detectHanaBank(hs),
@@ -144,6 +146,25 @@ function col(headers: string[], candidates: string[]): string | undefined {
     if (found) return found;
   }
   return undefined;
+}
+
+/** 이 앱에서 내보낸 CSV (service.ts exportEntriesCsv): 금액은 늘 양수이고 수입·지출은 유형 열에 있다 */
+function detectOwnExport(hs: string[]): FormatDetection {
+  const own = ['날짜', '유형', '금액', '통화', '카테고리', '내용', '결제수단', '메모'].every((h) => hs.includes(h));
+  if (!own) return { mapping: detectGeneric(hs).mapping, confidence: 0 };
+  return {
+    mapping: {
+      dateCol: '날짜',
+      amountCol: '금액',
+      typeCol: '유형',
+      currencyCol: '통화',
+      categoryCol: '카테고리',
+      descriptionCol: '내용',
+      paymentMethodCol: '결제수단',
+      notesCol: '메모',
+    },
+    confidence: 1,
+  };
 }
 
 function detectKbBank(hs: string[]): FormatDetection {
@@ -333,18 +354,21 @@ export function parseAmount(raw: string): number | null {
 
 // ── 수입/지출 판정 ─────────────────────────────────────────────
 
+const INCOME_VALUES = ['입금', '수입', 'CR', 'income'];
+
+/** 사용자가 고른 것(고정 → 구분 열)이 먼저, 둘 다 없을 때만 금액의 부호 */
 export function determineType(
   mapping: ImportMapping,
   row: Record<string, string>,
   amount: number,
 ): EntryType {
+  if (mapping.fixedType) return mapping.fixedType;
+  if (mapping.typeCol) {
+    const val = (row[mapping.typeCol] ?? '').trim().toLowerCase();
+    return (mapping.incomeValues ?? INCOME_VALUES).some((v) => val.includes(v.toLowerCase())) ? 'income' : 'expense';
+  }
   if (mapping.amountSignDeterminesType) {
     return amount >= 0 ? 'income' : 'expense';
-  }
-  if (mapping.fixedType) return mapping.fixedType;
-  if (mapping.typeCol && mapping.incomeValues) {
-    const val = (row[mapping.typeCol] ?? '').trim();
-    return mapping.incomeValues.some((v) => val.includes(v)) ? 'income' : 'expense';
   }
   return 'expense';
 }
@@ -388,7 +412,10 @@ export function parseImportRows(
       raw[h] = cols[i] ?? '';
     });
 
-    const mapped: ImportPreviewRow['mapped'] = { currency };
+    const rowCurrency = mapping.currencyCol ? (raw[mapping.currencyCol] ?? '').trim().toUpperCase() : '';
+    const mapped: ImportPreviewRow['mapped'] = {
+      currency: (CURRENCIES as readonly string[]).includes(rowCurrency) ? rowCurrency : currency,
+    };
     let parseError: string | undefined;
 
     // 날짜
@@ -410,6 +437,7 @@ export function parseImportRows(
       } else {
         parseError = parseError ?? `금액 파싱 실패: 입금 "${raw[mapping.amountCol] ?? ''}" / 출금 "${raw[mapping.outAmountCol] ?? ''}"`;
       }
+      if (mapped.type && mapping.fixedType) mapped.type = mapping.fixedType;
     } else {
       const rawAmt = raw[mapping.amountCol] ?? '';
       const rawNum = parseAmount(rawAmt);
@@ -425,7 +453,7 @@ export function parseImportRows(
     if (mapping.descriptionCol) mapped.description = raw[mapping.descriptionCol] ?? '';
     if (mapping.categoryCol) mapped.categoryName = raw[mapping.categoryCol] ?? '';
     if (mapping.paymentMethodCol) mapped.paymentMethodName = raw[mapping.paymentMethodCol] ?? '';
-    if (mapping.notesCol) mapped.notes = raw[mapping.notesCol] ?? '';
+    if (mapping.notesCol) mapped.notes = raw[mapping.notesCol] || undefined;
 
     return { rowIndex: idx, raw, mapped, parseError, importKey: keys[idx]! };
   });

@@ -1393,6 +1393,7 @@ interface ImportMapping {
   paymentMethodCol?: string;
   notesCol?: string;
   amountSignDeterminesType?: boolean;
+  currencyCol?: string;
   currency?: string;
 }
 

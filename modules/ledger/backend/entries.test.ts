@@ -108,3 +108,29 @@ describe('목록 쪽 나누기', () => {
     }
   });
 });
+
+describe('내보낸 CSV 를 다시 가져오기', () => {
+  it('다른 계정에 넣어도 수입·지출, 통화, 카테고리, 결제 수단이 그대로다', async () => {
+    const NEW_USER = '0b6f1b9e-7777-4222-8333-444455556666';
+    for (const { name, svc } of backends) {
+      for (const u of [USER, NEW_USER]) {
+        await svc.createCategory(u, { name: '구독료', type: 'expense' });
+        await svc.createPaymentMethod(u, { name: '해외 카드', type: 'credit_card' });
+      }
+      const cat = (await svc.listCategories(USER)).find((c) => c.name === '구독료')!;
+      const card = (await svc.listPaymentMethods(USER)).find((m) => m.name === '해외 카드')!;
+      const base = { date: '2026-07-05', categoryId: cat.id, paymentMethodId: card.id };
+      await svc.createEntry(USER, { ...base, amount: 10.99, currency: 'USD', type: 'expense', description: 'Cloud, "Pro"', notes: '메모' });
+      await svc.createEntry(USER, { date: '2026-07-10', amount: 50000, type: 'income', description: '환급' });
+
+      const csv = Buffer.from(await svc.exportEntriesCsv(USER, { year: 2026, month: 7 }), 'utf-8');
+      const preview = await svc.importPreview(NEW_USER, csv);
+      await svc.importCommit(NEW_USER, csv, preview.detectedMapping, true);
+      const { items } = await svc.listEntries(NEW_USER, { year: 2026, month: 7, page: 1, limit: 20 });
+      expect(items.map((e) => [e.date, e.type, e.amount, e.currency, e.categoryName, e.paymentMethodName, e.description, e.notes]), name).toEqual([
+        ['2026-07-10', 'income', 50000, 'KRW', null, null, '환급', null],
+        ['2026-07-05', 'expense', 10.99, 'USD', '구독료', '해외 카드', 'Cloud, "Pro"', '메모'],
+      ]);
+    }
+  });
+});
