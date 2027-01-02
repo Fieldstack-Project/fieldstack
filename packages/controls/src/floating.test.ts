@@ -14,6 +14,12 @@ describe('떠 있는 것의 자리', () => {
     expect(placeFloating(button(300, 20), box, view, { side: 'top', align: 'start' }).side).toBe('bottom');
   });
 
+  it('옆에도 두고, 옆에 자리가 없으면 반대쪽으로', () => {
+    expect(placeFloating(button(300, 300), box, view, { side: 'right', align: 'center' })).toEqual({ left: 344, top: 266, side: 'right' });
+    expect(placeFloating(button(900, 300), box, view, { side: 'right', align: 'center' })).toEqual({ left: 696, top: 266, side: 'left' });
+    expect(placeFloating(button(10, 2), box, view, { side: 'right', align: 'center' })).toEqual({ left: 54, top: 8, side: 'right' });
+  });
+
   it('끝·가운데 맞춤, 그리고 화면 밖으로 나가지 않는다', () => {
     expect(placeFloating(button(500, 100), box, view, { side: 'bottom', align: 'end' }).left).toBe(340);
     expect(placeFloating(button(500, 100), box, view, { side: 'bottom', align: 'center' }).left).toBe(420);

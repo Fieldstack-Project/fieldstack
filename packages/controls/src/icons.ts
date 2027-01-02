@@ -54,8 +54,11 @@ import {
   LogOut,
   Mail,
   Menu,
+  Monitor,
+  Moon,
   PanelLeft,
   Pencil,
+  Plug,
   Plus,
   RotateCcw,
   ScrollText,
@@ -63,6 +66,7 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  Sun,
   Ticket,
   TriangleAlert,
   Tv,
@@ -109,6 +113,12 @@ const ICONS = {
   'rotate-ccw': RotateCcw,
   'lock-keyhole': LockKeyhole,
   'scroll-text': ScrollText,
+  plug: Plug, // 외부 API
+
+  // 화면 모드
+  sun: Sun,
+  moon: Moon,
+  monitor: Monitor,
 
   // 로그인·보안
   lock: Lock,

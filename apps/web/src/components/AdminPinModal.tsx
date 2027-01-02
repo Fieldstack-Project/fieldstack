@@ -152,6 +152,7 @@ export function AdminPinModal({ mode = "verify", onVerified, onClose }: AdminPin
             if (!isLocked) setError("");
           }}
           disabled={isLocked || isVerifying}
+          autoFocus
           error={isSetup ? undefined : errorText}
         />
         {isSetup && (

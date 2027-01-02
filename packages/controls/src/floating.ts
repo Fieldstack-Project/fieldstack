@@ -1,7 +1,7 @@
 // 메뉴·도움말처럼 단추 옆에 떠 있는 것의 자리 (순수 함수 — 시험은 floating.test.ts).
 // 원하는 쪽에 자리가 없으면 반대쪽으로 뒤집고, 화면 밖으로 나가지 않게 당긴다.
 
-export type FloatingSide = 'top' | 'bottom';
+export type FloatingSide = 'top' | 'bottom' | 'left' | 'right';
 export type FloatingAlign = 'start' | 'center' | 'end';
 
 export interface FloatingRect {
@@ -26,25 +26,29 @@ export function placeFloating(
   viewport: { width: number; height: number },
   { side, align, gap = 4, margin = 8 }: FloatingOptions,
 ): { left: number; top: number; side: FloatingSide } {
-  const above = anchor.top - gap - box.height;
-  const below = anchor.top + anchor.height + gap;
-  const fitsAbove = above >= margin;
-  const fitsBelow = below + box.height <= viewport.height - margin;
-  const placed: FloatingSide =
-    side === 'bottom' ? (fitsBelow || !fitsAbove ? 'bottom' : 'top') : fitsAbove || !fitsBelow ? 'top' : 'bottom';
+  const beside = side === 'left' || side === 'right';
 
-  const wanted =
-    align === 'start'
-      ? anchor.left
-      : align === 'end'
-        ? anchor.left + anchor.width - box.width
-        : anchor.left + (anchor.width - box.width) / 2;
+  // 단추에서 떨어지는 방향: before = 위·왼쪽, after = 아래·오른쪽
+  const [start, length, size, limit] = beside
+    ? [anchor.left, anchor.width, box.width, viewport.width]
+    : [anchor.top, anchor.height, box.height, viewport.height];
+  const before = start - gap - size;
+  const after = start + length + gap;
+  const fitsBefore = before >= margin;
+  const fitsAfter = after + size <= limit - margin;
+  const wantsAfter = side === 'bottom' || side === 'right';
+  const isAfter = wantsAfter ? fitsAfter || !fitsBefore : !fitsBefore && fitsAfter;
 
-  const clamp = (v: number, size: number, max: number) => Math.max(margin, Math.min(v, max - margin - size));
+  // 단추와 나란히 맞추는 방향
+  const [from, span, width] = beside ? [anchor.top, anchor.height, box.height] : [anchor.left, anchor.width, box.width];
+  const aligned = align === 'start' ? from : align === 'end' ? from + span - width : from + (span - width) / 2;
+
+  const clamp = (v: number, boxSize: number, max: number) => Math.max(margin, Math.min(v, max - margin - boxSize));
+  const away = isAfter ? after : before;
   return {
-    left: clamp(wanted, box.width, viewport.width),
-    top: clamp(placed === 'bottom' ? below : above, box.height, viewport.height),
-    side: placed,
+    left: clamp(beside ? away : aligned, box.width, viewport.width),
+    top: clamp(beside ? aligned : away, box.height, viewport.height),
+    side: beside ? (isAfter ? 'right' : 'left') : isAfter ? 'bottom' : 'top',
   };
 }
 

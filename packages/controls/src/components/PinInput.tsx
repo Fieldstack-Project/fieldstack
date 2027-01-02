@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { controlLabels } from '../labels.js';
 
@@ -9,6 +9,8 @@ export interface PinInputProps {
   onChange: (value: string) => void;
   error?: string;
   disabled?: boolean;
+  /** 창을 열면 바로 칠 수 있게. 확인하느라 잠깐 꺼졌다 켜질 때도 초점을 돌려준다 */
+  autoFocus?: boolean;
   className?: string;
 }
 
@@ -18,9 +20,15 @@ export function PinInput({
   onChange,
   error,
   disabled = false,
+  autoFocus = false,
   className = '',
 }: PinInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // 꺼진 칸은 초점을 잃는다 — 틀린 뒤 다시 켜지면 그대로 이어 칠 수 있게
+  useEffect(() => {
+    if (autoFocus && !disabled) inputRef.current?.focus();
+  }, [autoFocus, disabled]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const sanitized = e.target.value.replace(/\D/g, '').slice(0, length);
@@ -38,6 +46,7 @@ export function PinInput({
         onChange={handleChange}
         maxLength={length}
         disabled={disabled}
+        autoFocus={autoFocus}
         autoComplete="off"
         aria-label={controlLabels().pinInput}
         aria-invalid={error ? true : undefined}
