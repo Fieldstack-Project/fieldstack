@@ -59,6 +59,7 @@ import {
   getInitialRoute,
   getRouteFromHash,
   getSubRouteFromHash,
+  signedInHash,
 } from "./routeConfig";
 
 function runWhenBrowserIdle(task: () => void): () => void {
@@ -209,12 +210,16 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
 
   useEffect(() => {
     const handleHashChange = () => {
+      const signedIn = authSession.get(SS.auth) === "true";
+      // 로그인한 뒤 "뒤로 가기"로 #login 에 오거나 모르는 주소면 홈으로 (방문 기록에는 그 자리를 바꿔 남긴다)
+      const hash = signedInHash(window.location.hash, signedIn);
+      if (hash !== window.location.hash) window.history.replaceState(null, "", hash);
       const next = getRouteFromHash(window.location.hash);
       const nextSub = getSubRouteFromHash(window.location.hash);
       setRoute(next);
       setSubRoute(nextSub);
       // 비인증 상태에서 app route로 hash 변경 시 redirect 대상 갱신
-      if (authSession.get(SS.auth) !== "true" && canStoreRedirectTarget(next)) {
+      if (!signedIn && canStoreRedirectTarget(next)) {
         setRedirectAfterLogin(next);
       }
     };

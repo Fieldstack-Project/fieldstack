@@ -36,12 +36,16 @@ export function getRouteFromHash(rawHash: string): RouteKey {
   return "login";
 }
 
+/** 로그인한 채 화면이 없는 주소("/"·"#login"·모르는 주소)로 오면 홈 주소로 바꾼다 — 로그인 화면을 다시 보이지 않게 */
+export function signedInHash(rawHash: string, signedIn: boolean): string {
+  return signedIn && getRouteFromHash(rawHash) === "login" ? "#home" : rawHash;
+}
+
 /**
  * 앱을 열 때의 첫 라우트. 로그인이 남아 있으면("로그인 상태 유지") 화면을 정하지 않은 주소("/"·"#login")는 홈으로 연다.
  */
 export function getInitialRoute(rawHash: string, signedIn: boolean): RouteKey {
-  const route = getRouteFromHash(rawHash);
-  return signedIn && route === "login" ? "home" : route;
+  return getRouteFromHash(signedInHash(rawHash, signedIn));
 }
 
 /**
