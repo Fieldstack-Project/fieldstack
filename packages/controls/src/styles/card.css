@@ -17,6 +17,7 @@
 }
 .fs-card-icon { margin-top: 3px; color: var(--text-muted); }
 .fs-card-heading { flex: 1; min-width: 0; }
+.fs-card-name { display: flex; align-items: center; }
 .fs-card-title {
   margin: 0;
   font-size: var(--font-size-heading);

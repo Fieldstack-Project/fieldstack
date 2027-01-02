@@ -85,6 +85,9 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     const filled = [['8101', '위키 등불'], ['8102', '위키 등불 2기'], ['8104', null]];
     const plain = [['8101', null], ['8102', null], ['8104', null]];
 
+    // 관리자 화면에서는 MyAnimeList 카드 안의 스위치 하나 — 저장된 값의 이름은 예전 그대로
+    expect((await integrations.list()).filter((x) => x.within === 'mal').map((x) => x.id).sort()).toEqual(['mal-korean-title', 'wikidata']);
+
     // ── MyAnimeList 만 켬 (TMDB 키 없음, Wikidata 공급자 멈춤): 그래도 한국어 제목을 찾음 ──
     expect((await status())['malKorean']).toBe(false);
     await integrations.setKey('mal', FAKE_MAL_KEY);

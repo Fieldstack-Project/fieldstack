@@ -21,6 +21,10 @@ export interface IntegrationStatus {
   id: string;
   name: string;
   description: string;
+  /** 이름 옆 (i)에 보일 자세한 설명 */
+  help: string | null;
+  /** 이 연동의 카드 안에서 켜고 끔 (따로 나오지 않음) */
+  within: string | null;
   usedBy: string;
   homepage: string | null;
   keyMode: "none" | "optional" | "required";
@@ -473,7 +477,7 @@ export function AdminStatusPanel() {
         </div>
       </section>
 
-      {/* 여기는 요약만 — 키·한도·멈춤은 외부 API 화면(AdminIntegrationsPanel)에서 */}
+      {/* 여기는 요약만 — 키·한도·켜고 끄기는 외부 API 화면(AdminIntegrationsPanel)에서 */}
       <section aria-label={t("adminStatus.int.title")} className="admin-status-card">
         <div className="admin-status-card-head">
           <p className="admin-status-card-title">{t("adminStatus.int.title")}</p>
@@ -485,7 +489,7 @@ export function AdminStatusPanel() {
               <tr><th>{t("adminStatus.int.colName")}</th><th>{t("adminStatus.int.usedBy")}</th><th>{t("adminStatus.int.today")}</th><th>{t("adminStatus.mod.colState")}</th></tr>
             </thead>
             <tbody>
-              {r.integrations.items.map((it) => (
+              {r.integrations.items.filter((it) => it.within === null).map((it) => (
                 <tr key={it.id}>
                   <td><strong>{it.name}</strong></td>
                   <td>{it.usedBy}</td>

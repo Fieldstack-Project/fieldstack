@@ -914,11 +914,38 @@ details.admin-status-card > summary {
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
 }
 
-.admin-status-limit-form {
+/* ── 외부 API: 연동마다 카드 하나 (AdminIntegrationsPanel) ────── */
+.admin-int-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.admin-int-key > :first-child {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.admin-int-limit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 110px auto;
-  gap: 8px;
-  align-items: end;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.admin-int-block {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.admin-int-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
 }
 
 .admin-status-table td,
@@ -944,7 +971,7 @@ details.admin-status-card > summary {
     gap: 0;
   }
 
-  .admin-status-limit-form {
+  .admin-int-limit {
     grid-template-columns: 1fr 1fr;
   }
 

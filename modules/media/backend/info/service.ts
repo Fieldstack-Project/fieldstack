@@ -91,15 +91,16 @@ export interface InfoTarget {
 }
 
 /**
- * MyAnimeList 작품의 한국어 제목 찾기 — Wikidata "작품 정보" 공급자와 따로 된 연동이라, 그쪽을 멈춰도 쓰고 이것만 끌 수도 있다.
- * 켜고 끄는 것은 관리자 화면의 연동 목록(처음에는 켜짐).
+ * MyAnimeList 작품의 한국어 제목 찾기 — Wikidata "작품 정보" 공급자와 따로 된 연동(요청 수와 멈춤을 따로 셈).
+ * 관리자 화면에서는 MyAnimeList 카드의 Wikidata 스위치 하나로 둘을 함께 켜고 끈다(처음에는 켜짐).
+ * 예전에 하나만 멈춰 둔 값은 스위치를 누르기 전까지 그대로 지킨다.
  */
 const MAL_KOREAN: IntegrationDef = {
   id: 'mal-korean-title',
   name: 'MyAnimeList 한국어 제목 (Wikidata)',
-  description:
-    'MyAnimeList에는 한국어 제목이 없어 Wikidata에서 찾아 채웁니다 (키 없음). MyAnimeList를 쓸 때만 동작하고, "정보 찾기"의 후보와 고르거나 연결한 작품의 MyAnimeList 번호가 Wikidata로 전송됩니다. "Wikidata 작품 정보"를 멈춰도 동작하며, 쓰지 않으려면 이것을 멈추세요.',
-  usedBy: '미디어 기록 — MyAnimeList 작품 찾기·연결, 받은 정보 갱신(30일마다)',
+  description: 'MyAnimeList 작품의 한국어 제목',
+  within: 'mal',
+  usedBy: '미디어: MyAnimeList 작품 찾기와 연결, 받은 정보 갱신(30일마다)',
   homepage: 'https://www.wikidata.org',
   keyMode: 'none',
   check: async () => void (await namesOfMal(['1'])),

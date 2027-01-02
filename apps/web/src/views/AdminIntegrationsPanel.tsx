@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button, FormField, Icon, Input, Modal, PageHeader, Select } from "@fieldstack/controls";
+import { Button, Card, FormField, Icon, InfoTip, Input, Modal, PageHeader, Select } from "@fieldstack/controls";
 
+import { SwitchRow } from "../components/SwitchRow";
 import { apiFetch } from "../lib/apiFetch";
 import { INTEGRATION_TONE, Pill, Row, when, type IntegrationStatus } from "./AdminStatusPanel";
 
 // ─── 외부 API ───────────────────────────────────────────────────────────────
-// 밖의 서비스(환율·작품 정보 등)마다 키·요청 한도·멈춤을 정한다 (GET /admin/integrations).
+// 밖의 서비스(환율·작품 정보 등)마다 카드 하나 — 켜고 끄기·키·요청 한도 (GET /admin/integrations).
+// 다른 연동에 딸린 것(within — MyAnimeList 의 Wikidata)은 카드를 따로 만들지 않고 그 카드 안의 스위치 하나로 켜고 끈다.
 // 키는 저장만 하고 다시 보여 주지 않는다 (끝자리 모양만). 상태 화면에는 요약만 나온다.
 
 export function AdminIntegrationsPanel() {
@@ -32,6 +34,8 @@ export function AdminIntegrationsPanel() {
 
   useEffect(() => { void load(); }, [load]);
 
+  // 딸린 연동이라도 본래 연동이 없으면 (모듈이 꺼짐 등) 카드로 보인다
+  const hasParent = (it: IntegrationStatus) => it.within !== null && data?.integrations.some((x) => x.id === it.within) === true;
   const keySource = data?.keySource === "env" ? "keyEnv" : data?.keySource === "file" ? "keyFile" : "keyNoneSaved";
   return (
     <>
@@ -43,15 +47,29 @@ export function AdminIntegrationsPanel() {
       {!data && !error && <p className="admin-status-muted">{t("admin.loadingList")}</p>}
       {data?.integrations.length === 0 && <p className="admin-status-muted">{t("adminStatus.int.empty")}</p>}
       {data && data.integrations.length > 0 && (
-        <ul className="admin-status-integrations">
-          {data.integrations.map((it) => <IntegrationCard key={it.id} item={it} onChanged={() => void load()} />)}
-        </ul>
+        <div className="admin-columns">
+          {data.integrations.filter((it) => !hasParent(it)).map((it) => (
+            <IntegrationCard
+              key={it.id}
+              item={it}
+              inner={data.integrations.filter((x) => x.within === it.id)}
+              onChanged={() => void load()}
+            />
+          ))}
+        </div>
       )}
     </>
   );
 }
 
-function IntegrationCard({ item, onChanged }: { item: IntegrationStatus; onChanged: () => void }) {
+interface IntegrationCardProps {
+  item: IntegrationStatus;
+  /** 이 카드 안에서 켜고 끄는 연동 */
+  inner: IntegrationStatus[];
+  onChanged: () => void;
+}
+
+function IntegrationCard({ item, inner, onChanged }: IntegrationCardProps) {
   const { t } = useTranslation();
   const [limitText, setLimitText] = useState(item.limit.count === null ? "" : String(item.limit.count));
   const [period, setPeriod] = useState<"day" | "month">(item.limit.period);
@@ -67,6 +85,7 @@ function IntegrationCard({ item, onChanged }: { item: IntegrationStatus; onChang
   }, [item.limit.count, item.limit.period]);
 
   const call = async (path: string, init: RequestInit, ok: string) => {
+    if (busy) return false;
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -88,16 +107,21 @@ function IntegrationCard({ item, onChanged }: { item: IntegrationStatus; onChang
       setBusy(false);
     }
   };
+  const patch = (id: string, body: { paused?: boolean; limit?: number | null; period?: "day" | "month" }, ok: string) =>
+    call(`/admin/integrations/${id}`, { method: "PATCH", body: JSON.stringify(body) }, ok);
+  const turn = (id: string, on: boolean) => void patch(id, { paused: !on }, t(on ? "adminStatus.int.resumed" : "adminStatus.int.pausedMsg"));
+  const check = (id: string) => void call(`/admin/integrations/${id}/check`, { method: "POST", body: "{}" }, t("adminStatus.int.checkOk"));
 
   const saveLimit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = limitText.trim();
     const limit = trimmed === "" ? null : Number(trimmed);
     if (limit !== null && (!Number.isInteger(limit) || limit < 0)) {
+      setMessage(null);
       setError(t("adminStatus.int.limitInvalid"));
       return;
     }
-    void call(`/admin/integrations/${item.id}`, { method: "PATCH", body: JSON.stringify({ limit, period }) }, t("adminStatus.int.limitSaved"));
+    void patch(item.id, { limit, period }, t("adminStatus.int.limitSaved"));
   };
 
   const saveKey = async (e: FormEvent) => {
@@ -106,95 +130,158 @@ function IntegrationCard({ item, onChanged }: { item: IntegrationStatus; onChang
     setKeyValue("");
     if (done) setKeyOpen(false);
   };
+  const closeKey = () => { setKeyOpen(false); setKeyValue(""); };
 
-  const stateText = t(`adminStatus.intState.${item.state}`);
-  const stateTone = INTEGRATION_TONE[item.state];
-  const limitLabel = item.limit.count === null ? t("adminStatus.int.noLimit") : t(item.limit.period === "day" ? "adminStatus.int.perDay" : "adminStatus.int.perMonth", { count: item.limit.count });
+  const limitChanged = limitText.trim() !== (item.limit.count === null ? "" : String(item.limit.count)) || period !== item.limit.period;
+  const { usage } = item;
 
   return (
-    <li className="admin-status-card admin-status-integration">
-      <div className="admin-status-card-head">
-        <div>
-          <p className="admin-status-card-title">{item.name}</p>
-          <p className="admin-status-muted">{item.description}</p>
-        </div>
-        <Pill tone={stateTone}>{stateText}</Pill>
-      </div>
-      <dl className="admin-status-rows">
-        <Row label={t("adminStatus.int.usedBy")}>{item.usedBy}</Row>
-        <Row label={t("adminStatus.int.periodRequests")}>
-          {t("adminStatus.int.times", { count: item.usage.requests })} <span className="admin-status-muted">({t("adminStatus.int.since", { start: item.usage.periodStart, limit: limitLabel })}{item.limit.isDefault ? ` · ${t("adminStatus.int.default")}` : ""})</span>
-        </Row>
-        <Row label={t("adminStatus.int.today")}>{t("adminStatus.int.todayValue", { count: item.usage.today, failures: item.usage.failures, blocked: item.usage.blocked })}</Row>
-        <Row label={t("adminStatus.int.lastSuccess")}>{when(item.lastSuccessAt)}</Row>
-        {item.lastError && <Row label={t("adminStatus.int.lastError")}><span className="admin-status-err-text">{item.lastError}</span></Row>}
-        <Row label={t("adminStatus.int.apiKey")}>
-          {item.keyMode === "none" ? (
-            <span className="admin-status-muted">{t("adminStatus.int.keyNotNeeded")}</span>
-          ) : item.key.set ? (
-            <>
-              <code>{item.key.hint ?? "••••"}</code>{" "}
-              <span className="admin-status-muted">({t("adminStatus.int.keySavedAt", { at: when(item.key.updatedAt) })}{item.key.readable ? "" : ` · ${t("adminStatus.int.keyUnreadable")}`})</span>
-            </>
-          ) : (
-            <span className={item.keyMode === "required" ? "admin-status-err-text" : "admin-status-muted"}>{t("adminStatus.int.keyNone")}{item.keyMode === "required" ? ` ${t("adminStatus.int.keyRequired")}` : ""}</span>
-          )}
-        </Row>
-      </dl>
+    <Card
+      icon="plug"
+      title={item.name}
+      info={[item.help, t("adminStatus.int.usedByText", { where: item.usedBy })].filter(Boolean).join(" ")}
+      description={item.description}
+      actions={<Pill tone={INTEGRATION_TONE[item.state]}>{t(`adminStatus.intState.${item.state}`)}</Pill>}
+    >
+      <div className="admin-card-rows">
+        <SwitchRow
+          id={`use-${item.id}`}
+          label={t("adminStatus.int.use")}
+          hint={t("adminStatus.int.useHint")}
+          checked={!item.paused}
+          onChange={(on) => turn(item.id, on)}
+        />
 
-      <form className="admin-status-limit-form" onSubmit={saveLimit}>
-        <FormField label={t("adminStatus.int.limitLabel")} htmlFor={`limit-${item.id}`}>
-          <Input id={`limit-${item.id}`} inputMode="numeric" value={limitText} placeholder={t("adminStatus.int.noLimit")}
-            onChange={(e) => setLimitText(e.target.value)} disabled={busy} />
-        </FormField>
-        <FormField label={t("adminStatus.int.periodLabel")} htmlFor={`period-${item.id}`}>
-          <Select id={`period-${item.id}`} value={period} disabled={busy}
-            options={[{ value: "day", label: t("adminStatus.int.day") }, { value: "month", label: t("adminStatus.int.month") }]}
-            onChange={(e) => setPeriod(e.target.value === "day" ? "day" : "month")} />
-        </FormField>
-        <Button size="sm" type="submit" disabled={busy}>{t("adminStatus.int.saveLimit")}</Button>
-      </form>
-
-      <div className="admin-status-actions">
-        <Button size="sm" type="button" disabled={busy}
-          onClick={() => void call(`/admin/integrations/${item.id}`, { method: "PATCH", body: JSON.stringify({ paused: !item.paused }) }, item.paused ? t("adminStatus.int.resumed") : t("adminStatus.int.pausedMsg"))}>
-          {item.paused ? t("adminStatus.int.resume") : t("adminStatus.int.pause")}
-        </Button>
         {item.keyMode !== "none" && (
-          <Button size="sm" type="button" disabled={busy} onClick={() => { setKeyValue(""); setError(null); setKeyOpen(true); }}>
-            {item.key.set ? t("adminStatus.int.changeKey") : t("adminStatus.int.addKey")}
-          </Button>
+          <div className="admin-int-block">
+            <div className="switch-row-name">
+              <p className="switch-row-title">{t("adminStatus.int.apiKey")}</p>
+              <InfoTip about={t("adminStatus.int.apiKey")} text={t("adminStatus.int.keyInfo")} />
+            </div>
+            <div className="admin-int-key">
+              {item.key.set ? (
+                <span>
+                  <code>{item.key.hint ?? "••••"}</code>{" "}
+                  <span className={item.key.readable ? "admin-status-muted" : "admin-status-err-text"}>
+                    {item.key.readable ? t("adminStatus.int.keySavedAt", { at: when(item.key.updatedAt) }) : t("adminStatus.int.keyUnreadable")}
+                  </span>
+                </span>
+              ) : (
+                <span className="admin-status-muted">{t("adminStatus.int.keyNone")}{item.keyMode === "required" ? ` ${t("adminStatus.int.keyRequired")}` : ""}</span>
+              )}
+              <Button size="sm" type="button" disabled={busy} onClick={() => { setKeyValue(""); setError(null); setKeyOpen(true); }}>
+                {item.key.set ? t("adminStatus.int.changeKey") : t("adminStatus.int.addKey")}
+              </Button>
+              {item.key.set && (
+                <Button size="sm" variant="ghost" type="button" disabled={busy}
+                  onClick={() => void call(`/admin/integrations/${item.id}/key`, { method: "DELETE" }, t("adminStatus.int.keyRemoved"))}>
+                  {t("adminStatus.int.removeKey")}
+                </Button>
+              )}
+            </div>
+          </div>
         )}
-        {item.keyMode !== "none" && item.key.set && (
-          <Button size="sm" variant="ghost" type="button" disabled={busy}
-            onClick={() => void call(`/admin/integrations/${item.id}/key`, { method: "DELETE" }, t("adminStatus.int.keyRemoved"))}>
-            {t("adminStatus.int.removeKey")}
-          </Button>
-        )}
-        {item.canCheck && (
-          <Button size="sm" variant="ghost" type="button" disabled={busy || item.paused}
-            title={t("adminStatus.int.checkTitle")}
-            onClick={() => void call(`/admin/integrations/${item.id}/check`, { method: "POST", body: "{}" }, t("adminStatus.int.checkOk"))}>
-            {t("adminStatus.int.check")}
-          </Button>
-        )}
-        {item.homepage && <a className="admin-status-link" href={item.homepage} target="_blank" rel="noreferrer">{t("adminStatus.int.homepage")} <Icon name="external-link" size="sm" /></a>}
-      </div>
-      {message && <p className="admin-status-ok-text" role="status">{message}</p>}
-      {error && !keyOpen && <p className="admin-status-err-text" role="alert">{error}</p>}
 
-      <Modal open={keyOpen} onClose={() => { setKeyOpen(false); setKeyValue(""); }} title={t("adminStatus.int.keyModalTitle", { name: item.name })} size="sm">
+        {inner.length > 0 && <WikidataRow items={inner} busy={busy} onTurn={turn} onCheck={check} onClearLimit={(id) => void patch(id, { limit: null }, t("adminStatus.int.limitSaved"))} />}
+
+        <form className="admin-int-block" onSubmit={saveLimit}>
+          <div className="switch-row-name">
+            <label htmlFor={`limit-${item.id}`}>{t("adminStatus.int.limit")}</label>
+            <InfoTip about={t("adminStatus.int.limit")} text={t("adminStatus.int.limitInfo")} />
+          </div>
+          <div className="admin-int-limit">
+            <Input id={`limit-${item.id}`} inputMode="numeric" value={limitText} placeholder={t("adminStatus.int.noLimit")}
+              onChange={(e) => setLimitText(e.target.value)} />
+            <Select aria-label={t("adminStatus.int.period")} value={period}
+              options={[{ value: "day", label: t("adminStatus.int.day") }, { value: "month", label: t("adminStatus.int.month") }]}
+              onChange={(e) => setPeriod(e.target.value === "day" ? "day" : "month")} />
+            <Button size="sm" type="submit" disabled={busy || !limitChanged}>{t("adminStatus.int.saveLimit")}</Button>
+          </div>
+        </form>
+
+        <dl className="admin-int-block admin-status-rows">
+          <Row label={t("adminStatus.int.requests")}>
+            {item.limit.period === "day" ? t("adminStatus.int.requestsDay", { today: usage.today }) : t("adminStatus.int.requestsMonth", { today: usage.today, count: usage.requests })}
+            {usage.failures + usage.blocked > 0 && <span className="admin-status-muted"> ({t("adminStatus.int.problems", { failures: usage.failures, blocked: usage.blocked })})</span>}
+          </Row>
+          <Row label={t("adminStatus.int.lastSuccess")}>{when(item.lastSuccessAt)}</Row>
+          {item.lastError && <Row label={t("adminStatus.int.lastError")}><span className="admin-status-err-text">{item.lastError}</span></Row>}
+        </dl>
+
+        <div className="admin-int-foot">
+          {item.canCheck && (
+            <Button size="sm" type="button" disabled={busy || item.paused} title={t("adminStatus.int.checkTitle")} onClick={() => check(item.id)}>
+              {t("adminStatus.int.check")}
+            </Button>
+          )}
+          {item.homepage && <a className="admin-status-link" href={item.homepage} target="_blank" rel="noreferrer">{t("adminStatus.int.homepage")} <Icon name="external-link" size="sm" /></a>}
+        </div>
+        {message && <p className="admin-status-ok-text" role="status">{message}</p>}
+        {error && !keyOpen && <p className="admin-status-err-text" role="alert">{error}</p>}
+      </div>
+
+      <Modal open={keyOpen} onClose={closeKey} title={t("adminStatus.int.keyModalTitle", { name: item.name })} size="sm">
         <form onSubmit={(e) => void saveKey(e)} style={{ display: "grid", gap: 12 }}>
-          <FormField label={t("adminStatus.int.newKey")} helpText={t("adminStatus.int.newKeyHelp")}>
-            <Input type="password" autoComplete="off" value={keyValue} onChange={(e) => setKeyValue(e.target.value)} autoFocus />
+          <FormField label={t("adminStatus.int.newKey")} htmlFor={`key-${item.id}`} helpText={t("adminStatus.int.newKeyHelp")}>
+            <Input id={`key-${item.id}`} type="password" autoComplete="off" value={keyValue} onChange={(e) => setKeyValue(e.target.value)} autoFocus />
           </FormField>
           {error && <p className="admin-status-err-text" role="alert">{error}</p>}
           <div className="admin-modal-actions">
-            <Button size="sm" type="button" onClick={() => { setKeyOpen(false); setKeyValue(""); }}>{t("adminStatus.cancel")}</Button>
+            <Button size="sm" type="button" onClick={closeKey}>{t("adminStatus.cancel")}</Button>
             <Button size="sm" variant="primary" type="submit" disabled={busy || keyValue.trim() === ""} loading={busy}>{t("adminStatus.save")}</Button>
           </div>
         </form>
       </Modal>
-    </li>
+    </Card>
+  );
+}
+
+interface WikidataRowProps {
+  items: IntegrationStatus[];
+  busy: boolean;
+  onTurn: (id: string, on: boolean) => void;
+  onCheck: (id: string) => void;
+  onClearLimit: (id: string) => void;
+}
+
+/**
+ * MyAnimeList 카드 안의 Wikidata 스위치. 서버에는 연동이 둘(작품 정보·한국어 제목)이지만 하나로 켜고 끈다.
+ * 예전에 하나만 꺼 둔 값이 남아 있으면 켜진 것으로 보이고, 누르면 그때 둘이 같아진다.
+ */
+function WikidataRow({ items, busy, onTurn, onCheck, onClearLimit }: WikidataRowProps) {
+  const { t } = useTranslation();
+  const active = items.filter((it) => !it.paused);
+  const on = active.length > 0;
+  const checkable = active.find((it) => it.canCheck);
+  const failed = active.find((it) => it.state === "error" && it.lastError);
+  // 예전 화면에서 정해 둔 한도 — 여기서는 새로 정하지 않고 없애기만 한다
+  const limited = items.filter((it) => it.limit.count !== null);
+  return (
+    <div className="admin-int-block">
+      <SwitchRow
+        id="use-wikidata"
+        label={t("adminStatus.int.wikidata.label")}
+        hint={t("adminStatus.int.wikidata.hint")}
+        info={t("adminStatus.int.wikidata.info")}
+        checked={on}
+        onChange={(next) => items[0] && onTurn(items[0].id, next)}
+      />
+      {failed && <p className="admin-status-err-text">{failed.lastError}</p>}
+      {limited.map((it) => (
+        <div key={it.id} className="admin-security-row">
+          <p className="admin-status-muted">
+            {t("adminStatus.int.wikidata.limited", { limit: t(it.limit.period === "day" ? "adminStatus.int.perDay" : "adminStatus.int.perMonth", { count: it.limit.count ?? 0 }) })}
+          </p>
+          <Button size="sm" type="button" disabled={busy} onClick={() => onClearLimit(it.id)}>{t("adminStatus.int.wikidata.clearLimit")}</Button>
+        </div>
+      ))}
+      {checkable && (
+        <div>
+          <Button size="sm" variant="ghost" type="button" disabled={busy} title={t("adminStatus.int.checkTitle")} onClick={() => onCheck(checkable.id)}>
+            {t("adminStatus.int.wikidata.check")}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

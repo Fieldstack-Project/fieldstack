@@ -21,7 +21,15 @@ export interface IntegrationDefinition {
   /** 소문자·숫자·-·_ (예: frankfurter) */
   id: string;
   name: string;
+  /** 무엇을 주는지 짧은 한 줄 */
   description: string;
+  /** 이름 옆 (i)에 보일 자세한 설명 (키를 어디서 받는지, 무엇을 밖으로 보내는지) */
+  help?: string;
+  /**
+   * 다른 연동의 카드 안에서 켜고 끄는 연동이면 그 연동의 id. 화면에 따로 나오지 않고,
+   * 같은 값을 가진 연동은 스위치 하나로 함께 켜고 끈다 (멈춤은 연동마다 따로 저장).
+   */
+  within?: string;
   /** 누가 쓰는지 (예: "Core 환율 변환") */
   usedBy: string;
   /** 제공자 주소 (화면에 링크로) */
@@ -57,6 +65,8 @@ export interface IntegrationStatus {
   id: string;
   name: string;
   description: string;
+  help: string | null;
+  within: string | null;
   usedBy: string;
   homepage: string | null;
   keyMode: KeyMode;
@@ -139,6 +149,12 @@ export class IntegrationService {
 
   public has(id: string): boolean {
     return this.defs.has(id);
+  }
+
+  /** 스위치 하나로 함께 켜고 끄는 연동들 (자기 자신 포함) */
+  public switchedWith(id: string): string[] {
+    const { within } = this.def(id);
+    return within === undefined ? [id] : [...this.defs.values()].filter((d) => d.within === within).map((d) => d.id);
   }
 
   public get keySource(): SecretKeySource {
@@ -359,6 +375,8 @@ export class IntegrationService {
       id: def.id,
       name: def.name,
       description: def.description,
+      help: def.help ?? null,
+      within: def.within ?? null,
       usedBy: def.usedBy,
       homepage: def.homepage ?? null,
       keyMode: def.keyMode,
