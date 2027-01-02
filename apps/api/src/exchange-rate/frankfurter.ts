@@ -17,8 +17,8 @@ const BASE_URL = 'https://api.frankfurter.app';
 export const FRANKFURTER_INTEGRATION: IntegrationDefinition = {
   id: 'frankfurter',
   name: 'Frankfurter 환율',
-  description: '유럽중앙은행 기준 환율 (무료, API 키 없음). 받은 환율은 DB에 저장해 다시 묻지 않습니다.',
-  usedBy: 'Core 환율 조회·변환 (/core/exchange-rates)',
+  description: '유럽중앙은행 기준 환율 (무료, API 키 없음). 받은 환율은 DB에 저장해 지난 날짜의 환율은 다시 묻지 않고, 최신 환율은 6시간이 지나면 다시 받습니다.',
+  usedBy: '가계부·구독의 환산, Core 환율 조회·변환 (/core/exchange-rates)',
   homepage: 'https://www.frankfurter.app',
   keyMode: 'none',
   check: async () => {

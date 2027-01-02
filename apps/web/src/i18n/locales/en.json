@@ -151,7 +151,7 @@
       "none": "No modules installed."
     },
     "moduleOrder": {
-      "hint": "The sidebar and home use this order. Drag, or use the up and down buttons. A module you turn off leaves the order, and goes to the bottom when you turn it back on.",
+      "hint": "The sidebar and home use this order. Drag, or use the up and down buttons. Once you have changed the order, a module you turn off leaves it, and goes to the bottom when you turn it back on.",
       "up": "Move {{name}} up",
       "down": "Move {{name}} down",
       "moved": "{{name}}: position {{position}} of {{total}}"
@@ -492,13 +492,13 @@
     "passwordLoginDesc": "Sign in with email and password.",
     "passkeyLogin": "Passkey sign-in",
     "passkeyLoginDesc": "Sign in with a device's fingerprint, face or PIN, or a security key, instead of a password. When on, people can add passkeys in their personal settings.",
-    "passkeyAddressPinned": "Passkeys work only at the configured address ({{address}}) and at localhost on the server itself. If you change that address, existing passkeys stop working and must be added again at the new one.",
+    "passkeyAddressPinned": "Passkeys work only at the configured address ({{address}}) and at localhost on the server itself. If the domain name in that address changes, existing passkeys stop working and must be added again at the new one. If a Relying Party ID is set, this happens only when that value changes.",
     "passkeyAddressOpen": "Passkeys are tied to the address where they were added (now: {{host}}). If the address changes, existing passkeys stop working and must be added again at the new one.",
     "passkeySite": {
       "rpId": "Relying Party ID (domain)",
-      "rpIdHelp": "The domain name passkeys are tied to (e.g. example.com). If blank, the addresses in the server settings (ALLOWED_ORIGINS, APP_URL) are used, or else the name in the address you opened.",
+      "rpIdHelp": "The domain name passkeys are tied to (e.g. example.com). If blank, the name in the address open when a passkey is added is used.",
       "origins": "Allowed origins",
-      "originsHelp": "Addresses where passkeys work, one per line (e.g. https://fieldstack.example.com). If blank, only addresses with exactly the domain above work. You don't need to list localhost on the server itself.",
+      "originsHelp": "Addresses where passkeys work, one per line (e.g. https://fieldstack.example.com). If blank, only the addresses in the server settings (ALLOWED_ORIGINS, APP_URL) that belong to the domain above work. If there are none, addresses with exactly the domain above work, or any address if the domain is blank too. You don't need to list localhost on the server itself.",
       "rpIdWarning": "If the Relying Party ID changes, existing passkeys stop working and must be added again at the new address. Changing it back makes them work again.",
       "lost": "{{count}} passkey(s) that work now will stop working.",
       "thisAddress": "After saving, passkeys won't work at the address you have open ({{address}}). To keep using them here, add it to the allowed origins.",
@@ -522,14 +522,14 @@
         "too_many": "You can list up to 20 origins (now {{value}})."
       }
     },
-    "passkeyNeedsAdmin": "Password sign-in can be turned off only when at least one admin has a passkey. Turn on passkey sign-in and save, then add a passkey in personal settings.",
+    "passkeyNeedsAdmin": "Password sign-in can be turned off only when at least one admin has a passkey or has linked single sign-on. Turn on that sign-in method and save, then add a passkey or link your account in personal settings.",
     "usersWithoutPasskey": "{{count}} active user(s) have no passkey. With password sign-in off, they can't sign in. People you invite with an invite link can sign up with a passkey.",
     "selfPasskeyDone": "Your account has a passkey (counts as two-step verification).",
     "mfaSelfRequired": "Not saved: your own account has neither two-step verification (authenticator app) nor a usable passkey, so you would lock yourself out.",
     "registration": "Let anyone sign up",
     "registrationDesc": "When off, people can only sign up with an invite link made by an admin (default). Invite links keep working when this is on.",
     "registrationNeedsPassword": "Password sign-in is off, so nobody can sign up on their own right now. People with an invite link can sign up with a passkey.",
-    "noSmtp": "There's no mail server (SMTP) yet, so emails aren't verified at sign-up — accounts that signed up on their own or with an invite link without a set email can be used right away as regular users and are marked \"Email not verified\" in the user list.",
+    "noSmtp": "There's no mail server (SMTP) yet, so emails aren't verified at sign-up — accounts that signed up on their own or with an invite link without a set email can be used right away as regular users and are marked \"Email not verified\" in the user list. Accounts that signed up with single sign-on count as verified if the provider has verified the email.",
     "requireMfa": "Require two-step verification for every account",
     "requireMfaDesc": "When on, users without an authenticator app or a passkey must finish enrolling after sign-in before using the app. Passkeys count only while passkey sign-in is on.",
     "selfTotpDone": "Your account has two-step verification set up.",
@@ -569,7 +569,6 @@
       "copyUri": "Copy {{uri}}",
       "proven": "Sign-in has worked with the current settings. Active users linked: {{count}}.",
       "notProven": "Nobody has signed in with the current settings yet. Link your own account in personal settings to check them.",
-      "needsAdmin": "Password sign-in can be turned off only when at least one admin has linked single sign-on. Turn it on and save, then link it in personal settings.",
       "usersWithout": "{{count}} active user(s) can't use any of the remaining methods. With password sign-in off, they can't sign in.",
       "clear": "Clear provider settings",
       "trustMfa": "Count single sign-on as two-step verification",
@@ -955,12 +954,12 @@
     "deleteUser": {
       "title": "Delete user",
       "descBefore": "The account ",
-      "descAfter": " and its sessions, TOTP, passkeys and password setup tokens will all be deleted.",
-      "note": "This can't be undone. Deleting asks for the admin PIN."
+      "descAfter": " and its sessions, TOTP, passkeys, single sign-on links, password setup tokens, shared links and notifications will all be deleted. What this user entered in the ledger, subscriptions and media stays in the database.",
+      "note": "This can't be undone. Deleting asks for the admin PIN (not again within 5 minutes of a correct PIN)."
     },
     "resetPasskeys": {
       "title": "Remove all passkeys",
-      "desc": "Removes all {{n}} passkey(s) of this user and signs them out on every device. Use this when a device is lost. This can't be undone, and it asks for the admin PIN.",
+      "desc": "Removes all {{n}} passkey(s) of this user and signs them out on every device. Use this when a device is lost. This can't be undone, and it asks for the admin PIN (not again within 5 minutes of a correct PIN).",
       "submit": "Remove all"
     },
     "modules": {
@@ -998,7 +997,7 @@
       "partialDesc2": "Accounts, settings, invite links and module data (ledger, subscriptions, …) stay.",
       "button": "Reset",
       "partialConfirm1": "All shared links and their view history will be deleted.",
-      "partialConfirm2": "Continue? (Running it asks for the admin PIN)",
+      "partialConfirm2": "Continue? (Running it asks for the admin PIN, but not again within 5 minutes of a correct PIN)",
       "run": "Run reset",
       "partialDone": "Partial reset done",
       "partialDoneDesc": "The data was deleted.",
@@ -1010,7 +1009,7 @@
       "continue": "Continue",
       "irreversible": "This can't be undone.",
       "fullFinal1": "You go straight back to the setup screen without restarting the server.",
-      "fullFinal2": "Really continue? (Running it asks for the admin PIN)",
+      "fullFinal2": "Really continue? (Running it asks for the admin PIN, but not again within 5 minutes of a correct PIN)",
       "fullRun": "Run full reset",
       "fullDone": "Full reset done",
       "fullDoneDesc": "Returning to the setup screen. (The server isn't restarted.)"
@@ -1030,7 +1029,7 @@
     },
     "resetSso": {
       "title": "Remove single sign-on link",
-      "desc": "Removes this user's single sign-on link and signs them out on every device. Users with no other sign-in method will need a password setup token to get back in. It asks for the admin PIN.",
+      "desc": "Removes this user's single sign-on link and signs them out on every device. Users whose email is verified both at the provider and in Fieldstack are linked again when they sign in with single sign-on. Others with no other sign-in method will need a password setup token to get back in. It asks for the admin PIN (not again within 5 minutes of a correct PIN).",
       "submit": "Remove link"
     }
   },

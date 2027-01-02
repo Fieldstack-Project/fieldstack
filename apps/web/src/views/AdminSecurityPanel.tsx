@@ -277,7 +277,7 @@ export function AdminSecurityPanel() {
   const oidcConfigured = overview.policy.oidcIssuer !== "" || overview.oidc.secret !== "none";
 
   // 비밀번호 로그인을 끄려면 무엇이 먼저 있어야 하는지
-  const needsAdmin = t(draft.oidcLogin && !draft.passkeyLogin ? "adminSecurity.oidc.needsAdmin" : "adminSecurity.passkeyNeedsAdmin");
+  const needsAdmin = t("adminSecurity.passkeyNeedsAdmin");
 
   return (
     <div className="admin-security">

@@ -269,8 +269,8 @@ export const wikidata: InfoProvider = {
   integration: {
     id: 'wikidata',
     name: 'Wikidata 작품 정보',
-    description: '미디어 기록의 원제·한국어 제목 (키 없음, 포스터 없음). "정보 찾기"를 누를 때 작품 제목이, 작품을 추가할 때 검색어가 Wikidata로 전송됩니다. 쓰지 않으려면 멈추세요.',
-    usedBy: '미디어 기록 — 정보 찾기',
+    description: '미디어 기록의 원제·한국어 제목, 시리즈 구성, 도서의 원작 (키 없음, 포스터 없음). "정보 찾기"를 누를 때 작품 제목이, 작품을 추가할 때 검색어가, 시리즈 구성과 원작을 찾을 때 연결한 작품의 번호가 Wikidata로 전송됩니다. 쓰지 않으려면 멈추세요.',
+    usedBy: '미디어 기록 — 정보 찾기, 시리즈 구성, 원작 찾기',
     homepage: 'https://www.wikidata.org',
     keyMode: 'none',
     check: async () => void (await entities(['Q1107'])),

@@ -41,7 +41,7 @@ export const mal: InfoProvider = {
     name: 'MyAnimeList 작품 정보',
     description:
       '미디어 기록의 원제·애니 정보·포스터. MyAnimeList에서 등록한 앱의 클라이언트 ID를 넣으면 켜집니다. 비상업용이어야 하고, "정보 찾기"를 누를 때 작품 제목이, 작품을 추가할 때 검색어가 MyAnimeList로 전송됩니다. 한국어 제목은 "MyAnimeList 한국어 제목 (Wikidata)"에서 켜고 끕니다.',
-    usedBy: '미디어 기록 — 정보 찾기, 받은 정보 갱신(30일마다)',
+    usedBy: '미디어 기록 — 정보 찾기, 시리즈 구성, 받은 정보 갱신(30일마다)',
     homepage: 'https://myanimelist.net/apiconfig',
     keyMode: 'required',
     check: async ({ key }) => void (await get(key ?? '', '/anime/1', { fields: 'id' })),

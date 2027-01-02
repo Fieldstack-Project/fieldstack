@@ -43,7 +43,7 @@ export const tmdb: InfoProvider = {
     name: 'TMDB 작품 정보',
     description:
       '미디어 기록의 포스터·한국어 제목·기본 정보와 볼 수 있는 곳(자료 제공 JustWatch). TMDB 계정의 무료 API 키(또는 읽기 액세스 토큰)를 넣으면 켜집니다. 비상업용만 무료이고, "정보 찾기"를 누를 때 작품 제목이, 작품을 추가할 때 검색어가 TMDB로 전송됩니다.',
-    usedBy: '미디어 기록 — 정보 찾기, 받은 정보 갱신(5개월마다)',
+    usedBy: '미디어 기록 — 정보 찾기, 시리즈 구성, 받은 정보 갱신(5개월마다, 볼 수 있는 곳은 30일마다)',
     homepage: 'https://www.themoviedb.org/settings/api',
     keyMode: 'required',
     check: async ({ key }) => void (await get(key ?? '', '/authentication')),
