@@ -17,7 +17,7 @@ import { setIdentityGrant } from "./lib/identityGrant";
 import type { PasskeySession } from "./lib/passkeys";
 import { purgePrivateCaches, registerServiceWorker } from "./lib/pwa";
 import { finishSso, takeSsoReturn, type SsoLogin, type SsoNotice } from "./lib/sso";
-import { toAdminSection } from "./lib/adminSections";
+import { toAdminPlace } from "./lib/adminSections";
 import { PrefsSaver } from "./lib/prefsSaver";
 import { settingsSubRoute, toSettingsTab, type SettingsTab } from "./lib/settingsTabs";
 import { applyLook, loadLook, type Look } from "./lib/theme";
@@ -865,7 +865,7 @@ function App({ justInstalled = false }: { justInstalled?: boolean }) {
           />
         )}
         {effectiveRoute === "admin" && (
-          <AdminView section={toAdminSection(subRoute)} />
+          <AdminView {...toAdminPlace(subRoute)} />
         )}
         {/* ── 모듈 뷰 ────────────────────────────────────── */}
         {ActiveModuleView && (

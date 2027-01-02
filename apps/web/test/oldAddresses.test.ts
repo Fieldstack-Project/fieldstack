@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_GROUPS, ADMIN_STATUS, adminSubRoute, toAdminSection } from "../src/lib/adminSections";
+import { ADMIN_GROUPS, ADMIN_STATUS, adminSubRoute, toAdminPlace, toAdminSection } from "../src/lib/adminSections";
 import { SETTINGS_TABS, settingsSubRoute, toSettingsTab } from "../src/lib/settingsTabs";
 import { getPageWidth, MODULE_ROUTES } from "../src/moduleRegistry";
 import { getRouteFromHash, getSubRouteFromHash } from "../src/routeConfig";
@@ -18,6 +18,10 @@ describe("예전 주소도 새 화면으로", () => {
     ["#admin/tunnel", "#admin/proxy"],
     ["#admin/system", "#admin/reset"],
     ["#admin/users", "#admin/users"],
+    ["#admin/invites", "#admin/users/invites"],
+    ["#admin/users/invites", "#admin/users/invites"],
+    ["#admin/users/없는-부분", "#admin/users"],
+    ["#admin/backup/invites", "#admin/backup"],
     ["#admin/security", "#admin/security"],
     ["#admin/modules", "#admin/modules"],
     ["#admin/storage", "#admin/storage"],
@@ -50,6 +54,12 @@ describe("메뉴·탭과 주소가 서로 맞는다", () => {
     const ids = [ADMIN_STATUS, ...ADMIN_GROUPS.flatMap((g) => g.items)].map((i) => i.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(toAdminSection(adminSubRoute(id))).toBe(id);
+  });
+
+  it("초대 링크는 메뉴에 따로 없고, 예전 주소는 사용자 화면의 그 부분을 연다", () => {
+    expect(ADMIN_GROUPS.flatMap((g) => g.items.map((i) => i.id as string))).not.toContain("invites");
+    expect(toAdminPlace("invites")).toEqual({ section: "users", part: "invites" });
+    expect(toAdminPlace("users")).toEqual({ section: "users", part: null });
   });
 
   it("설정 탭 모두", () => {

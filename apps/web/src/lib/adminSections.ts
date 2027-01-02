@@ -6,7 +6,6 @@ import type { IconName } from "@fieldstack/controls";
 export type AdminSection =
   | "status"
   | "users"
-  | "invites"
   | "security"
   | "modules"
   | "integrations"
@@ -26,10 +25,7 @@ export const ADMIN_STATUS: AdminMenuItem = { id: "status", icon: "activity" };
 export const ADMIN_GROUPS: { id: "users" | "settings" | "maintenance"; items: AdminMenuItem[] }[] = [
   {
     id: "users",
-    items: [
-      { id: "users", icon: "users" },
-      { id: "invites", icon: "link" },
-    ],
+    items: [{ id: "users", icon: "users" }],
   },
   {
     id: "settings",
@@ -54,19 +50,30 @@ export const ADMIN_GROUPS: { id: "users" | "settings" | "maintenance"; items: Ad
 const SECTIONS: readonly AdminSection[] = ["status", ...ADMIN_GROUPS.flatMap((g) => g.items.map((i) => i.id))];
 
 /** 이름이 바뀐 예전 주소 (#admin/tunnel 등 — 즐겨찾기와 이미 받은 알림의 링크) */
-const OLD_SECTIONS: Record<string, AdminSection> = {
+const OLD_SECTIONS: Record<string, string> = {
   overview: "status",
+  invites: "users/invites",
   tunnel: "proxy",
   system: "reset",
 };
 
-/** 주소의 하위 경로 → 화면. 비었거나 모르는 것이면 상태 */
+/** 한 화면의 아래쪽 부분으로 바로 여는 주소 (#admin/users/invites) */
+const PARTS: Partial<Record<AdminSection, string>> = { users: "invites" };
+
+/** 주소의 하위 경로 → 화면과, 그 화면에서 바로 보일 부분. 비었거나 모르는 것이면 상태 */
+export function toAdminPlace(subRoute: string): { section: AdminSection; part: string | null } {
+  const first = subRoute.split("/")[0] ?? "";
+  const [id, part] = (Object.hasOwn(OLD_SECTIONS, first) ? OLD_SECTIONS[first]! : subRoute).split("/");
+  const section = SECTIONS.find((s) => s === id) ?? "status";
+  return { section, part: part && PARTS[section] === part ? part : null };
+}
+
 export function toAdminSection(subRoute: string): AdminSection {
-  const id = subRoute.split("/")[0] ?? "";
-  return SECTIONS.find((s) => s === id) ?? (Object.hasOwn(OLD_SECTIONS, id) ? OLD_SECTIONS[id]! : "status");
+  return toAdminPlace(subRoute).section;
 }
 
 /** 화면 → 주소의 하위 경로 */
-export function adminSubRoute(section: AdminSection): string {
-  return section === "status" ? "" : section;
+export function adminSubRoute(section: AdminSection, part: string | null = null): string {
+  if (section === "status") return "";
+  return part ? `${section}/${part}` : section;
 }

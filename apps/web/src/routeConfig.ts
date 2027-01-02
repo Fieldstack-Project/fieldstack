@@ -1,5 +1,5 @@
 import type { RouteKey } from "./components/AppShell";
-import { adminSubRoute, toAdminSection } from "./lib/adminSections";
+import { adminSubRoute, toAdminPlace } from "./lib/adminSections";
 import { settingsSubRoute, toSettingsTab } from "./lib/settingsTabs";
 import { MODULE_ROUTES } from "./moduleRegistry";
 
@@ -50,13 +50,16 @@ export function getInitialRoute(rawHash: string, signedIn: boolean): RouteKey {
 
 /**
  * 해시에서 서브 라우트만 추출 ("ledger/import" → "import", "ledger" → "").
- * 관리자·설정은 예전 주소나 모르는 주소를 지금 주소로 바꿔 준다 ("admin/tunnel" → "proxy", "admin/overview" → "").
+ * 관리자·설정은 예전 주소나 모르는 주소를 지금 주소로 바꿔 준다 ("admin/tunnel" → "proxy", "admin/overview" → "", "admin/invites" → "users/invites").
  */
 export function getSubRouteFromHash(rawHash: string): string {
   const hash = rawHash.replace("#", "");
   const parts = hash.split("/");
   const sub = parts.length > 1 ? parts.slice(1).join("/") : "";
-  if (parts[0] === "admin") return adminSubRoute(toAdminSection(sub));
+  if (parts[0] === "admin") {
+    const { section, part } = toAdminPlace(sub);
+    return adminSubRoute(section, part);
+  }
   if (parts[0] === "settings") return settingsSubRoute(toSettingsTab(sub));
   return sub;
 }

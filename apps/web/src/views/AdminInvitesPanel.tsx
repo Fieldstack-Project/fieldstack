@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Button, FormField, Icon, Input, Modal, PageHeader, RadioGroup, Select } from '@fieldstack/controls';
+import { Button, FormField, Icon, InfoTip, Input, Modal, RadioGroup, Select } from '@fieldstack/controls';
 
 import { apiFetch } from '../lib/apiFetch';
 import { copyText } from '../lib/copyText';
 import { formatDate } from '../lib/displayPrefs';
 import { inviteUrl, timeLeft, type InviteLink } from '../lib/inviteLinks';
 
-// 관리 화면 → 사용자 관리 → 초대 링크: 만들기(기간·횟수·메모·이메일), 사용 수·남은 기간 보기, 취소.
+// 관리자 → 사용자 화면의 아래쪽, 초대 링크: 만들기(기간·횟수·메모·이메일), 사용 수·남은 기간 보기, 취소.
 // 일반 사용자만 만드는 초대라 관리자 PIN을 묻지 않는다. 링크 원문은 만든 직후 한 번만 보인다.
 
 const DAY_OPTIONS = [1, 3, 7, 14, 30, 90];
@@ -27,7 +27,7 @@ interface ApiReply<T> {
   data?: T;
 }
 
-export function AdminInvitesPanel() {
+export function AdminInvitesPanel({ ref }: { ref?: Ref<HTMLElement> }) {
   const { t } = useTranslation();
   const [invites, setInvites] = useState<InviteLink[] | null>(null);
   const [error, setError] = useState('');
@@ -84,16 +84,19 @@ export function AdminInvitesPanel() {
   };
 
   return (
-    <>
-      <PageHeader
-        title={t('admin.sections.invites')}
-        description={t('admin.inviteLinks.help')}
-        actions={
-          <Button size="sm" variant="primary" type="button" onClick={() => setCreateOpen(true)}>
-            <Icon name="plus" /> {t('admin.inviteLinks.make')}
-          </Button>
-        }
-      />
+    <section ref={ref} className="admin-part" aria-labelledby="admin-invites-title">
+      <div className="admin-part-head">
+        <div>
+          <div className="admin-part-name">
+            <h2 id="admin-invites-title">{t('admin.sections.invites')}</h2>
+            <InfoTip about={t('admin.sections.invites')} text={t('admin.inviteLinks.info')} />
+          </div>
+          <p className="admin-help-text">{t('admin.inviteLinks.help')}</p>
+        </div>
+        <Button size="sm" type="button" onClick={() => setCreateOpen(true)}>
+          <Icon name="plus" /> {t('admin.inviteLinks.make')}
+        </Button>
+      </div>
       {error && (
         <p className="admin-pin-error" role="alert">
           {error}
@@ -222,7 +225,7 @@ export function AdminInvitesPanel() {
           </div>
         </form>
       </Modal>
-    </>
+    </section>
   );
 }
 

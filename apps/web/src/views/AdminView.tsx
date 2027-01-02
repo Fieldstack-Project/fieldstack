@@ -63,10 +63,12 @@ function pinAwareError(t: TFunction, json: { code?: string; error?: unknown }, f
 interface AdminViewProps {
   /** 보여 줄 화면. 메뉴는 사이드바에 있다 (components/AdminNav.tsx, 주소는 lib/adminSections.ts) */
   section: AdminSection;
+  /** 그 화면에서 바로 보일 부분 (사용자 화면의 invites). 없으면 맨 위 */
+  part: string | null;
 }
 
 type TunnelMode = "quick" | "named";
-export function AdminView({ section }: AdminViewProps) {
+export function AdminView({ section, part }: AdminViewProps) {
   const { t } = useTranslation();
 
   // 모듈 레지스트리 상태
@@ -175,6 +177,13 @@ export function AdminView({ section }: AdminViewProps) {
   useEffect(() => {
     if (section === "users") void fetchUsers();
   }, [section, fetchUsers]);
+
+  // #admin/users/invites 로 열면 초대 링크 부분을 바로 보인다 — 위의 목록이 그려져 자리가 정해진 뒤 한 번
+  const invitesRef = useRef<HTMLElement>(null);
+  const usersReady = users.length > 0 || usersError !== null;
+  useEffect(() => {
+    if (section === "users" && part === "invites" && usersReady) invitesRef.current?.scrollIntoView({ block: "start" });
+  }, [section, part, usersReady]);
 
   // 터널 섹션 진입 시 상태 로드
   useEffect(() => {
@@ -793,11 +802,10 @@ export function AdminView({ section }: AdminViewProps) {
               </div>
             </form>
           </Modal>
+
+          <AdminInvitesPanel ref={invitesRef} />
         </>
       )}
-
-      {/* 초대 링크 */}
-      {section === "invites" && <AdminInvitesPanel />}
 
       {/* 외부 API */}
       {section === "integrations" && <AdminIntegrationsPanel />}
