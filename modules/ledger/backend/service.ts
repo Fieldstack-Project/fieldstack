@@ -109,10 +109,11 @@ function rowToEntry(row: EntryRow): LedgerEntry {
     amount: Number(row.amount),
     currency: (row.currency ?? 'KRW').toUpperCase(),
     type: row.type as 'income' | 'expense',
-    categoryId: row.category_id,
+    // 지운 카테고리·결제 수단을 가리키던 것은 "없음"으로 (외래 키가 없어 id 만 남는다)
+    categoryId: row.category_name === null ? null : row.category_id,
     categoryName: row.category_name,
     description: row.description,
-    paymentMethodId: row.payment_method_id,
+    paymentMethodId: row.payment_method_name === null ? null : row.payment_method_id,
     paymentMethodName: row.payment_method_name,
     notes: row.notes,
     tags: row.tags ? row.tags.split(',').filter(Boolean) : [],
@@ -1299,8 +1300,10 @@ export class LedgerService {
       }
       if (type === 'income') totalIncome += value;
       else totalExpense += value;
-      const key = `${type}|${r.category_id ?? ''}`;
-      const s = cats.get(key) ?? { categoryId: r.category_id, categoryName: r.category_name, type, total: 0, count: 0 };
+      // 지운 카테고리의 거래는 모두 한 묶음("미분류")으로
+      const categoryId = r.category_name === null ? null : r.category_id;
+      const key = `${type}|${categoryId ?? ''}`;
+      const s = cats.get(key) ?? { categoryId, categoryName: r.category_name, type, total: 0, count: 0 };
       s.total += value;
       s.count += 1;
       cats.set(key, s);

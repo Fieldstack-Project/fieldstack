@@ -72,3 +72,22 @@ describe('거래 수정 창', () => {
     expect(categoryAfterTypeChange(cats, 'expense', 'food')).toBe('food');
   });
 });
+
+describe('지운 카테고리', () => {
+  it('그 거래들은 카테고리 없는 거래와 한 묶음이 된다', async () => {
+    for (const { name, svc } of backends) {
+      const base = { date: '2026-09-10', type: 'expense' as const, description: 'x' };
+      const a = await svc.createCategory(USER, { name: 'A', type: 'expense' });
+      const b = await svc.createCategory(USER, { name: 'B', type: 'expense' });
+      const e = await svc.createEntry(USER, { ...base, amount: 100, categoryId: a.id });
+      await svc.createEntry(USER, { ...base, amount: 200, categoryId: b.id });
+      await svc.createEntry(USER, { ...base, amount: 400 });
+      await svc.deleteCategory(USER, a.id);
+      await svc.deleteCategory(USER, b.id);
+
+      const summary = await svc.getSummary(USER, 2026, 9);
+      expect(summary.byCategory, name).toEqual([{ categoryId: null, categoryName: null, type: 'expense', total: 700, count: 3 }]);
+      expect((await svc.getEntry(USER, e.id))?.categoryId, name).toBeNull();
+    }
+  });
+});
