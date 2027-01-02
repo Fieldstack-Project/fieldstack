@@ -18,3 +18,18 @@ describe('구독 날짜', () => {
     expect(accepts('2026-13-45')).toEqual([false, false, false, false, false]);
   });
 });
+
+describe('구독 주소', () => {
+  it('http(s) 주소와 빈 글만 받고, 아니면 어떻게 적을지 알려 준다', () => {
+    for (const url of ['https://example.test/a', 'http://example.test', '']) {
+      expect(createSubscriptionSchema.safeParse({ ...sub, url }).success).toBe(true);
+      expect(updateSubscriptionSchema.safeParse({ url }).success).toBe(true);
+    }
+    expect(updateSubscriptionSchema.safeParse({ url: null }).success).toBe(true);
+    for (const url of ['example.test', 'javascript:alert(1)']) {
+      for (const r of [createSubscriptionSchema.safeParse({ ...sub, url }), updateSubscriptionSchema.safeParse({ url })]) {
+        expect(r.error?.issues.map((i) => i.message)).toEqual(['주소는 https:// 로 시작하게 적어 주세요.']);
+      }
+    }
+  });
+});

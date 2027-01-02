@@ -12,6 +12,9 @@ const isoDate = z
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
   }, '없는 날짜입니다.');
 
+/** http(s) 주소 또는 빈 글 */
+const webUrl = z.string().refine((s) => s === '' || (/^https?:\/\//i.test(s) && URL.canParse(s)), '주소는 https:// 로 시작하게 적어 주세요.');
+
 function isTimezone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
@@ -40,7 +43,7 @@ export const createSubscriptionSchema = z.object({
   billingTimezone,
   category: z.string().max(50).optional(),
   description: z.string().max(500).optional(),
-  url: z.string().url().optional().or(z.literal('')),
+  url: webUrl.optional(),
   tags: z.array(z.string().max(30)).max(10).optional(),
 });
 
@@ -50,7 +53,7 @@ export const updateSubscriptionSchema = createSubscriptionSchema
     // null 이면 비운다
     category: z.string().max(50).nullable().optional(),
     description: z.string().max(500).nullable().optional(),
-    url: z.string().url().or(z.literal('')).nullable().optional(),
+    url: webUrl.nullable().optional(),
     isActive: z.boolean().optional(),
     cancelledAt: isoDate.nullable().optional(),
   });

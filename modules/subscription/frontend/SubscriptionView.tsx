@@ -240,6 +240,12 @@ function emptyHistoryForm() {
 
 // ── SubscriptionView ───────────────────────────────────────────────
 
+/** 서버가 알려 준 까닭. 까닭이 없는 서버 오류(500)면 정해 둔 문장 */
+function saveErrorText(err: unknown): string {
+  const { message } = err as Error;
+  return message && message !== "Internal server error" ? message : t("form.saveFailed");
+}
+
 export function SubscriptionView() {
   // 언어를 바꾸면 모듈 화면 전체를 다시 그린다 (문구는 ./i18n의 t)
   useTranslation("subscription");
@@ -491,8 +497,8 @@ export function SubscriptionView() {
       });
       setAddOpen(false);
       await loadAll();
-    } catch {
-      setFormError(t("form.saveFailed"));
+    } catch (err) {
+      setFormError(saveErrorText(err));
     } finally {
       setSaving(false);
     }
@@ -531,8 +537,8 @@ export function SubscriptionView() {
       });
       setEditOpen(false);
       await Promise.all([loadAll(), reloadDetail(selected)]);
-    } catch {
-      setFormError(t("form.saveFailed"));
+    } catch (err) {
+      setFormError(saveErrorText(err));
     } finally {
       setSaving(false);
     }
@@ -605,8 +611,8 @@ export function SubscriptionView() {
       });
       setHistoryOpen(false);
       await Promise.all([loadAll(), reloadDetail(selected)]);
-    } catch {
-      setFormError(t("form.saveFailed"));
+    } catch (err) {
+      setFormError(saveErrorText(err));
     } finally {
       setSaving(false);
     }
