@@ -265,6 +265,14 @@ describe('parseSubscriptionFile — CSV 세부 동작', () => {
     ]);
   });
 
+  it('결제일 열이 없으면 시작일의 날, 시작일도 비어 있으면 1일', async () => {
+    const r = await parseSubscriptionFile(csv('서비스명,금액,시작일,주기\nA,1,2026-03-10,연간\nB,1,2026-01-31,월간\nC,1,,월간\n'), 'csv');
+    expect(r.rows.map((x) => [x.serviceName, x.billingDay])).toEqual([['A', 10], ['B', 31], ['C', 1]]);
+    // 결제일 열이 있으면 그 값이 먼저, 비어 있으면 그대로 오류
+    const both = await parseSubscriptionFile(csv('서비스명,금액,결제일,시작일\nA,1,5,2026-03-10\nB,1,,2026-03-10\n'), 'csv');
+    expect([both.rows.map((x) => x.billingDay), both.errors.length]).toEqual([[5], 1]);
+  });
+
   it('통화·결제 주기를 여러 표기로 읽고, 모르는 값은 원화·월 결제로 넣지 않고 오류로 알린다', async () => {
     const result = await parseSubscriptionFile(
       csv('서비스명,금액,통화,결제주기\nA,1,$,매년\nB,1,원,1년\nC,1,유로,매월\nD,1,,\nE,1,CAD,월간\nF,1,USD,주간\n'),

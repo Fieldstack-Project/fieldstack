@@ -316,8 +316,8 @@ export async function parseSubscriptionFile(buf: Buffer, ext: string): Promise<I
     }
 
     const dayRaw = raw[colMap.billingDay ?? ''];
-    const day = colMap.billingDay ? parseDay(dayRaw) : 1;
-    if (day === null) {
+    const dayRead = colMap.billingDay ? parseDay(dayRaw) : undefined;
+    if (dayRead === null) {
       result.errors.push({ row: rowNum, message: `결제일 파싱 실패: "${String(dayRaw)}"` });
       continue;
     }
@@ -343,6 +343,8 @@ export async function parseSubscriptionFile(buf: Buffer, ext: string): Promise<I
       continue;
     }
     const startedAt = parseDate(startedRaw);
+    // 결제일 열이 없으면 시작일의 날 (시작일도 없으면 1일)
+    const day = dayRead ?? (startedAt ? Number(startedAt.slice(8, 10)) : 1);
 
     const category = colMap.category
       ? String(raw[colMap.category] ?? '').trim() || undefined
