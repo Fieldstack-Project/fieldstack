@@ -156,3 +156,15 @@ describe('수정', () => {
     expect((await svc.getStatusHistory(sub.id)).map((h) => h.changedAt)).toEqual(['2024-06-10']);
   });
 });
+
+describe('누적 금액', () => {
+  it('달러 구독은 센트까지 더하고, 원화는 원 단위로', async () => {
+    const usd = await svc.create(USER, dto({ currency: 'USD', currentAmount: 10.99, billingCycle: 'monthly', startedAt: '2026-10-10' }));
+    const cum = await svc.getCumulative(USER, usd.id);
+    expect(cum).toMatchObject({ totalPaid: 32.97, currentPricePaid: 32.97, averageMonthly: 14.99 });
+    expect(cum?.expectedByCurrency).toEqual([{ currency: 'USD', amount: 32.97 }]);
+
+    const krw = await svc.create(USER, dto({ currentAmount: 9900, billingCycle: 'monthly', startedAt: '2026-10-10' }));
+    expect(await svc.getCumulative(USER, krw.id)).toMatchObject({ totalPaid: 29700, averageMonthly: 13500 });
+  });
+});

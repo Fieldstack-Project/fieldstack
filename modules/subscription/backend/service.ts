@@ -42,6 +42,12 @@ function parseDateField(v: unknown): string {
   return String(v).slice(0, 10);
 }
 
+/** 그 통화의 가장 작은 단위로 반올림 (원·엔은 1, 나머지는 0.01) */
+function roundMoney(n: number, currency: string): number {
+  const unit = currency === 'KRW' || currency === 'JPY' ? 1 : 100;
+  return Math.round(n * unit) / unit;
+}
+
 /**
  * 다음 결제일: `today` 다음 날부터 처음 오는 결제일 (시작일이 아직 안 왔으면 시작일부터).
  * 연 결제의 달은 시작일의 달 — 등록하거나 고친 날의 달이 아니다 (누적·캘린더가 이 달을 따라간다).
@@ -441,7 +447,7 @@ export class SubscriptionService {
         amount: p.amount,
         currency: p.currency as SubscriptionCurrency,
         paymentCount: inPeriod.length,
-        periodTotal: inPeriod.reduce((s, o) => s + o.amount, 0),
+        periodTotal: roundMoney(inPeriod.reduce((s, o) => s + o.amount, 0), p.currency),
       };
     });
 
@@ -466,18 +472,18 @@ export class SubscriptionService {
     return {
       subscriptionId: id,
       currency: sub.currency,
-      totalPaid: Math.round(totalSub),
-      currentPricePaid: Math.round(lastPeriod?.periodTotal ?? 0),
+      totalPaid: roundMoney(totalSub, sub.currency),
+      currentPricePaid: lastPeriod?.periodTotal ?? 0,
       priceChangeCount: Math.max(prices.length - 1, 0),
-      averageMonthly: Math.round(totalSub / activeMonths),
+      averageMonthly: roundMoney(totalSub / activeMonths, sub.currency),
       daysSinceStart,
       activeDays,
       periods,
       expectedCount: occ.length,
       mixedCurrencies: byCurrency.size > 1,
-      expectedByCurrency: [...byCurrency].map(([currency, amount]) => ({ currency, amount })),
+      expectedByCurrency: [...byCurrency].map(([currency, amount]) => ({ currency, amount: roundMoney(amount, currency) })),
       confirmedCount: confirmedRows.length,
-      confirmedByCurrency: [...confirmed].map(([currency, amount]) => ({ currency, amount })),
+      confirmedByCurrency: [...confirmed].map(([currency, amount]) => ({ currency, amount: roundMoney(amount, currency) })),
     };
   }
 
@@ -528,13 +534,10 @@ export class SubscriptionService {
     const nextDate = sorted[0]?.nextPaymentDate ?? null;
     const nextServices = nextDate ? sorted.filter((s) => s.nextPaymentDate === nextDate).map((s) => s.serviceName) : [];
 
-    const digits = target === 'KRW' || target === 'JPY' ? 0 : 2;
-    const round = (n: number) => Math.round(n * 10 ** digits) / 10 ** digits;
-
     return {
       currency: target,
-      totalMonthly: round(totalMonthly),
-      totalYearly: round(totalMonthly * 12),
+      totalMonthly: roundMoney(totalMonthly, target),
+      totalYearly: roundMoney(totalMonthly * 12, target),
       byCurrency,
       unconverted,
       activeCount: active.length,
