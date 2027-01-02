@@ -1261,7 +1261,7 @@ export function SubscriptionForm({
         />
       </FormField>
       <div className="sub-form-row">
-        <FormField label={t("form.amount")} required={!priceLocked} helpText={priceLocked ? t("form.priceLocked") : undefined}>
+        <FormField label={t("form.amount")} required={!priceLocked}>
           <Input
             type="number"
             min={0}
@@ -1280,6 +1280,7 @@ export function SubscriptionForm({
           />
         </FormField>
       </div>
+      {priceLocked && <p className="fs-field-help">{t("form.priceLocked")}</p>}
       <div className="sub-form-row">
         <FormField label={t("form.cycle")}>
           <Select
