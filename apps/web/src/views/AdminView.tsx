@@ -1069,7 +1069,7 @@ export function AdminView({ section, part }: AdminViewProps) {
         </>
       )}
 
-      {/* 로그인과 보안 */}
+      {/* 보안 설정 */}
       {section === "security" && (
         <>
           <PageHeader title={t("admin.sections.security")} />

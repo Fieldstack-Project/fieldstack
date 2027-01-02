@@ -63,7 +63,7 @@
     "cycle": "결제 주기",
     "startedAt": "구독 시작일",
     "timezone": "결제 시간대",
-    "category": "분류",
+    "category": "카테고리",
     "addTitle": "구독 추가",
     "editTitle": "구독 수정",
     "amount": "금액",

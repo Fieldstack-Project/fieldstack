@@ -12,7 +12,7 @@ import {
 import { copyText } from '../lib/copyText';
 import { sameOidcProvider, type AuthPolicy } from '../lib/securityDraft';
 
-// 로그인과 보안의 "싱글 사인온(OIDC)" 카드 — 공급자 설정과, 공급자에 등록할 돌아올 주소 (5부 F5 ③).
+// 보안 설정의 "싱글 사인온(OIDC)" 카드 — 공급자 설정과, 공급자에 등록할 돌아올 주소 (5부 F5 ③).
 // 켜기·끄기는 로그인 방법 카드, 내부망 http 허용과 설정 삭제는 위험 구역 카드, 저장·PIN·잠김 확인은 AdminSecurityPanel이 한다. 시크릿은 적은 값만 보내고, 저장된 값은 서버가 돌려주지 않는다.
 
 /** GET /admin/security의 oidc */

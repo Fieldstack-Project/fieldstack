@@ -1,7 +1,7 @@
 {
   "nav": {
     "home": "홈",
-    "marketplace": "마켓",
+    "marketplace": "마켓플레이스",
     "settings": "설정",
     "admin": "관리자",
     "signOut": "로그아웃",
@@ -62,7 +62,7 @@
   "home": {
     "title": "홈",
     "settingsButton": "설정",
-    "marketplaceButton": "마켓",
+    "marketplaceButton": "마켓플레이스",
     "welcomeTitle": "모듈을 추가해 시작하세요",
     "welcomeDesc": "모듈을 추가하면 홈과 사이드바에 나타납니다.",
     "dismissWelcome": "닫기",
@@ -125,7 +125,7 @@
       "themeDark": "다크",
       "themeSystem": "시스템 설정",
       "startupHome": "홈",
-      "startupMarketplace": "마켓",
+      "startupMarketplace": "마켓플레이스",
       "timezone": "시간대",
       "timezoneDevice": "이 기기와 같게 ({{tz}})",
       "timezoneHint": "시각을 이 시간대로 보여 줍니다.",
@@ -419,7 +419,7 @@
       "ipAddress": "IP 주소로 열어서 패스키를 쓸 수 없습니다. 도메인 이름이 있는 https 주소나 서버 컴퓨터의 localhost로 여세요.",
       "otherAddress": "이 주소에서는 패스키를 쓸 수 없습니다. {{address}} 주소로 여세요.",
       "otherAddressUnknown": "이 주소에서는 패스키를 쓸 수 없습니다. 관리자가 정한 주소로 여세요.",
-      "hostMismatch": "서버가 지금 주소를 확인하지 못해 패스키를 쓸 수 없습니다. 관리자에게 '로그인과 보안'의 '허용할 주소'에 이 주소를 추가해 달라고 하세요.",
+      "hostMismatch": "서버가 지금 주소를 확인하지 못해 패스키를 쓸 수 없습니다. 관리자에게 '보안 설정'의 '허용할 주소'에 이 주소를 추가해 달라고 하세요.",
       "unsupported": "이 브라우저는 패스키를 지원하지 않습니다.",
       "invalid": "이 주소에서는 패스키를 쓸 수 없습니다."
     },
@@ -481,7 +481,7 @@
   },
   "adminSecurity": {
     "lastLoginMethod": "모든 로그인 방법을 비활성화할 수는 없습니다. 최소한 하나의 로그인 방법은 활성화된 상태로 유지되어야 합니다.",
-    "loadFailed": "로그인과 보안 설정을 불러오지 못했습니다.",
+    "loadFailed": "보안 설정을 불러오지 못했습니다.",
     "serverError": "서버에 연결하지 못했습니다.",
     "loading": "불러오는 중…",
     "pinRequired": "관리자 PIN을 입력하지 않아 저장하지 않았습니다.",
@@ -832,7 +832,7 @@
     "recheck": "다시 확인"
   },
   "marketplace": {
-    "title": "마켓",
+    "title": "마켓플레이스",
     "comingSoon": "아직 준비 중입니다"
   },
   "admin": {
@@ -845,7 +845,7 @@
       "modules": "모듈",
       "proxy": "리버스 프록시",
       "reset": "초기화",
-      "security": "로그인과 보안",
+      "security": "보안 설정",
       "audit": "감사 로그",
       "invites": "초대 링크",
       "integrations": "외부 API"

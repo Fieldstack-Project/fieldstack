@@ -404,7 +404,7 @@ export class MediaService {
   async createCategory(userId: string, input: { name: string; color?: string | null; sortOrder?: number }): Promise<MediaCategory> {
     await this.ensureCategories(this.db, userId);
     const existing = await this.db.query('SELECT id FROM media_categories WHERE user_id = $1 AND name = $2', [userId, input.name]);
-    if (existing.length > 0) throw new MediaError(409, 'CATEGORY_EXISTS', `이미 있는 분류입니다: ${input.name}`);
+    if (existing.length > 0) throw new MediaError(409, 'CATEGORY_EXISTS', `이미 있는 카테고리입니다: ${input.name}`);
     const max = await this.db.query<{ m: unknown }>('SELECT MAX(sort_order) AS m FROM media_categories WHERE user_id = $1', [userId]);
     const id = randomUUID();
     await this.db.query(
@@ -424,7 +424,7 @@ export class MediaService {
     const cur = toCategory(rows[0]!);
     if (input.name !== undefined && input.name !== cur.name) {
       const clash = await this.db.query('SELECT id FROM media_categories WHERE user_id = $1 AND name = $2', [userId, input.name]);
-      if (clash.length > 0) throw new MediaError(409, 'CATEGORY_EXISTS', `이미 있는 분류입니다: ${input.name}`);
+      if (clash.length > 0) throw new MediaError(409, 'CATEGORY_EXISTS', `이미 있는 카테고리입니다: ${input.name}`);
     }
     const next = {
       name: input.name ?? cur.name,
@@ -457,7 +457,7 @@ export class MediaService {
     const rows = await db.query<{ id: string }>('SELECT id FROM media_categories WHERE user_id = $1', [userId]);
     const mine = new Set(rows.map((r) => String(r.id)));
     for (const id of ids) {
-      if (!mine.has(id)) throw new MediaError(400, 'UNKNOWN_CATEGORY', '없는 분류입니다.');
+      if (!mine.has(id)) throw new MediaError(400, 'UNKNOWN_CATEGORY', '없는 카테고리입니다.');
     }
   }
 

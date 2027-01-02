@@ -419,7 +419,7 @@
       "ipAddress": "Passkeys can't be used because this page was opened by IP address. Open an https address with a domain name, or localhost on the server itself.",
       "otherAddress": "Passkeys don't work at this address. Open {{address}} instead.",
       "otherAddressUnknown": "Passkeys don't work at this address. Open the address set by your administrator.",
-      "hostMismatch": "The server couldn't verify this address, so passkeys can't be used. Ask an administrator to add it to \"Allowed addresses\" in Sign-in and security.",
+      "hostMismatch": "The server couldn't verify this address, so passkeys can't be used. Ask an administrator to add it to \"Allowed addresses\" in Security.",
       "unsupported": "This browser doesn't support passkeys.",
       "invalid": "Passkeys don't work at this address."
     },
@@ -481,7 +481,7 @@
   },
   "adminSecurity": {
     "lastLoginMethod": "You cannot disable every sign-in method. At least one sign-in method must stay enabled.",
-    "loadFailed": "Could not load the sign-in and security settings.",
+    "loadFailed": "Could not load security settings.",
     "serverError": "Could not reach the server.",
     "loading": "Loading…",
     "pinRequired": "Not saved because the admin PIN wasn't entered.",
@@ -845,7 +845,7 @@
       "modules": "Modules",
       "proxy": "Reverse proxy",
       "reset": "Reset",
-      "security": "Sign-in and security",
+      "security": "Security",
       "audit": "Audit log",
       "invites": "Invite links",
       "integrations": "External APIs"

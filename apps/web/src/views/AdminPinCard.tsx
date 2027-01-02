@@ -6,7 +6,7 @@ import { ADMIN_PIN_POLICY, checkNewAdminPin, isEasyAdminPin } from "@fieldstack/
 
 import { apiFetch } from "../lib/apiFetch";
 
-// 로그인과 보안 화면의 "관리자 PIN 변경" 카드. 위의 저장 단추와 상관없이 따로 저장한다.
+// 보안 설정 화면의 "관리자 PIN 변경" 카드. 위의 저장 단추와 상관없이 따로 저장한다.
 
 export function AdminPinCard() {
   const { t } = useTranslation();

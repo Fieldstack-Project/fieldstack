@@ -5,7 +5,7 @@
   "tabs": {
     "list": "내역",
     "budget": "예산",
-    "categories": "분류",
+    "categories": "카테고리",
     "paymentMethods": "결제 수단",
     "import": "가져오기",
     "export": "내보내기"
@@ -19,13 +19,13 @@
     "date": "날짜",
     "amount": "금액",
     "type": "유형",
-    "category": "분류",
+    "category": "카테고리",
     "paymentMethod": "결제 수단",
     "description": "내용",
     "notes": "메모",
     "tags": "태그",
     "receipt": "영수증",
-    "noCategory": "분류 없음",
+    "noCategory": "미분류",
     "noPaymentMethod": "결제 수단 없음"
   },
   "budget": {
@@ -125,16 +125,16 @@
   },
   "manage": {
     "needName": "이름을 입력하세요.",
-    "title": "분류와 결제 수단 관리",
+    "title": "카테고리와 결제 수단 관리",
     "methods": "결제 수단",
-    "categoryName": "분류 이름",
+    "categoryName": "카테고리 이름",
     "pickColor": "색 선택",
     "budgetPlaceholder": "예산 한도 (선택, 원)",
-    "noCategories": "아직 분류가 없습니다.",
+    "noCategories": "아직 카테고리가 없습니다.",
     "budgetShort": "예산 (선택)",
     "methodName": "결제 수단 이름",
     "noMethods": "아직 결제 수단이 없습니다.",
-    "button": "분류·결제 수단"
+    "button": "카테고리·결제 수단"
   },
   "summary": {
     "balance": "잔액",
@@ -150,12 +150,12 @@
   "chart": {
     "noData": "기록 없음",
     "noDataMonth": "이 달의 내역이 없습니다.",
-    "uncategorized": "분류 없음",
+    "uncategorized": "미분류",
     "compare": "수입 · 지출 비교",
-    "expenseCategories": "지출 분류",
+    "expenseCategories": "지출 카테고리",
     "budget": "예산 현황",
     "overBudget": "예산 {{amount}} 초과",
-    "incomeCategories": "수입 분류"
+    "incomeCategories": "수입 카테고리"
   },
   "csv": {
     "action": {
@@ -188,7 +188,7 @@
       "out": "출금 열",
       "description": "내용 열",
       "type": "구분 열",
-      "category": "분류 열",
+      "category": "카테고리 열",
       "method": "결제 수단 열"
     },
     "none": "없음",

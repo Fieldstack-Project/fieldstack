@@ -173,7 +173,7 @@ describe('시작 화수 — 화면 문구와 진행', () => {
   it('문구', () => {
     expect(runText(run('watching', 25, 30))).toBe('25~30화');
     expect(runText(run('watching', 25, 0))).toBe('25화부터');
-    expect(runText(run('watching', null, null))).toBe('화수 모름');
+    expect(runText(run('watching', null, null))).toBe('화수 미상');
     expect(skippedText(run('watching', 2, 5))).toBe('1화 건너뜀');
     expect(recordText(entry({ runs: [run('watching', 25, 30)] }))).toBe('보는 중 25~30화');
     expect(recordText(entry({ runs: [run('watching', null, 30)] }))).toBe('보는 중 30/50');

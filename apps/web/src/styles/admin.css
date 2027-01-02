@@ -1120,7 +1120,7 @@ details.admin-status-card > summary {
   color: var(--text-muted);
 }
 
-/* ── 카드 두 줄 (로그인과 보안 · 외부 API) ─────────────────────
+/* ── 카드 두 줄 (보안 설정 · 외부 API) ─────────────────────
    넓은 화면은 한 줄에 카드 둘, 좁으면 한 줄로 쌓는다. 높이가 다른 카드 사이에 빈 자리가 생기지 않게 두 기둥으로 나눈다 */
 .admin-columns {
   display: grid;
@@ -1161,7 +1161,7 @@ details.admin-status-card > summary {
   color: var(--err);
 }
 
-/* ── 로그인과 보안 ─────────────────────────────────────────── */
+/* ── 보안 설정 ─────────────────────────────────────────── */
 .admin-security {
   display: grid;
   gap: var(--space-5);

@@ -19,7 +19,7 @@ import { AdminOidcCard, type OidcStatus } from "./AdminOidcCard";
 import { AdminPinCard } from "./AdminPinCard";
 import { TotpSetupModal } from "./TotpSetupView";
 
-// 관리자 → 로그인과 보안. 카드마다 한 가지: 로그인 방법 · 가입과 2단계 인증 · 패스키 주소 · 싱글 사인온 · 관리자 PIN · 위험 구역.
+// 관리자 → 보안 설정. 카드마다 한 가지: 로그인 방법 · 가입과 2단계 인증 · 패스키 주소 · 싱글 사인온 · 관리자 PIN · 위험 구역.
 // PIN 카드만 따로 저장하고 나머지는 아래 저장 단추 하나로 함께 저장한다.
 // 저장할 때 서버가 관리자 PIN을 묻고(5분 안에 맞혔으면 안 물음), 바뀐 내용은 감사 로그에 남는다.
 // 마지막 로그인 방법을 끄는 것은 화면도 막고 서버도 거절한다(LAST_LOGIN_METHOD).
