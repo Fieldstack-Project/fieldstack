@@ -1056,14 +1056,21 @@ export class MediaService {
     return rows[0] ?? null;
   }
 
-  /** 지난 회차 넣기 (예: 예전에 한 번 봤음 — 날짜는 모르면 비워 둠). 회차 번호는 맨 뒤. */
+  /**
+   * 지난 회차 넣기 (예: 예전에 한 번 봤음 — 날짜는 모르면 비워 둠). 회차 번호는 맨 뒤.
+   * 지금 보고 있는 회차가 있으면 끝난 기록은 그 앞에 — 맨 뒤 회차가 "지금"이라, 뒤에 넣으면 보던 회차가 가려진다.
+   */
   async addRun(userId: string, entryId: string, input: RunInput & { status: RunStatus }): Promise<MediaEntry | null> {
     const ok = await this.db.transaction(async (tx) => {
       const entry = await this.entryRow(tx, userId, entryId);
       if (!entry) return false;
       checkStart(entry, input.startEpisode ?? null, input.lastEpisode ?? null);
       const runs = await this.runsOf(tx, entryId);
-      const run = await this.createRun(tx, userId, entryId, (runs[runs.length - 1]?.runNumber ?? 0) + 1, {
+      const latest = runs[runs.length - 1];
+      const ended = input.status === 'completed' || input.status === 'stopped';
+      const before = ended && (latest?.status === 'watching' || latest?.status === 'on_hold') ? latest : null;
+      if (before) await tx.query('UPDATE media_watch_runs SET run_number = $1 WHERE id = $2', [before.runNumber + 1, before.id]);
+      const run = await this.createRun(tx, userId, entryId, before?.runNumber ?? (latest?.runNumber ?? 0) + 1, {
         status: input.status,
         lastEpisode: input.lastEpisode ?? null,
         startedOn: input.startedOn ?? null,

@@ -93,6 +93,13 @@ async function scenario(db: DbProvider): Promise<unknown[]> {
   expect(brief((await svc.nextEpisode(USER, b)).entry)).toEqual(['watching', 3, 3]);
   expect(brief((await svc.updateRun(USER, last((await svc.getEntry(USER, b))!).id, { startEpisode: null }))!)).toEqual(['watching', null, 3]);
 
+  // 보는 중에 지난 시청 기록을 넣어도 지금 보는 회차가 그대로 맨 뒤 — 이어서 기록하고 되돌릴 수 있음
+  const past = (await svc.addRun(USER, b, { status: 'completed', finishedOn: '2020-01-01' }))!;
+  expect([brief(past), past.completedCount]).toEqual([['watching', null, 3], 1]);
+  expect(past.runs.map((r) => [r.runNumber, r.status])).toEqual([[1, 'completed'], [2, 'watching']]);
+  expect(brief((await svc.nextEpisode(USER, b)).entry)).toEqual(['watching', null, 4]);
+  expect(brief((await svc.undo(USER, b)).entry)).toEqual(['watching', null, 3]);
+
   // 안 되는 것: 이미 보는 중, 시청 중이 아닌 상태, 극장판
   expect(await code(svc.setStatus(USER, b, 'watching', undefined, 5))).toBe('ALREADY_WATCHING');
   expect(await code(svc.setStatus(USER, b, 'on_hold', undefined, 5))).toBe('NO_START_EPISODE');
