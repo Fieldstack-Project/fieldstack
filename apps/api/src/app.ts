@@ -155,7 +155,8 @@ function createBaseApp(status: StatusSource): express.Application {
   if (allowedOrigins.value.length > 0) app.use(cors({ origin: allowedOrigins.value }));
   else if (process.env['NODE_ENV'] !== 'production') app.use(cors());
 
-  app.use(express.json());
+  // 미디어 후기 하나가 5만 자(한글로 약 150KB)까지라 기본 한도(100KB)로는 모자라다
+  app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true }));
 
   app.use('/health', createHealthRouter(status));
