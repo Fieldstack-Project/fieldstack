@@ -551,7 +551,8 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
         actor: null,
         detail: RECOVERY_FAILURES[message] ?? '서버 오류',
       });
-      res.status(400).json({ success: false, error: message });
+      // 코드가 있으면 화면이 토큰을 다시 적게 하고 지금 언어로 알린다
+      res.status(400).json({ success: false, ...(message in RECOVERY_FAILURES ? { code: 'INVALID_RECOVERY_TOKEN' } : {}), error: message });
       return;
     }
 

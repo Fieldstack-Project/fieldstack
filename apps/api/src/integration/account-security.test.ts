@@ -182,8 +182,10 @@ describe('복구 토큰 — 모든 기기에서 로그아웃 (PGlite)', () => {
     expect(await alive(u2.accessToken)).toBe(200);
 
     // 이미 쓴 토큰·없는 토큰
-    expect((await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token: token2, newPassword: NEW_PW })).status).toBe(400);
-    expect((await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token: 'not-a-token', newPassword: NEW_PW })).status).toBe(400);
+    for (const token of [token2, 'not-a-token']) {
+      const r = await sendJson(s.url, 'POST', '/auth/password/recovery/confirm', { token, newPassword: NEW_PW });
+      expect([r.status, r.body.code]).toEqual([400, 'INVALID_RECOVERY_TOKEN']); // 화면은 이 코드를 보고 토큰을 다시 적게 한다
+    }
 
     const log = await auditList(adminToken, '?category=account');
     const uses = log.items.filter((i) => i.action === 'account.recovery.use').map((i) => [i.result, i.detail]);

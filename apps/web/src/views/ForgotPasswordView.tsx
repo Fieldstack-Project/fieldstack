@@ -65,6 +65,12 @@ export function ForgotPasswordView({ onBack, onRecovered }: ForgotPasswordViewPr
         setPwError(t('passwordPolicy.weak', { reason: passwordProblemText(t, json.problems ?? []) }));
         return;
       }
+      if (json.code === 'INVALID_RECOVERY_TOKEN') {
+        // 토큰을 잘못 적었거나 만료됨 — 다시 적을 수 있는 화면으로 (적어 둔 새 비밀번호는 그대로)
+        setTokenError(t('forgotPassword.errors.invalidToken'));
+        setStep('token');
+        return;
+      }
       if (!res.ok || !json.success) {
         setPwError(typeof json.error === 'string' ? json.error : t('forgotPassword.errors.invalidToken'));
         return;
