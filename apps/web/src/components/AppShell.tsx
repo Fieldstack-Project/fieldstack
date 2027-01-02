@@ -185,6 +185,7 @@ export function AppShell({
                   onClick={() => go("notifications")}
                 />
               </li>
+              <li>{item("marketplace", "blocks", t("nav.marketplace"))}</li>
             </ul>
             <p className="shell-nav-label" aria-hidden="true">{t("nav.modules")}</p>
             <SidebarModuleList
@@ -199,9 +200,6 @@ export function AppShell({
                 void orderSaver.push(names);
               }}
             />
-            <ul className="shell-nav-list shell-nav-market">
-              <li>{item("marketplace", "blocks", t("nav.marketplace"))}</li>
-            </ul>
           </>
         )}
       </nav>

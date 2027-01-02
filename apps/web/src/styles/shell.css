@@ -101,10 +101,6 @@
   gap: 2px;
 }
 
-.shell-nav-market {
-  margin-top: 2px;
-}
-
 .shell-nav-item {
   width: 100%;
   min-height: var(--control-height);
