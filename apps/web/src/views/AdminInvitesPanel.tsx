@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type Ref } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button, FormField, Icon, InfoTip, Input, Modal, RadioGroup, Select } from '@fieldstack/controls';
@@ -27,8 +27,10 @@ interface ApiReply<T> {
   data?: T;
 }
 
-export function AdminInvitesPanel({ ref }: { ref?: Ref<HTMLElement> }) {
+/** show: 이 부분이 보이게 화면을 내린다 */
+export function AdminInvitesPanel({ show }: { show: boolean }) {
   const { t } = useTranslation();
+  const ref = useRef<HTMLElement>(null);
   const [invites, setInvites] = useState<InviteLink[] | null>(null);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -55,6 +57,12 @@ export function AdminInvitesPanel({ ref }: { ref?: Ref<HTMLElement> }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 목록까지 나온 뒤 한 번 — 그 전에는 아래가 짧아 끝까지 내려가지 않는다
+  const loaded = invites !== null || error !== '';
+  useEffect(() => {
+    if (show && loaded) ref.current?.scrollIntoView({ block: 'start' });
+  }, [show, loaded]);
 
   const revoke = async (e: FormEvent) => {
     e.preventDefault();

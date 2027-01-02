@@ -946,6 +946,11 @@ details.admin-status-card > summary {
 }
 
 /* ── 외부 API: 연동마다 카드 하나 (AdminIntegrationsPanel) ────── */
+/* 나란히 놓인 카드는 높이를 맞춘다 */
+.admin-columns.admin-int-grid {
+  align-items: stretch;
+}
+
 .admin-int-key {
   display: flex;
   align-items: center;

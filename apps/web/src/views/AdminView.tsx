@@ -178,13 +178,6 @@ export function AdminView({ section, part }: AdminViewProps) {
     if (section === "users") void fetchUsers();
   }, [section, fetchUsers]);
 
-  // #admin/users/invites 로 열면 초대 링크 부분을 바로 보인다 — 위의 목록이 그려져 자리가 정해진 뒤 한 번
-  const invitesRef = useRef<HTMLElement>(null);
-  const usersReady = users.length > 0 || usersError !== null;
-  useEffect(() => {
-    if (section === "users" && part === "invites" && usersReady) invitesRef.current?.scrollIntoView({ block: "start" });
-  }, [section, part, usersReady]);
-
   // 터널 섹션 진입 시 상태 로드
   useEffect(() => {
     if (section !== "proxy") return;
@@ -803,7 +796,8 @@ export function AdminView({ section, part }: AdminViewProps) {
             </form>
           </Modal>
 
-          <AdminInvitesPanel ref={invitesRef} />
+          {/* #admin/users/invites 로 열면 이 부분을 바로 보인다 — 위의 목록이 그려져 자리가 정해진 뒤에 */}
+          <AdminInvitesPanel show={part === "invites" && (users.length > 0 || usersError !== null)} />
         </>
       )}
 

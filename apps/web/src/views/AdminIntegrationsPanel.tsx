@@ -36,18 +36,19 @@ export function AdminIntegrationsPanel() {
 
   // 딸린 연동이라도 본래 연동이 없으면 (모듈이 꺼짐 등) 카드로 보인다
   const hasParent = (it: IntegrationStatus) => it.within !== null && data?.integrations.some((x) => x.id === it.within) === true;
-  const keySource = data?.keySource === "env" ? "keyEnv" : data?.keySource === "file" ? "keyFile" : "keyNoneSaved";
+  // 키를 저장한 적이 없으면 암호화 키도 아직 없다
+  const keySource = data?.keySource === "env" ? "keyEnv" : data?.keySource === "file" ? "keyFile" : null;
   return (
     <>
       <PageHeader
         title={t("admin.sections.integrations")}
-        description={data ? `${t("adminStatus.int.intro")} ${t("adminStatus.int.keyEncryption")} ${t(`adminStatus.int.${keySource}`)}.` : undefined}
+        description={keySource ? `${t("adminStatus.int.intro")} ${t("adminStatus.int.keyEncryption")} ${t(`adminStatus.int.${keySource}`)}.` : t("adminStatus.int.intro")}
       />
       {error && <p className="admin-status-err-text" role="alert">{error}</p>}
       {!data && !error && <p className="admin-status-muted">{t("admin.loadingList")}</p>}
       {data?.integrations.length === 0 && <p className="admin-status-muted">{t("adminStatus.int.empty")}</p>}
       {data && data.integrations.length > 0 && (
-        <div className="admin-columns">
+        <div className="admin-columns admin-int-grid">
           {data.integrations.filter((it) => !hasParent(it)).map((it) => (
             <IntegrationCard
               key={it.id}
@@ -277,7 +278,7 @@ function WikidataRow({ items, busy, onTurn, onCheck, onClearLimit }: WikidataRow
       ))}
       {checkable && (
         <div>
-          <Button size="sm" variant="ghost" type="button" disabled={busy} title={t("adminStatus.int.checkTitle")} onClick={() => onCheck(checkable.id)}>
+          <Button size="sm" type="button" disabled={busy} title={t("adminStatus.int.checkTitle")} onClick={() => onCheck(checkable.id)}>
             {t("adminStatus.int.wikidata.check")}
           </Button>
         </div>
