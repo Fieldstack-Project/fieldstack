@@ -235,6 +235,12 @@ function checkStart(entry: Row, start: number | null, last: number | null): void
     throw new MediaError(400, 'START_AFTER_TOTAL', `시작 화수가 전체 화수(${total}화)보다 큽니다.`);
   }
 }
+/** 끝낸 날이 시작한 날보다 앞인지 ('YYYY-MM-DD' 는 글자 차례가 날짜 차례) */
+function checkDates(startedOn: string | null, finishedOn: string | null): void {
+  if (startedOn !== null && finishedOn !== null && finishedOn < startedOn) {
+    throw new MediaError(400, 'FINISHED_BEFORE_STARTED', `끝낸 날(${finishedOn})이 시작한 날(${startedOn})보다 앞입니다.`);
+  }
+}
 function sameState(a: ProgressState, b: ProgressState): boolean {
   return a.entryStatus === b.entryStatus && sameRun(a.run, b.run);
 }
@@ -1065,6 +1071,7 @@ export class MediaService {
       const entry = await this.entryRow(tx, userId, entryId);
       if (!entry) return false;
       checkStart(entry, input.startEpisode ?? null, input.lastEpisode ?? null);
+      checkDates(input.startedOn ?? null, input.finishedOn ?? null);
       const runs = await this.runsOf(tx, entryId);
       const latest = runs[runs.length - 1];
       const ended = input.status === 'completed' || input.status === 'stopped';
@@ -1098,12 +1105,16 @@ export class MediaService {
       if (startEpisode !== cur.startEpisode || lastEpisode !== cur.lastEpisode) {
         checkStart((await this.entryRow(tx, userId, cur.entryId))!, startEpisode, lastEpisode);
       }
+      // 예전에 그렇게 적힌 기록도 날짜를 건드리지 않으면 메모 등은 고칠 수 있게
+      const startedOn = input.startedOn === undefined ? cur.startedOn : input.startedOn;
+      const finishedOn = input.finishedOn === undefined ? cur.finishedOn : input.finishedOn;
+      if (startedOn !== cur.startedOn || finishedOn !== cur.finishedOn) checkDates(startedOn, finishedOn);
       await tx.query(
         'UPDATE media_watch_runs SET status = $1, started_on = $2, finished_on = $3, start_episode = $4, last_episode = $5, memo = $6, updated_at = $7 WHERE id = $8',
         [
           input.status ?? cur.status,
-          input.startedOn === undefined ? cur.startedOn : input.startedOn,
-          input.finishedOn === undefined ? cur.finishedOn : input.finishedOn,
+          startedOn,
+          finishedOn,
           startEpisode,
           lastEpisode,
           input.memo === undefined ? cur.memo : input.memo,

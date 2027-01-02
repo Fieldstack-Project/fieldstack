@@ -175,6 +175,19 @@ async function scenario(db: DbProvider) {
   const added = await svc.addRun(USER, movie.entries[0]!.id, { status: 'completed' });
   expect(added!.runs[0]).toMatchObject({ runNumber: 1, status: 'completed', startedOn: null, finishedOn: null });
   expect(added!.status).toBe('completed'); // 예정이던 영화 → 본 기록을 넣으면 완료
+  // 끝낸 날이 시작한 날보다 앞이면 거절. 예전에 그렇게 적힌 기록도 날짜를 안 바꾸면 메모는 고칠 수 있다
+  const filmId = movie.entries[0]!.id;
+  await expectError(svc.addRun(USER, filmId, { status: 'completed', startedOn: '2026-03-02', finishedOn: '2026-03-01' }), 'FINISHED_BEFORE_STARTED');
+  const filmRun = (await svc.getEntry(USER, filmId))!.runs[0]!.id;
+  const dates = async (input: Parameters<typeof svc.updateRun>[2]) => {
+    const r = (await svc.updateRun(USER, filmRun, input))!.runs[0]!;
+    return [r.startedOn, r.finishedOn, r.memo];
+  };
+  expect(await dates({ startedOn: '2026-03-02', finishedOn: '2026-03-02' })).toEqual(['2026-03-02', '2026-03-02', null]);
+  await expectError(dates({ finishedOn: '2026-03-01' }), 'FINISHED_BEFORE_STARTED');
+  await db.query('UPDATE media_watch_runs SET finished_on = $1 WHERE id = $2', ['2026-03-01', filmRun]);
+  expect(await dates({ startedOn: '2026-03-02', finishedOn: '2026-03-01', memo: '메모' })).toEqual(['2026-03-02', '2026-03-01', '메모']);
+  expect(await dates({ startedOn: null, finishedOn: null, memo: null })).toEqual([null, null, null]);
 
   // ── 후기 · 소장 · 링크 ──
   const review = await svc.addReview(USER, work.id, { body: '자유 서술 후기 (가짜 시험 문장)', memo: '메모' });
