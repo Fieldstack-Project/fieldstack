@@ -164,6 +164,7 @@ describe('관리 상태 화면', () => {
     // 비밀값 넣기: 터널 토큰, 키가 필요한 시험용 연동
     expect((await sendJson(s.url, 'PUT', '/admin/tunnel/config', { mode: 'named', token: FAKE_TUNNEL, pin: ADMIN.pin }, { token: adminToken })).status).toBe(200);
     services.integrations.register({ id: 'keyed', name: '시험용 키 API', description: '시험', usedBy: '시험', keyMode: 'required' });
+    services.integrations.register({ id: 'unkeyed', name: '안 쓰는 API', description: '시험', usedBy: '시험', keyMode: 'required' });
     const putKey = await sendJson(s.url, 'PUT', '/admin/integrations/keyed/key', { key: FAKE_API_KEY, pin: ADMIN.pin }, { token: adminToken });
     expect(putKey.status).toBe(200);
     expect(putKey.body.data).toMatchObject({ key: { set: true, hint: '••••5678' } });
@@ -218,6 +219,10 @@ describe('관리 상태 화면', () => {
     expect(mod('needy')).toMatchObject({ state: 'loaded', missingDependencies: ['missing-dep'] });
     expect(d.summary.level).toBe('warn');
     expect(d.summary.problems.filter((p) => p.area === 'modules').length).toBeGreaterThanOrEqual(4);
+
+    // 키를 넣지 않은 선택 연동은 "안내" — 이것만으로 서버 상태가 "주의"가 되지 않는다
+    const noKey = d.summary.problems.filter((p) => p.area === 'integrations');
+    expect(noKey.map((p) => [p.level, p.message])).toEqual([['info', '외부 연동 "안 쓰는 API": API 키가 없습니다.']]);
 
     const keyed = d.integrations.items.find((i) => i.id === 'keyed')!;
     expect(keyed.key.hint).toBe('••••5678');

@@ -516,7 +516,14 @@ export async function buildSystemStatus(services: AppServices, info: RuntimeInfo
   for (const it of items) {
     if (it.state === 'error' || it.state === 'limited' || it.state === 'no_key' || it.state === 'key_unreadable') {
       const what = { error: '마지막 요청이 실패했습니다', limited: '요청 한도에 닿아 멈췄습니다', no_key: 'API 키가 없습니다', key_unreadable: '저장된 API 키를 읽지 못합니다' }[it.state];
-      problems.push({ level: 'warn', area: 'integrations', message: `외부 연동 "${it.name}": ${what}.`, hint: '이 연동만 영향을 받고 앱의 나머지는 그대로입니다.' });
+      // 키를 아직 안 넣은 것은 고장이 아니라 안 쓰는 선택 기능이다 (새로 설치하면 늘 이 상태)
+      const optional = it.state === 'no_key';
+      problems.push({
+        level: optional ? 'info' : 'warn',
+        area: 'integrations',
+        message: `외부 연동 "${it.name}": ${what}.`,
+        hint: optional ? '쓰려면 관리자 → 외부 API에서 키를 넣으세요. 쓰지 않으면 그대로 두어도 됩니다.' : '이 연동만 영향을 받고 앱의 나머지는 그대로입니다.',
+      });
     }
   }
 

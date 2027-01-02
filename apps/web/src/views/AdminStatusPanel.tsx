@@ -175,7 +175,7 @@ const SUMMARY_TONE = { ok: "ok", warn: "warn", error: "err" } as const;
 const LEVEL_TONE: Record<Level, "err" | "warn" | "info"> = { error: "err", warn: "warn", info: "info" };
 const MODULE_TONE: Record<ModuleRow["state"], "ok" | "err" | "muted" | "warn"> = { loaded: "ok", failed: "err", disabled: "muted", not_loaded: "warn" };
 export const INTEGRATION_TONE: Record<IntegrationStatus["state"], "ok" | "err" | "warn" | "muted"> = {
-  ok: "ok", error: "err", limited: "warn", paused: "muted", no_key: "warn", key_unreadable: "err", unused: "muted",
+  ok: "ok", error: "err", limited: "warn", paused: "muted", no_key: "muted", key_unreadable: "err", unused: "muted",
 };
 
 // ── 패널 ──────────────────────────────────────────────────────
