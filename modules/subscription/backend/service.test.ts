@@ -102,3 +102,26 @@ describe('새 구독의 다음 결제일', () => {
     expect((await svc.getStatusHistory(seoul.id)).map((h) => h.changedAt)).toEqual(['2026-12-16', '2026-12-16']);
   });
 });
+
+describe('가격 이력과 지금 금액', () => {
+  const price = (effectiveDate: string, amount: number) => ({ eventType: 'price_change' as const, effectiveDate, amount, currency: 'KRW' as const });
+  const current = async (id: string) => (await svc.findById(USER, id))?.currentAmount;
+
+  it('지난 가격을 뒤늦게 적어도 지금 금액은 그대로다', async () => {
+    const sub = await svc.create(USER, dto({ currentAmount: 10000 }));
+    await svc.addHistoryEvent(USER, sub.id, price('2026-09-01', 17000));
+    expect(await current(sub.id)).toBe(17000);
+    await svc.addHistoryEvent(USER, sub.id, price('2026-06-01', 13000));
+    expect(await current(sub.id)).toBe(17000);
+  });
+
+  it('마지막 가격 기록을 지우면 바로 앞 가격으로 돌아가고, 지난 기록을 지우면 그대로다', async () => {
+    const sub = await svc.create(USER, dto({ currentAmount: 10000 }));
+    const mid = await svc.addHistoryEvent(USER, sub.id, price('2026-06-01', 13000));
+    const last = await svc.addHistoryEvent(USER, sub.id, price('2026-09-01', 17000));
+    await svc.deleteHistoryEvent(USER, sub.id, mid.id);
+    expect(await current(sub.id)).toBe(17000);
+    await svc.deleteHistoryEvent(USER, sub.id, last.id);
+    expect(await current(sub.id)).toBe(10000);
+  });
+});

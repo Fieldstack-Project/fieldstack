@@ -253,16 +253,30 @@ export class SubscriptionService {
       ],
     );
 
-    if (isAmountEvent && dto.amount !== undefined && dto.currency !== undefined) {
-      await this.db.query(
-        `UPDATE subscription_services
-         SET current_amount = $1, currency = $2, updated_at = NOW()
-         WHERE id = $3`,
-        [dto.amount, dto.currency, subscriptionId],
-      );
+    // 지난 가격을 뒤늦게 적은 것이면(더 나중 가격이 이미 있음) 지금 금액은 그대로 둔다
+    const added = this.mapHistoryRow(rows[0]);
+    if (isAmountEvent && (await this.latestPrice(subscriptionId))?.effectiveDate === added.effectiveDate) {
+      await this.setCurrentPrice(subscriptionId, added);
     }
 
-    return this.mapHistoryRow(rows[0]);
+    return added;
+  }
+
+  /** 가격 이력 중 적용일이 가장 늦은 것 (같은 날이면 나중에 적은 것) */
+  private async latestPrice(subscriptionId: string): Promise<HistoryEvent | null> {
+    const prices = (await this.getHistory(subscriptionId)).filter(
+      (h) => (h.eventType === 'price_change' || h.eventType === 'plan_change') && h.amount !== null,
+    );
+    return prices[prices.length - 1] ?? null;
+  }
+
+  private async setCurrentPrice(subscriptionId: string, price: HistoryEvent): Promise<void> {
+    await this.db.query(
+      `UPDATE subscription_services
+       SET current_amount = $1, currency = COALESCE($2, currency), updated_at = NOW()
+       WHERE id = $3`,
+      [price.amount, price.currency, subscriptionId],
+    );
   }
 
   async getHistory(subscriptionId: string): Promise<HistoryEvent[]> {
@@ -282,12 +296,18 @@ export class SubscriptionService {
     );
     if (!owned.length) throw new Error('Forbidden');
 
+    const before = await this.latestPrice(subscriptionId);
     const rows = await this.db.query<{ id: string }>(
       `DELETE FROM subscription_price_history
        WHERE id = $1 AND subscription_id = $2
        RETURNING id`,
       [historyId, subscriptionId],
     );
+    // 지금 금액을 정한 가격 기록을 지웠으면 바로 앞 가격으로 되돌린다 (남은 가격이 없으면 그대로)
+    if (rows.length > 0 && before?.id === historyId) {
+      const left = await this.latestPrice(subscriptionId);
+      if (left) await this.setCurrentPrice(subscriptionId, left);
+    }
     return rows.length > 0;
   }
 
