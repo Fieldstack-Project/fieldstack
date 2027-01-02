@@ -87,8 +87,8 @@ export class UserAuthService {
       is_active: boolean;
     };
     const [user] = await this.db.query<UserRow>(
-      'SELECT id, password_hash, is_temp_password, is_admin, is_active FROM users WHERE email = $1',
-      [email],
+      'SELECT id, password_hash, is_temp_password, is_admin, is_active FROM users WHERE id = $1',
+      [await this.findUserIdByEmail(email)],
     );
     if (!user) throw new Error('Invalid credentials');
 
@@ -355,13 +355,16 @@ export class UserAuthService {
     }));
   }
 
+  /**
+   * 적은 이메일의 계정. 가입할 때 소문자로 저장하므로 대소문자가 달라도 찾는다.
+   * 대소문자만 다른 예전 계정이 여럿이면 똑같이 적은 것만 (아무 계정이나 고르지 않게).
+   */
   public async findUserIdByEmail(email: string): Promise<string | null> {
-    type Row = { id: string };
-    const [row] = await this.db.query<Row>(
-      'SELECT id FROM users WHERE email = $1',
-      [email],
-    );
-    return row?.id ?? null;
+    type Row = { id: string; email: string };
+    const typed = email.trim();
+    const rows = await this.db.query<Row>('SELECT id, email FROM users WHERE LOWER(email) = LOWER($1)', [typed]);
+    const exact = rows.find((r) => r.email === typed);
+    return (exact ?? (rows.length === 1 ? rows[0] : undefined))?.id ?? null;
   }
 
   public async findUserEmail(userId: string): Promise<string | null> {

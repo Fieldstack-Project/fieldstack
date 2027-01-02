@@ -32,6 +32,7 @@ import { createAdminBackupRouter } from './admin-backup';
 import { createAdminInvitesRouter } from './admin-invites';
 import { createAdminStorageRouter } from './admin-storage';
 import { createAdminSystemRouter } from './admin-system';
+import { SignupEmailSchema } from './invites';
 
 /** 관리자 API가 서버 모드를 바꿔야 할 때 부르는 곳 (runtime.ts가 넣어 줌) */
 export interface AdminHooks {
@@ -66,7 +67,8 @@ const ChangePinBody = z.object({
 });
 
 const CreateUserBody = z.object({
-  email: z.string().email(),
+  // 스스로 가입할 때와 같게 소문자로 저장한다
+  email: SignupEmailSchema,
   isAdmin: z.boolean().optional(),
 });
 
@@ -152,8 +154,7 @@ export function createAdminRouter(services: AppServices, hooks: AdminHooks = {})
     try {
       // 관리자 계정을 만드는 것은 관리자 권한을 주는 것과 같다 → PIN 확인
       if (isAdmin && !(await pinStepUp(services, req, res))) return;
-      const existing = await services.userAuth.findUserIdByEmail(email);
-      if (existing) {
+      if (await services.userAuth.emailTaken(email)) {
         res.status(409).json({ success: false, error: '이미 존재하는 이메일입니다.' });
         return;
       }

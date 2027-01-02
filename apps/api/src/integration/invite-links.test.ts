@@ -319,6 +319,27 @@ describe('초대 링크로 가입', () => {
     });
   }, 60_000);
 
+  it('이메일의 대소문자를 다르게 적어도 로그인되고, 대소문자만 다른 계정을 또 만들 수 없다', async () => {
+    const admin = await install();
+    const made = await makeInvite(admin);
+    expect((await register(made.token, 'Guest@Example.Test')).status).toBe(201);
+    await signIn('Guest@Example.Test', PASSWORD); // 가입할 때 적은 그대로
+    await signIn('guest@example.test', PASSWORD);
+
+    const again = await call('POST', '/admin/users', { token: admin, body: { email: 'GUEST@example.test' } });
+    expect(again.status).toBe(409);
+    const other = await call('POST', '/admin/users', { token: admin, body: { email: 'Other@Example.Test' } });
+    expect(other.body.data).toMatchObject({ email: 'other@example.test' });
+
+    // 예전에 만들어진 대소문자만 다른 두 계정: 똑같이 적은 쪽만, 어느 쪽인지 모르면 거절
+    const { db } = s.runtime.appServices!;
+    await db.query(
+      `INSERT INTO users (email, password_hash) SELECT 'GUEST@EXAMPLE.TEST', password_hash FROM users WHERE email = 'guest@example.test'`,
+    );
+    await signIn('GUEST@EXAMPLE.TEST', PASSWORD);
+    expect((await call('POST', '/auth/login', { body: { email: 'Guest@Example.Test', password: PASSWORD } })).status).toBe(401);
+  }, 60_000);
+
   it('공개 주소를 정해 두면 링크를 그 주소로 만든다', async () => {
     await install();
     const { db } = s.runtime.appServices!;
