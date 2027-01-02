@@ -85,8 +85,8 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     const filled = [['8101', '위키 등불'], ['8102', '위키 등불 2기'], ['8104', null]];
     const plain = [['8101', null], ['8102', null], ['8104', null]];
 
-    // 관리자 화면에서는 MyAnimeList 카드 안의 스위치 하나 — 저장된 값의 이름은 예전 그대로
-    expect((await integrations.list()).filter((x) => x.within === 'mal').map((x) => x.id).sort()).toEqual(['mal-korean-title', 'wikidata']);
+    // 관리자 화면: 한국어 제목만 MyAnimeList 카드 안에 있고 Wikidata 작품 정보는 자기 카드. 저장된 값의 이름은 예전 그대로
+    expect((await integrations.list()).map((x) => [x.id, x.within])).toEqual(expect.arrayContaining([['mal', null], ['wikidata', null], ['mal-korean-title', 'mal']]));
 
     // ── MyAnimeList 만 켬 (TMDB 키 없음, Wikidata 공급자 멈춤): 그래도 한국어 제목을 찾음 ──
     expect((await status())['malKorean']).toBe(false);
@@ -146,6 +146,20 @@ async function scenario(db: DbProvider, dataRoot: string): Promise<void> {
     // ── Wikidata 공급자도 켜면 함께 찾은 항목의 이름을 먼저 씀 ──
     await integrations.update('wikidata', { paused: false });
     expect(names((await find('Lantern')).candidates)).toEqual([['8101', '새 등불'], ...filled.slice(1)]);
+
+    // ── 한국어 제목만 끄면 그것만 꺼짐: 작품 검색·원작·시리즈의 Wikidata 는 그대로 ──
+    await integrations.update('mal-korean-title', { paused: true });
+    expect(await status()).toMatchObject({ wikidata: 'ready', malKorean: false });
+    const asks = async (fn: () => Promise<unknown>) => {
+      fake.requests.length = 0;
+      await fn();
+      return wikidataRequests().length > 0;
+    };
+    expect(await asks(async () => expect(names((await find('Lantern')).candidates)).toEqual(plain))).toBe(true);
+    expect(await asks(() => call('POST', '/info/search-new', { query: 'Lantern', lang: 'ko' }))).toBe(true);
+    expect(await asks(async () => expect((await call('GET', `/works/${mine.id}/origins`)).status).toBe(200))).toBe(true);
+    expect(await asks(async () => expect((await call('POST', `/works/${mine.id}/series`)).status).toBe(200))).toBe(true);
+    expect(await asks(() => picked('8101'))).toBe(false);
   } finally {
     mod.shutdown(services);
     server.closeAllConnections();

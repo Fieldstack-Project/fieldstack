@@ -21,14 +21,8 @@ export interface IntegrationDefinition {
   /** 소문자·숫자·-·_ (예: frankfurter) */
   id: string;
   name: string;
-  /** 무엇을 주는지 짧은 한 줄 */
   description: string;
-  /** 이름 옆 (i)에 보일 자세한 설명 (키를 어디서 받는지, 무엇을 밖으로 보내는지) */
-  help?: string;
-  /**
-   * 다른 연동의 카드 안에서 켜고 끄는 연동이면 그 연동의 id. 화면에 따로 나오지 않고,
-   * 같은 값을 가진 연동은 스위치 하나로 함께 켜고 끈다 (멈춤은 연동마다 따로 저장).
-   */
+  /** 관리자 화면에서 카드를 따로 만들지 않고 이 id 의 연동 카드 안에 보일 때 (보이는 자리만 — 멈춤·한도·요청 수는 연동마다 따로) */
   within?: string;
   /** 누가 쓰는지 (예: "Core 환율 변환") */
   usedBy: string;
@@ -65,7 +59,6 @@ export interface IntegrationStatus {
   id: string;
   name: string;
   description: string;
-  help: string | null;
   within: string | null;
   usedBy: string;
   homepage: string | null;
@@ -151,12 +144,6 @@ export class IntegrationService {
     return this.defs.has(id);
   }
 
-  /** 스위치 하나로 함께 켜고 끄는 연동들 (자기 자신 포함) */
-  public switchedWith(id: string): string[] {
-    const { within } = this.def(id);
-    return within === undefined ? [id] : [...this.defs.values()].filter((d) => d.within === within).map((d) => d.id);
-  }
-
   public get keySource(): SecretKeySource {
     return this.secrets.source;
   }
@@ -240,8 +227,8 @@ export class IntegrationService {
       key = this.secrets.decrypt(row.key_ciphertext);
       if (key === null && def.keyMode !== 'none') {
         await this.bump(id, 'blocked');
-        await this.setLast(id, 'key_unreadable', '저장된 키를 풀지 못했습니다 (암호화 키가 바뀜). 키를 다시 입력하세요.', false);
-        throw new IntegrationBlockedError('INTEGRATION_KEY_UNREADABLE', id, `${def.name}: 저장한 API 키를 읽지 못했습니다. 관리자 화면에서 키를 다시 입력하세요.`);
+        await this.setLast(id, 'key_unreadable', '저장된 키를 풀지 못했습니다 (암호화 키가 바뀜). 키를 다시 넣어 주세요.', false);
+        throw new IntegrationBlockedError('INTEGRATION_KEY_UNREADABLE', id, `${def.name}: 저장된 API 키를 읽지 못했습니다. 관리 화면에서 키를 다시 넣어 주세요.`);
       }
     }
     if (row && (row.paused === true || row.paused === 1)) {
@@ -251,7 +238,7 @@ export class IntegrationService {
     if (def.keyMode === 'required' && !key) {
       await this.bump(id, 'blocked');
       await this.setLast(id, 'no_key', 'API 키가 없습니다.', false);
-      throw new IntegrationBlockedError('INTEGRATION_KEY_MISSING', id, `${def.name}: API 키가 없습니다. 관리자 화면에서 키를 입력하세요.`);
+      throw new IntegrationBlockedError('INTEGRATION_KEY_MISSING', id, `${def.name}: API 키가 없습니다. 관리 화면에서 키를 넣어 주세요.`);
     }
     const limit = this.limitOf(def, row);
     if (limit.count !== null) {
@@ -262,7 +249,7 @@ export class IntegrationService {
         throw new IntegrationBlockedError(
           'INTEGRATION_LIMIT',
           id,
-          `${def.name}: ${limit.period === 'day' ? '오늘' : '이번 달'} 요청 한도(${limit.count}회)에 닿아 이 연동만 멈췄습니다. 관리자 화면에서 한도를 바꾸거나 다음 기간을 기다리세요.`,
+          `${def.name}: ${limit.period === 'day' ? '오늘' : '이번 달'} 요청 한도(${limit.count}회)에 닿아 이 연동만 멈췄습니다. 관리 화면에서 한도를 바꾸거나 다음 기간을 기다리세요.`,
         );
       }
     }
@@ -375,7 +362,6 @@ export class IntegrationService {
       id: def.id,
       name: def.name,
       description: def.description,
-      help: def.help ?? null,
       within: def.within ?? null,
       usedBy: def.usedBy,
       homepage: def.homepage ?? null,

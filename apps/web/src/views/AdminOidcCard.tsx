@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Alert, Button, Card, FormField, Icon, InfoTip, Input } from '@fieldstack/controls';
+import { Alert, Button, Card, FormField, Icon, Input } from '@fieldstack/controls';
 import {
   needsPrivateHttp,
   ssoOrigins,
@@ -89,11 +89,7 @@ export function AdminOidcCard(props: AdminOidcCardProps) {
   );
 
   return (
-    <Card
-      icon="link"
-      title={t('adminSecurity.oidc.title')}
-      description={t('adminSecurity.oidc.desc')}
-    >
+    <Card icon="link" title={t('adminSecurity.oidc.title')}>
       {!open ? (
         <p className="admin-help-text">{t('adminSecurity.oidc.closed')}</p>
       ) : (
@@ -131,13 +127,7 @@ export function AdminOidcCard(props: AdminOidcCardProps) {
           )}
 
           <div>
-            <div className="switch-row-name">
-              <p className="switch-row-title">{t('adminSecurity.oidc.redirectTitle')}</p>
-              <InfoTip
-                about={t('adminSecurity.oidc.redirectTitle')}
-                text={t('adminSecurity.oidc.redirectInfo')}
-              />
-            </div>
+            <p className="switch-row-title">{t('adminSecurity.oidc.redirectTitle')}</p>
             <p className="admin-help-text">{t('adminSecurity.oidc.redirectDesc')}</p>
           </div>
           {uris.map((uri) => (

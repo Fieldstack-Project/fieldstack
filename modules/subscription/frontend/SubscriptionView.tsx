@@ -1182,7 +1182,7 @@ export function SubscriptionView() {
               {importPreview.errors.length > 0 && (
                 <div style={{ marginBottom: "0.75rem" }}>
                   <Alert variant="error">
-                    {t("import.rowErrors", { count: importPreview.errors.length })}:&nbsp;
+                    {t("import.rowErrors", { count: importPreview.errors.length })}&nbsp;
                     {importPreview.errors.slice(0, 3).map((e) => t("import.rowError", { row: e.row, message: e.message })).join(", ")}
                     {importPreview.errors.length > 3 ? ` ${t("import.andMore", { count: importPreview.errors.length - 3 })}` : ""}
                   </Alert>

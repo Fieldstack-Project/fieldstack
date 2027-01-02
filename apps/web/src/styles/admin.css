@@ -967,7 +967,7 @@ details.admin-status-card > summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 110px auto;
   gap: var(--space-2);
-  align-items: center;
+  align-items: end;
 }
 
 .admin-int-block {
@@ -1176,7 +1176,7 @@ details.admin-status-card > summary {
 }
 
 .admin-security #sec-passkey-origins-error {
-  /* 틀린 주소마다 한 줄 */
+  /* 틀린 오리진마다 한 줄 */
   white-space: pre-line;
 }
 

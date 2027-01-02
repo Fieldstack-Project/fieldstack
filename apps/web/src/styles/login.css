@@ -58,6 +58,31 @@
   color: var(--text-muted);
 }
 
+.showcase-points {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 9px;
+}
+
+.showcase-points li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.showcase-points li::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent-solid);
+  flex-shrink: 0;
+}
+
 /* ── Login Panel (right column) ─────────────────────────────── */
 .login-panel {
   position: relative;

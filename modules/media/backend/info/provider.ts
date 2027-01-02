@@ -13,9 +13,7 @@ export interface IntegrationDef {
   id: string;
   name: string;
   description: string;
-  /** 이름 옆 (i)에 보일 자세한 설명 */
-  help?: string;
-  /** 이 연동의 카드 안에서 켜고 끔 (Core integrations/service.ts 의 within) */
+  /** 관리자 화면에서 이 연동의 카드 안에 보임 (Core integrations/service.ts 의 within) */
   within?: string;
   usedBy: string;
   homepage?: string;

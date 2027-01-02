@@ -63,7 +63,7 @@ export function AdminPinCard() {
   );
 
   return (
-    <Card icon="lock-keyhole" title={t("admin.pin.title")} description={t("admin.pin.desc")}>
+    <Card icon="lock-keyhole" title={t("admin.pin.title")}>
       {done ? (
         <div className="admin-pin-success">
           <Icon name="circle-check" size="xl" className="admin-pin-success-icon" />

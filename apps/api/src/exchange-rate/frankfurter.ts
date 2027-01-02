@@ -13,13 +13,12 @@ import type { IntegrationDefinition } from '../integrations/service';
 
 const BASE_URL = 'https://api.frankfurter.app';
 
-/** 외부 API 연동 관리에 등록하는 정의 (요청 수·한도·켜고 끄기는 관리자 → 외부 API) */
+/** 외부 API 연동 관리에 등록하는 정의 (요청 수·한도·멈춤은 관리 상태 화면에서) */
 export const FRANKFURTER_INTEGRATION: IntegrationDefinition = {
   id: 'frankfurter',
   name: 'Frankfurter 환율',
-  description: '유럽중앙은행(ECB) 기준 환율',
-  help: '무료이고 키가 필요 없습니다. 통화와 날짜만 보내고, 받은 환율은 저장해 다시 묻지 않습니다.',
-  usedBy: '가계부와 구독의 합계 환산',
+  description: '유럽중앙은행 기준 환율 (무료, API 키 없음). 받은 환율은 DB에 저장해 다시 묻지 않습니다.',
+  usedBy: 'Core 환율 조회·변환 (/core/exchange-rates)',
   homepage: 'https://www.frankfurter.app',
   keyMode: 'none',
   check: async () => {

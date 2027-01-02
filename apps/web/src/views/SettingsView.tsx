@@ -256,9 +256,9 @@ function GeneralTab({ prefs, onChange }: { prefs: ServerPrefs; onChange: (patch:
               ]}
             />
           </SettingsRow>
-          <SettingsRow label={t("settings.preference.timezone")} htmlFor="settings-timezone" info={t("settings.preference.timezoneInfo")} hint={t("settings.preference.timezoneHint")}>
+          <SettingsRow label={t("settings.preference.timezone")} htmlFor="settings-timezone" info={t("settings.preference.timezoneHint")}>
             <Select
-              id="settings-timezone" aria-describedby="settings-timezone-hint"
+              id="settings-timezone"
               value={prefs.timezone ?? ""}
               onChange={(e) => onChange({ timezone: e.target.value === "" ? null : e.target.value })}
               options={[
@@ -267,9 +267,9 @@ function GeneralTab({ prefs, onChange }: { prefs: ServerPrefs; onChange: (patch:
               ]}
             />
           </SettingsRow>
-          <SettingsRow label={t("settings.preference.currency")} htmlFor="settings-currency" info={t("settings.preference.currencyInfo")} hint={t("settings.preference.currencyHint")}>
+          <SettingsRow label={t("settings.preference.currency")} htmlFor="settings-currency" info={t("settings.preference.currencyHint")}>
             <Select
-              id="settings-currency" aria-describedby="settings-currency-hint"
+              id="settings-currency"
               value={currency}
               onChange={(e) => onChange({ currency: e.target.value as CurrencyCode })}
               options={CURRENCY_CODES.map((c) => ({ label: c, value: c }))}
@@ -361,8 +361,7 @@ function ModulesTab({ revision, onChanged, onSaved, onFailed }: SaveSigns & { re
     <SettingsSection
       id="modules"
       title={t("settings.modules.label")}
-      info={{ about: t("settings.moduleOrder.infoAbout"), text: t("settings.moduleOrder.info") }}
-      description={t("settings.moduleOrder.hint")}
+      info={{ about: t("settings.modules.label"), text: t("settings.moduleOrder.hint") }}
     >
       {modules.length === 0 ? (
         <p className="settings-empty">{t("settings.modules.none")}</p>

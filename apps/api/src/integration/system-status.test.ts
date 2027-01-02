@@ -269,29 +269,21 @@ describe('관리 상태 화면', () => {
     expect((await h.pg.query('SELECT label FROM good_items')).rows).toEqual([{ label: '남아야 함' }]);
   });
 
-  it('다른 연동에 딸린 것들은 스위치 하나로 함께 켜고 끈다 — 따로 꺼 둔 값은 누르기 전까지 그대로, 한도는 하나만', async () => {
+  it('다른 연동의 카드 안에 놓인 연동도 멈춤은 저마다 따로다 — 함께 켜지거나 꺼지지 않음', async () => {
     const services = s.runtime.appServices!;
     const def = (id: string, within?: string) => ({ id, name: id, description: '시험', usedBy: '시험', keyMode: 'none' as const, ...(within ? { within } : {}) });
     for (const d of [def('parent'), def('inner-a', 'parent'), def('inner-b', 'parent')]) services.integrations.register(d);
-    const patch = (id: string, body: unknown) => sendJson(s.url, 'PATCH', `/admin/integrations/${id}`, body, { token: adminToken });
+    const patch = async (id: string, paused: boolean) => expect((await sendJson(s.url, 'PATCH', `/admin/integrations/${id}`, { paused }, { token: adminToken })).status).toBe(200);
     const now = async () => {
-      const items = (await getJson(s.url, '/admin/integrations', adminToken)).body.data as unknown as { integrations: { id: string; within: string | null; paused: boolean; limit: { count: number | null } }[] };
-      return Object.fromEntries(items.integrations.filter((i) => /^(parent|inner-)/.test(i.id)).map((i) => [i.id, [i.within, i.paused, i.limit.count]]));
+      const items = (await getJson(s.url, '/admin/integrations', adminToken)).body.data as unknown as { integrations: { id: string; within: string | null; paused: boolean }[] };
+      return Object.fromEntries(items.integrations.filter((i) => /^(parent|inner-)/.test(i.id)).map((i) => [i.id, [i.within, i.paused]]));
     };
     try {
-      // 예전 화면에서 하나만 멈춰 둔 상태
-      await services.integrations.update('inner-a', { paused: true });
-      expect(await now()).toEqual({ parent: [null, false, null], 'inner-a': ['parent', true, null], 'inner-b': ['parent', false, null] });
-      expect((await patch('inner-b', { limit: 5 })).status).toBe(200);
-      expect(await now()).toMatchObject({ 'inner-a': ['parent', true, null], 'inner-b': ['parent', false, 5] });
-
-      expect((await patch('inner-a', { paused: true })).status).toBe(200);
-      expect(await now()).toEqual({ parent: [null, false, null], 'inner-a': ['parent', true, null], 'inner-b': ['parent', true, 5] });
-      await patch('inner-b', { paused: false });
-      expect(await now()).toEqual({ parent: [null, false, null], 'inner-a': ['parent', false, null], 'inner-b': ['parent', false, 5] });
-      // 본래 연동을 꺼도 딸린 것은 그대로
-      await patch('parent', { paused: true });
-      expect(await now()).toMatchObject({ parent: [null, true, null], 'inner-a': ['parent', false, null] });
+      await patch('inner-a', true);
+      expect(await now()).toEqual({ parent: [null, false], 'inner-a': ['parent', true], 'inner-b': ['parent', false] });
+      await patch('parent', true);
+      await patch('inner-a', false);
+      expect(await now()).toEqual({ parent: [null, true], 'inner-a': ['parent', false], 'inner-b': ['parent', false] });
     } finally {
       for (const id of ['parent', 'inner-a', 'inner-b']) services.integrations.unregister(id);
     }

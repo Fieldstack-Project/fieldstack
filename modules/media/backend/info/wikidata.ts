@@ -269,9 +269,8 @@ export const wikidata: InfoProvider = {
   integration: {
     id: 'wikidata',
     name: 'Wikidata 작품 정보',
-    description: '원제와 한국어 제목, 원작과 시리즈 관계',
-    within: 'mal', // 켜고 끄는 것은 MyAnimeList 카드 안에서, 한국어 제목 찾기(service.ts 의 MAL_KOREAN)와 함께
-    usedBy: '미디어: 정보 찾기, 원작 도서와 시리즈 찾기',
+    description: '미디어 기록의 원제·한국어 제목 (키 없음, 포스터 없음). "정보 찾기"를 누를 때 작품 제목이, 작품을 추가할 때 검색어가 Wikidata로 전송됩니다. 쓰지 않으려면 멈추세요.',
+    usedBy: '미디어 기록 — 정보 찾기',
     homepage: 'https://www.wikidata.org',
     keyMode: 'none',
     check: async () => void (await entities(['Q1107'])),

@@ -149,6 +149,7 @@ export function HomeView({
       {/* ── 페이지 헤더 ───────────────────────────────────────── */}
       <div className="home-header">
         <div>
+          <p className="home-kicker">{t('home.kicker')}</p>
           <h1 className="home-title" id="home-title">{t('home.title')}</h1>
         </div>
         <div className="home-header-actions">

@@ -176,7 +176,7 @@ function RestoreModal({ name, onClose }: { name: string; onClose: () => void }) 
               <p>{t("adminBackup.restoreTo")} <code className="admin-status-path">{plan.target.db}</code> · {t("adminBackup.dataFolder")} <code className="admin-status-path">{plan.target.dataDir}</code></p>
               <p>
                 {plan.target.existingTables
-                  ? <><strong>{t("adminBackup.replace", { users: plan.target.existingUsers ?? "?" })}</strong> {plan.needsPreBackup ? t("adminBackup.preBackup") : ""}</>
+                  ? <>{t("adminBackup.replaceBefore", { users: plan.target.existingUsers ?? "?" })}<strong>{t("adminBackup.replaceStrong")}</strong>{t("adminBackup.replaceAfter")} {plan.needsPreBackup ? t("adminBackup.preBackup") : ""}</>
                   : t("adminBackup.dbEmpty")}
               </p>
               <p>{keyText}</p>

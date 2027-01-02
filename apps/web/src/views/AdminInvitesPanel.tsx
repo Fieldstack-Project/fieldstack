@@ -94,12 +94,9 @@ export function AdminInvitesPanel({ show }: { show: boolean }) {
   return (
     <section ref={ref} className="admin-part" aria-labelledby="admin-invites-title">
       <div className="admin-part-head">
-        <div>
-          <div className="admin-part-name">
-            <h2 id="admin-invites-title">{t('admin.sections.invites')}</h2>
-            <InfoTip about={t('admin.sections.invites')} text={t('admin.inviteLinks.info')} />
-          </div>
-          <p className="admin-help-text">{t('admin.inviteLinks.help')}</p>
+        <div className="admin-part-name">
+          <h2 id="admin-invites-title">{t('admin.sections.invites')}</h2>
+          <InfoTip about={t('admin.sections.invites')} text={t('admin.inviteLinks.help')} />
         </div>
         <Button size="sm" type="button" onClick={() => setCreateOpen(true)}>
           <Icon name="plus" /> {t('admin.inviteLinks.make')}

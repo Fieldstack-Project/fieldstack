@@ -106,9 +106,8 @@ export function createAdminSystemRouter(
         return;
       }
       const { paused, limit, period } = parsed.data;
-      const together = services.integrations.switchedWith(id);
-      if (paused !== undefined) for (const each of together) await services.integrations.update(each, { paused });
       await services.integrations.update(id, {
+        ...(paused !== undefined ? { paused } : {}),
         ...(limit !== undefined ? { limit } : {}),
         ...(period !== undefined ? { period } : {}),
       });
@@ -117,7 +116,7 @@ export function createAdminSystemRouter(
         limit !== undefined ? `한도 ${limit === null ? '없음' : limit}` : null,
         period !== undefined ? `기간 ${period}` : null,
       ].filter(Boolean);
-      await services.audit.recordFor(req, { action: 'admin.integration.update', target: `integration:${(paused !== undefined ? together : [id]).join(',')}`, detail: parts.join(', ') || null });
+      await services.audit.recordFor(req, { action: 'admin.integration.update', target: `integration:${id}`, detail: parts.join(', ') || null });
       res.json({ success: true, data: await services.integrations.status(id) });
     }),
   );

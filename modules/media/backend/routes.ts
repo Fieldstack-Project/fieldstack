@@ -46,15 +46,15 @@ export function createMediaRouter(service: MediaService, books: BookService, imp
   router.use(createInfoRouter(info));
 
   // ── 추천 분류 ───────────────────────────────────────────────────
-  router.get('/categories', handle('카테고리', async (req, res) => {
+  router.get('/categories', handle('분류', async (req, res) => {
     res.json({ success: true, data: await service.listCategories(uid(req)) });
   }));
-  router.post('/categories', handle('카테고리', async (req, res) => {
+  router.post('/categories', handle('분류', async (req, res) => {
     const body = parseBody(categorySchema, req, res);
     if (!body) return;
     res.status(201).json({ success: true, data: await service.createCategory(uid(req), body) });
   }));
-  router.put('/categories/:id', handle('카테고리', async (req, res) => {
+  router.put('/categories/:id', handle('분류', async (req, res) => {
     const id = idOf(req);
     const body = parseBody(updateCategorySchema, req, res);
     if (!body) return;
@@ -62,7 +62,7 @@ export function createMediaRouter(service: MediaService, books: BookService, imp
     if (!c) return notFound(res);
     res.json({ success: true, data: c });
   }));
-  router.delete('/categories/:id', handle('카테고리', async (req, res) => {
+  router.delete('/categories/:id', handle('분류', async (req, res) => {
     const id = idOf(req);
     if (!id || !(await service.deleteCategory(uid(req), id))) return notFound(res);
     res.json({ success: true });

@@ -1,6 +1,6 @@
 {
   "displayName": "Ledger",
-  "description": "Record income and expenses",
+  "description": "Record and manage your income and expenses",
   "title": "Ledger",
   "tabs": {
     "list": "Entries",
@@ -36,7 +36,7 @@
   },
   "empty": {
     "title": "No entries yet",
-    "desc": "Press \"Add\" to record income or an expense.",
+    "desc": "Use \"Add\" to record income or expenses.",
     "addFirst": "Add entry"
   },
   "import": {
@@ -44,13 +44,13 @@
     "select": "Select file",
     "importing": "Importing…",
     "success": "{{count}} entries imported",
-    "error": "Could not import"
+    "error": "Import failed"
   },
   "export": {
     "title": "Export CSV",
     "button": "Export",
     "exporting": "Exporting…",
-    "failed": "Could not export"
+    "failed": "Export failed"
   },
   "actions": {
     "save": "Save",
@@ -62,17 +62,17 @@
     "close": "Close"
   },
   "errors": {
-    "loadFailed": "Could not load the data.",
-    "saveFailed": "Could not save.",
-    "deleteFailed": "Could not delete."
+    "loadFailed": "Failed to load data.",
+    "saveFailed": "Failed to save.",
+    "deleteFailed": "Failed to delete."
   },
   "detail": {
-    "settled": "Amount charged {{amount}}",
+    "settled": "Charged {{amount}}",
     "receiptOpenFailed": "Could not open the receipt",
-    "uploadFailed": "Could not upload the file",
-    "deleteFailed": "Could not delete",
+    "uploadFailed": "Upload failed",
+    "deleteFailed": "Delete failed",
     "label": "Entry details",
-    "close": "Close",
+    "close": "Close panel",
     "cardRate": "(charged by card, 1 {{currency}} ≈ {{rate}})",
     "rateOn": "(rate on {{date}}: {{rate}})",
     "rateFromSettled": "(rate on {{date}}, converted from the charged amount: {{rate}})",
@@ -81,35 +81,35 @@
     "subscriptionPayment": "Subscription payment",
     "fromCsv": "Imported from CSV",
     "opening": "Opening…",
-    "reload": "Refresh",
+    "reload": "Reload",
     "viewReceipt": "View receipt",
     "deleting": "Deleting…",
     "openNewTab": "Open in a new tab",
     "uploading": "Uploading…",
     "attach": "Attach file",
-    "created": "Added on",
-    "updated": "Edited on"
+    "created": "Created",
+    "updated": "Updated"
   },
   "form": {
-    "dateAmountInvalid": "Enter a date and an amount greater than 0.",
+    "dateAmountInvalid": "Enter a valid date and an amount greater than 0.",
     "needDescription": "Enter a description.",
-    "settledInvalid": "Enter the amount charged as a number greater than 0. Leave it empty if unknown.",
+    "settledInvalid": "Enter the charged amount as a number greater than 0 (leave empty if unknown).",
     "editTitle": "Edit entry",
     "addTitle": "Add entry",
     "dateRequired": "Date *",
     "amountRequired": "Amount *",
     "currency": "Currency",
-    "subscriptionLinkedHint": "This entry is linked to a subscription payment. Changing the amount doesn't change the payment record in Subscriptions.",
-    "settledLabel": "Amount charged ({{currency}}, optional)",
+    "subscriptionLinkedHint": "This entry is linked to a subscription payment. Changing the amount does not change the subscription payment record.",
+    "settledLabel": "Amount actually charged ({{currency}}, optional)",
     "settledPlaceholder": "Amount on your card statement",
-    "settledHelp": "The amount including your card's exchange rate and fees. If entered, totals use it instead of the reference rate (ECB).",
+    "settledHelp": "The amount including your card's exchange rate and foreign fees. If entered, totals use it instead of the reference (ECB) conversion.",
     "settledSaved": "Currently saved: {{amount}}.",
     "descriptionRequired": "Description *",
-    "descriptionPlaceholder": "e.g. lunch, bus fare",
+    "descriptionPlaceholder": "What was it for",
     "paidWith": "Paid with",
-    "receivedVia": "Received in",
-    "unset": "None",
-    "notesPlaceholder": "Notes (optional)"
+    "receivedVia": "Received via",
+    "unset": "Not set",
+    "notesPlaceholder": "Extra notes (optional)"
   },
   "categoryType": {
     "income": "Income",
@@ -125,16 +125,16 @@
   },
   "manage": {
     "needName": "Enter a name.",
-    "title": "Manage categories and payment methods",
-    "methods": "Payment methods",
+    "title": "Categories & payment methods",
+    "methods": "Method",
     "categoryName": "Category name",
-    "pickColor": "Choose a color",
+    "pickColor": "Pick a color",
     "budgetPlaceholder": "Budget limit (optional, KRW)",
     "noCategories": "No categories yet.",
     "budgetShort": "Budget (optional)",
-    "methodName": "Payment method name",
+    "methodName": "Method name",
     "noMethods": "No payment methods yet.",
-    "button": "Categories and payment methods"
+    "button": "Categories & methods"
   },
   "summary": {
     "balance": "Balance",
@@ -148,7 +148,7 @@
     "unconvertedIncome": "income {{amount}}"
   },
   "chart": {
-    "noData": "No records",
+    "noData": "No data",
     "noDataMonth": "No entries this month.",
     "uncategorized": "Uncategorized",
     "compare": "Income vs. expense",
@@ -167,9 +167,9 @@
     "candSubscriptionUpcoming": "Subscription {{name}} (upcoming)",
     "candEntry": "Existing entry \"{{description}}\"",
     "needFile": "Choose a file.",
-    "previewFailed": "Could not make the preview",
+    "previewFailed": "Preview failed",
     "duplicateLink": "More than one row is linked to the same entry. Link only one row.",
-    "uploadHelp": "Choose a CSV file from your bank or card company and the columns are found automatically. Choosing the same file again doesn't recreate rows already imported.",
+    "uploadHelp": "Upload a bank or card CSV file and the columns are detected automatically. UTF-8 and EUC-KR are both supported. Uploading the same file again does not recreate rows already imported.",
     "pickFile": "Choose file (CSV)",
     "fileCurrency": "File currency",
     "preview": "Preview",
@@ -178,9 +178,9 @@
     "alreadyImported": "already imported {{count}}",
     "toCheck": "rows to check {{count}}",
     "subscriptionMatch": "matches subscription payments {{count}}",
-    "parseErrors": "rows that couldn't be read {{count}}",
-    "matchHelp": "Rows with a similar amount and date show as \"check\". If the description or a subscription name matches, the row is linked; otherwise it is imported as a new entry. You can change it per row.",
-    "mappingTitle": "Match columns and currency",
+    "parseErrors": "parse errors {{count}}",
+    "matchHelp": "Rows with a similar amount and date show as \"check\". If the description also matches or a subscription name matches, linking is the default; otherwise a new entry is the default (same amount and date are never merged automatically). You can change it per row.",
+    "mappingTitle": "Column mapping & currency",
     "col": {
       "date": "Date column *",
       "in": "Money-in column *",
@@ -189,14 +189,14 @@
       "description": "Description column",
       "type": "Type column",
       "category": "Category column",
-      "method": "Payment method column"
+      "method": "Method column"
     },
-    "none": "None",
-    "fixedType": "Same type for all",
+    "none": "— none —",
+    "fixedType": "Fixed type",
     "auto": "Auto",
     "reanalyze": "Analyze again",
     "onlyToCheck": "Show only rows to check",
-    "statusAction": "Status and action",
+    "statusAction": "Status · action",
     "rowError": "Error: {{error}}",
     "imported": "Already imported",
     "similar_one": "{{count}} similar entry",
@@ -204,21 +204,21 @@
     "rowAction": "Action for row {{row}}",
     "linkTo": "Link: {{label}}",
     "dupLink": "Another row is also linked to this entry",
-    "moreRows_one": "and {{count}} more row (imported with the default action)",
-    "moreRows_other": "and {{count}} more rows (imported with the default action)",
+    "moreRows_one": "… and {{count}} more row (imported with the default action)",
+    "moreRows_other": "… and {{count}} more rows (imported with the default action)",
     "plan": "new {{create}} · linked to existing entries or subscription payments {{link}} · skipped {{skip}}",
     "reselect": "Choose again",
-    "doneTitle": "Import finished",
+    "doneTitle": "Import complete",
     "inserted": "Added",
     "count_one": "{{count}}",
     "count_other": "{{count}}",
     "linked": "Linked to existing entries",
-    "subscriptionMatched": "Linked to subscription payments",
-    "skippedAll": "Already imported or skipped",
+    "subscriptionMatched": "Matched to subscription payments",
+    "skippedAll": "Already imported / skipped",
     "errors": "Errors"
   },
   "list": {
-    "confirmDelete": "Delete the entry \"{{name}}\"?",
+    "confirmDelete": "Delete \"{{name}}\"?",
     "thisEntry": "this entry",
     "subscriptionLinked": "Linked to a subscription payment",
     "subscription": "Sub",
@@ -232,6 +232,6 @@
     "all": "All",
     "listView": "List",
     "chartView": "Chart",
-    "pageHint": "{{total}} in total, {{size}} at a time"
+    "pageHint": "Showing {{size}} at a time of {{total}}"
   }
 }

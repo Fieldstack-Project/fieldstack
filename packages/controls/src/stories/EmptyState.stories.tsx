@@ -18,7 +18,7 @@ export const WithAction: Story = {
   args: {
     icon: 'blocks',
     title: '모듈이 없습니다',
-    description: '모듈 화면에서 모듈을 설치하세요.',
-    action: { label: '모듈 보기', onClick: () => alert('navigate') },
+    description: '마켓플레이스에서 모듈을 설치해보세요.',
+    action: { label: '마켓플레이스 보기', onClick: () => alert('navigate') },
   },
 };
